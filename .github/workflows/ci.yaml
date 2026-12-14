@@ -22,12 +22,18 @@ jobs:
       RUNTIME: fpm
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The backward compatibility check compares with the last tag
+          fetch-depth: 0
       - run: make install
       - run: make up
       - run: make lint
       - run: make cs
       - run: make stan
       - run: make deps
+      # Breaks of the public API since the last tag: a warning before 1.0, blocking from 1.0 (ADR 0014)
+      - run: make bc BC_ARGS=--format=github-actions
+        continue-on-error: true
       - run: make down
         if: always()
 

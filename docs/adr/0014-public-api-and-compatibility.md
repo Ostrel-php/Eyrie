@@ -31,7 +31,9 @@ Before 1.0, a minor version may break the public API: each break is listed in th
 
 ### Checks
 
-From the first tag, a CI job runs `roave/backward-compatibility-check` against the last tag, warning before 1.0 and blocking from 1.0. The lowest dependencies job already checks the declared minimum versions.
+From the first tag, the quality job of the CI runs `roave/backward-compatibility-check` against the last tag (`make bc`), warning before 1.0 and blocking from 1.0. The lowest dependencies job already checks the declared minimum versions.
+
+roave only reads SHA-1 Git repositories, and this one uses the SHA-256 object format ([ADR 0007](0007-documentation.md)): `tools/bc-check/check.sh` commits the files of the last tag, then the current files, into a temporary SHA-1 repository and runs the check there. Like in Ostrel, the tool is installed apart in `tools/bc-check`, as it does not support PHP 8.6 yet.
 
 ## Consequences
 

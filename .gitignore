@@ -60,3 +60,7 @@
 
 # php-cs-fixer
 /.php-cs-fixer.cache
+
+# Quality tools installed apart
+/tools/*/vendor/
+/tools/*/composer.lock

@@ -1,0 +1,11 @@
+{
+    "description": "Backward compatibility check of the Eyrie public API (ADR 0014), kept apart: it does not support PHP 8.6 yet",
+    "license": "MPL-2.0",
+    "require": {
+        "php": "~8.4.0 || ~8.5.0",
+        "roave/backward-compatibility-check": "^8.27"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

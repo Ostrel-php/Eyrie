@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps qa test smoke smoke-worker bench docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test smoke smoke-worker bench docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -43,6 +43,11 @@ stan: ## Run static analysis
 
 deps: ## Check that every package used by the code is declared in composer.json
 	$(PHP) vendor/bin/composer-require-checker check --config-file=composer-require-checker.json composer.json
+
+# The optional integrations (Symfony, Laravel, Ostrel) are in require-dev: their classes must be found
+bc: ## Report the breaks of the public API since the last tag (PHP 8.4 or 8.5)
+	$(PHP) composer install --working-dir=tools/bc-check --no-interaction --no-progress
+	$(PHP) tools/bc-check/check.sh $(BC_ARGS)
 
 qa: lint cs stan deps test ## Run all quality checks
 

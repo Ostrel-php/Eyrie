@@ -47,11 +47,12 @@
 - [x] Laravel service provider: `Database` singleton, `eyrie:warm` in `optimize`
 - [x] Ostrel bridge: pagination, filters and sorting, with `wherePath()` and `orderByPath()`
 - [x] Public API and compatibility promise ([ADR 0014](adr/0014-public-api-and-compatibility.md))
-- [ ] Release 0.1.0: tag, GitHub release, Packagist
+- [x] Release 0.1.0: tag and GitHub release
+- [ ] Publication on Packagist
 
 ## Next
 
-- [ ] Backward compatibility check in CI, against the last tag
+- [x] Backward compatibility check in CI, against the last tag
 - [ ] Schema management: an ADR to choose between Doctrine Migrations, migrations generated from the entities, or database-first
 - [ ] Ostrel cursor pagination, nested filter objects
 - [ ] Symfony Flex recipe
