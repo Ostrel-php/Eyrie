@@ -1,0 +1,51 @@
+---
+title: Laravel
+description: Usa Eyrie in un'applicazione Laravel, Octane incluso, con il riscaldamento della cache in php artisan optimize.
+source_blob: 0fdf4cea3f77
+---
+
+Eyrie include un service provider per Laravel 13. Laravel lo rileva automaticamente quando il pacchetto viene installato.
+
+## Configurazione
+
+Eyrie usa la connessione al database di `config/database.php`, che deve essere una connessione `pgsql`: quella predefinita, o quella indicata da `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` imposta invece un URL PostgreSQL.
+
+Per modificare le altre impostazioni, pubblica la configurazione:
+
+```bash
+php artisan vendor:publish --tag=eyrie-config
+```
+
+```php
+// config/eyrie.php
+return [
+    'url' => env('EYRIE_DATABASE_URL'),
+    'connection' => env('EYRIE_CONNECTION'),
+    'paths' => [app_path()],                              // where the warm-up searches the queries
+    'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
+];
+```
+
+## Usare il database
+
+Inietta `Eyrie\Database`, oppure risolvilo con `app(Eyrie\Database::class)`:
+
+```php
+use Eyrie\Database;
+
+final class UserController
+{
+    public function index(Database $db): array
+    {
+        return $db->from(User::class)->where(fn(User $u) => $u->age >= 18)->select(fn(User $u) => ['email' => $u->email])->toList();
+    }
+}
+```
+
+`Database` è un singleton che non conserva alcuno stato legato a una richiesta: è sicuro con Octane.
+
+## Cache
+
+- Con `APP_DEBUG=true`, una query viene tradotta di nuovo quando il suo file cambia. Altrimenti la cache viene considerata affidabile.
+- `php artisan eyrie:warm` traduce tutte le query di `paths`, ed elenca quelle che non possono essere tradotte, con il loro file e la loro riga. Fallisce quando ne trova una: eseguilo in CI.
+- `php artisan optimize` esegue `eyrie:warm`, e `php artisan optimize:clear` esegue `eyrie:clear`, che rimuove le query tradotte.

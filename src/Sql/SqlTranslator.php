@@ -30,8 +30,10 @@ use Eyrie\Mapping\Metadata;
  *
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}
- * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}
+ * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
+ *
+ * @internal
  */
 final class SqlTranslator
 {
@@ -93,14 +95,21 @@ final class SqlTranslator
             $n instanceof E\Not => self::merge('NOT (', $this->expression($n->operand), ')'),
             $n instanceof E\Conditional => self::merge('CASE WHEN ', $this->expression($n->condition), ' THEN ', $this->expression($n->then), ' ELSE ', $this->expression($n->else), ' END'),
             $n instanceof E\Call => $this->call($n),
+            $n instanceof E\Aggregate => match ($n->function) {
+                'count' => ['COUNT(*)'],
+                default => self::merge(strtoupper($n->function).'(', $this->expression($n->value ?? throw new UntranslatableExpression('An aggregate needs a value')), ')'),
+            },
+            $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
     }
 
     /**
+     * @param int $firstColumn index of the first column of the projection in the row: 1 after the key of a group
+     *
      * @return array{parts: Parts, plan: Plan}
      */
-    public function select(E\Node $n): array
+    public function select(E\Node $n, int $firstColumn = 0): array
     {
         $items = match (true) {
             $n instanceof E\NewObject => $n->args,
@@ -113,7 +122,11 @@ final class SqlTranslator
                 $plan[$key] = ['v', $item->slot]; // local value: no need to go through the database
                 continue;
             }
-            $plan[$key] = ['c', \count($columns), $item instanceof E\Member ? $this->field($item)['type'] ?? null : null];
+            if ($item instanceof E\GroupKey) {
+                $plan[$key] = ['k']; // the key of the group is the first column
+                continue;
+            }
+            $plan[$key] = ['c', $firstColumn + \count($columns), $item instanceof E\Member ? $this->field($item)['type'] ?? null : null];
             $columns[] = $this->expression($item);
         }
 
@@ -167,6 +180,10 @@ final class SqlTranslator
     {
         if (Op::Coalesce === $n->op) {
             return self::merge('COALESCE(', $this->expression($n->left), ', ', $this->expression($n->right), ')');
+        }
+        if (Op::Div === $n->op) {
+            // PHP: 7 / 2 is 3.5; SQL: integer division, 3. Divide as floating point numbers, as PHP does.
+            return self::merge('(CAST(', $this->expression($n->left), ' AS DOUBLE PRECISION) / ', $this->expression($n->right), ')');
         }
         if (Op::Eq !== $n->op && Op::Neq !== $n->op) {
             return self::merge('(', $this->expression($n->left), self::OPERATORS[$n->op->name], $this->expression($n->right), ')');

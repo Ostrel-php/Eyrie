@@ -1,4 +1,4 @@
-<!-- source_blob: a3ea89cd3e04 -->
+<!-- source_blob: cf4464ac5e05 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -10,7 +10,7 @@
 
 Eyrie est un ORM pour PHP dans l'esprit de LINQ to Entities : les requêtes sont de simples closures PHP, vérifiées par votre IDE et par l'analyse statique, puis traduites en SQL. Il fait partie de l'écosystème [Ostrel][ostrel].
 
-> **Statut :** Eyrie est un spike technique. Rien n'est encore publié et toute l'API peut changer.
+> **Statut :** Eyrie en est à ses versions 0.x. Il est utilisable, mais son API peut changer entre deux versions mineures : lisez le [changelog][changelog] avant de mettre à jour.
 
 ## Pourquoi Eyrie ?
 
@@ -19,6 +19,7 @@ Eyrie est un ORM pour PHP dans l'esprit de LINQ to Entities : les requêtes sont
 - **Des échecs explicites :** une expression impossible à traduire lève une exception à la compilation, avec son fichier et sa ligne. Rien n'est évalué en mémoire à votre insu.
 - **La sémantique de PHP est conservée :** `$u->nickname !== 'ada'` correspond aussi aux lignes dont `nickname` vaut `NULL`, comme en PHP.
 - **Indépendant du runtime :** fonctionne avec [FrankenPHP][frankenphp] (y compris en mode worker) et avec php-fpm + nginx.
+- **Prêt pour votre framework :** un bundle Symfony, un service provider Laravel et un bridge [Ostrel][ostrel], tous optionnels.
 
 ## Un aperçu
 
@@ -40,7 +41,16 @@ $users = $db->from(User::class)
 ## Prérequis
 
 - PHP 8.4.28 ou supérieur sur la branche 8.4, 8.5.13 ou supérieur sur la branche 8.5, ou PHP 8.6
-- PostgreSQL (d'autres bases de données suivront)
+- PostgreSQL, avec les extensions `pdo_pgsql` et `mbstring` (d'autres bases de données suivront)
+- Optionnel : Symfony 8.2, Laravel 13 ou Ostrel 1.0
+
+## Installation
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+Les applications Symfony enregistrent `Eyrie\Bridge\Symfony\EyrieBundle`, et Laravel découvre son service provider : voir le [site de documentation][site].
 
 ## Développement
 
@@ -79,4 +89,5 @@ Eyrie est distribué sous [Mozilla Public License 2.0][license] (MPL-2.0).
 [roadmap]: ../roadmap.md
 [adr]: ../adr/
 [benchmark]: ../benchmark.md
+[changelog]: ../../CHANGELOG.md
 [license]: ../../LICENSE

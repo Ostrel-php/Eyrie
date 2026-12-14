@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
+/** @internal */
 final readonly class Conditional implements Node
 {
     public function __construct(public Node $condition, public Node $then, public Node $else)

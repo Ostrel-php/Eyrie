@@ -1,19 +1,27 @@
 ---
 title: Primeros pasos
 description: Mapea una entidad y escribe una primera consulta con Eyrie.
-source_blob: d72114a47a9c
+source_blob: 39f1a8acbc3c
 ---
 
-Esta página mapea una clase a una tabla y después la consulta.
+Esta página instala Eyrie, mapea una clase a una tabla y después la consulta.
 
 :::caution
-Eyrie es un spike técnico: todavía no está publicado en Packagist y cualquier API puede cambiar.
+Eyrie está en sus versiones 0.x: su API puede cambiar entre dos versiones menores. Lee el registro de cambios antes de actualizar.
 :::
 
 ## Requisitos
 
 - PHP 8.4.28 o superior en la rama 8.4, 8.5.13 o superior en la rama 8.5, o PHP 8.6
-- La extensión `pdo`, con PostgreSQL (le seguirán otras bases de datos)
+- PostgreSQL, con las extensiones `pdo_pgsql` y `mbstring` (le seguirán otras bases de datos)
+
+## Instalación
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+En una aplicación Symfony o Laravel, sigue la guía de [Symfony](guides/symfony.md) o de [Laravel](guides/laravel.md) en lugar de crear el objeto `Database` que se muestra más abajo: el framework lo crea por ti.
 
 ## Mapear una entidad
 
@@ -84,5 +92,6 @@ Para ver el SQL generado sin ejecutarlo, llama a `toSql()`:
 - [Escribir consultas](guides/queries.md): filtros, ordenación, paginación y proyecciones.
 - [Relaciones](guides/relations.md): mapeo, navegación y carga de relaciones.
 - [Escribir datos](guides/writes.md): inserción, actualización, eliminación y transacciones.
+- [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) y [Ostrel](guides/ostrel.md): usa Eyrie en tu framework.
 - [Reglas de traducción](guides/translation.md): lo que se puede escribir en una closure.
 - [Caché y runtimes](guides/runtimes.md): php-fpm, FrankenPHP y el modo worker.

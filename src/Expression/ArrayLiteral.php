@@ -10,7 +10,11 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
-/** Projection `[...]`, only at the root of a select. */
+/**
+ * Projection `[...]`, only at the root of a select.
+ *
+ * @internal
+ */
 final readonly class ArrayLiteral implements Node
 {
     /** @param array<int|string, Node> $items */

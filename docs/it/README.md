@@ -1,4 +1,4 @@
-<!-- source_blob: a3ea89cd3e04 -->
+<!-- source_blob: cf4464ac5e05 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -10,7 +10,7 @@
 
 Eyrie è un ORM per PHP nello spirito di LINQ to Entities: le query sono semplici closure PHP, verificate dal tuo IDE e dall'analisi statica, e tradotte in SQL. Fa parte dell'ecosistema [Ostrel][ostrel].
 
-> **Stato:** Eyrie è uno spike tecnico. Non è ancora stato rilasciato nulla e ogni API può cambiare.
+> **Stato:** Eyrie è nelle sue versioni 0.x. È utilizzabile, ma la sua API può cambiare tra due versioni minori: leggi il [changelog][changelog] prima di aggiornare.
 
 ## Perché Eyrie?
 
@@ -19,6 +19,7 @@ Eyrie è un ORM per PHP nello spirito di LINQ to Entities: le query sono semplic
 - **Errori espliciti:** un'espressione che non può essere tradotta solleva un'eccezione in fase di compilazione, con il suo file e la sua riga. Nulla viene valutato in memoria di nascosto.
 - **Semantica di PHP preservata:** `$u->nickname !== 'ada'` trova anche i nickname `NULL`, come in PHP.
 - **Indipendente dal runtime:** funziona con [FrankenPHP][frankenphp] (inclusa la modalità worker) e con php-fpm + nginx.
+- **Pronto per il tuo framework:** un bundle Symfony, un service provider Laravel e un bridge [Ostrel][ostrel], tutti opzionali.
 
 ## Uno sguardo
 
@@ -40,7 +41,16 @@ Da PHP 8.5 in poi, anche l'operatore pipe funziona nelle query:
 ## Requisiti
 
 - PHP 8.4.28 o superiore sul ramo 8.4, 8.5.13 o superiore sul ramo 8.5, oppure PHP 8.6
-- PostgreSQL (altri database seguiranno)
+- PostgreSQL, con le estensioni `pdo_pgsql` e `mbstring` (altri database seguiranno)
+- Opzionale: Symfony 8.2, Laravel 13 oppure Ostrel 1.0
+
+## Installazione
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+Le applicazioni Symfony registrano `Eyrie\Bridge\Symfony\EyrieBundle`, e Laravel rileva automaticamente il suo service provider: consulta il [sito di documentazione][site].
 
 ## Sviluppo
 
@@ -79,4 +89,5 @@ Eyrie è distribuito con licenza [Mozilla Public License 2.0][license] (MPL-2.0)
 [roadmap]: ../roadmap.md
 [adr]: ../adr/
 [benchmark]: ../benchmark.md
+[changelog]: ../../CHANGELOG.md
 [license]: ../../LICENSE

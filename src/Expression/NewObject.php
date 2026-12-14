@@ -10,7 +10,11 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
-/** Projection `new Dto(...)`, only at the root of a select. */
+/**
+ * Projection `new Dto(...)`, only at the root of a select.
+ *
+ * @internal
+ */
 final readonly class NewObject implements Node
 {
     /**

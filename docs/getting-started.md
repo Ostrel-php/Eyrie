@@ -3,16 +3,24 @@ title: Getting started
 description: Map an entity and write a first query with Eyrie.
 ---
 
-This page maps a class to a table, then queries it.
+This page installs Eyrie, maps a class to a table, then queries it.
 
 :::caution
-Eyrie is a technical spike: it is not published on Packagist yet, and every API may change.
+Eyrie is in its 0.x versions: its API may change between two minor versions. Read the changelog before upgrading.
 :::
 
 ## Requirements
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
-- The `pdo` extension, with PostgreSQL (other databases will follow)
+- PostgreSQL, with the `pdo_pgsql` and `mbstring` extensions (other databases will follow)
+
+## Installation
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+In a Symfony or Laravel application, follow the [Symfony](guides/symfony.md) or [Laravel](guides/laravel.md) guide instead of creating the `Database` object below: the framework creates it for you.
 
 ## Mapping an entity
 
@@ -83,5 +91,6 @@ To see the generated SQL without running it, call `toSql()`:
 - [Writing queries](guides/queries.md): filters, sorting, paging and projections.
 - [Relations](guides/relations.md): map, navigate and load relations.
 - [Writing data](guides/writes.md): insert, update, delete and transactions.
+- [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) and [Ostrel](guides/ostrel.md): use Eyrie in your framework.
 - [Translation rules](guides/translation.md): what can be written in a closure.
 - [Cache and runtimes](guides/runtimes.md): php-fpm, FrankenPHP and worker mode.

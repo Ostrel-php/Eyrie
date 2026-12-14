@@ -53,6 +53,7 @@ final class IntegrationTest extends TestCase
         yield 'lower' => [static fn (User $u) => 'turing' === strtolower($u->lastName)];
         yield 'mb_strlen' => [static fn (User $u) => mb_strlen($u->firstName) <= 3];
         yield 'ternary' => [static fn (User $u) => ($u->age > 60 ? 'senior' : 'junior') === 'junior'];
+        yield 'division as in PHP' => [static fn (User $u) => $u->age / 2 > 20.25];
         yield 'modulo' => [static fn (User $u) => 1 === $u->age % 2];
         yield 'or / not' => [static fn (User $u) => !($u->age < 30) || null === $u->nickname];
     }

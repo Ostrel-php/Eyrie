@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: 22044282ae60
+source_blob: 0c99e1ee0443
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -69,6 +69,58 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 ```
 
 Uma propriedade selecionada como está mantém seu tipo PHP: uma data é um `DateTimeImmutable`, um enum é um case do enum. Um valor que não depende da entidade, como uma variável, é passado ao resultado sem passar pelo banco de dados.
+
+## Contando e agregando
+
+Estes métodos executam a consulta e retornam um único valor. Eles levam em conta `where()`, `take()` e `skip()`:
+
+| Método | Retorna |
+|---|---|
+| `count()` | O número de linhas |
+| `any()`, `any(fn(Order $o) => ...)` | Se alguma linha corresponde |
+| `sum(fn(Order $o) => $o->amount)` | A soma, `0` sem linhas, como `array_sum([])` |
+| `average(fn(Order $o) => $o->amount)` | A média como `float`, ou `null` sem linhas |
+| `min(...)`, `max(...)` | O menor ou o maior valor, ou `null` sem linhas. Uma propriedade mantém seu tipo PHP, como uma data |
+
+## Agrupando
+
+`groupBy()` recebe a chave dos grupos e, em seguida, uma closure que transforma cada grupo em um resultado. Essa closure recebe a chave e as linhas do grupo, e as agrega com as funções do PHP:
+
+```php
+$totals = $db->from(Order::class)->groupBy(
+    fn(Order $o) => $o->user->country?->code,
+    fn(?string $country, array $orders) => [
+        'country' => $country,
+        'orders' => count($orders),
+        'total' => array_sum(array_column($orders, 'amount')),
+        'largest' => max(array_map(fn(Order $o) => $o->amount, $orders)),
+    ],
+)->toList();
+// SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX(t0."amount") FROM "orders" t0 ... GROUP BY 1 ORDER BY 1
+```
+
+| PHP | SQL |
+|---|---|
+| `count($rows)` | `COUNT(*)` |
+| `array_sum(array_column($rows, 'amount'))` | `SUM(amount)` |
+| `array_sum(array_map(fn($o) => ..., $rows))` | `SUM(...)` |
+| `min(...)`, `max(...)` de `array_column()` ou `array_map()` | `MIN(...)`, `MAX(...)` |
+
+A closure de resultado mantém seu significado em PHP: com os mesmos grupos em memória, ela retorna os mesmos resultados. Os grupos são ordenados pela chave, e `orderBy()` ainda não pode ser combinado com `groupBy()`.
+
+## Filtrando e ordenando em tempo de execução
+
+Um filtro ou uma ordenação escolhidos por um cliente, como um nome de campo em uma query string, não são uma closure escrita no código. `wherePath()` e `orderByPath()` recebem, em vez disso, o caminho de uma propriedade:
+
+```php
+$query = $db->from(User::class)
+    ->wherePath('age', '>=', 18)
+    ->wherePath('email', 'startsWith', $search, ignoreCase: true)
+    ->wherePath('country.code', 'in', ['FR', 'GB'])
+    ->orderByPath('createdAt', \SortDirection::Descending);
+```
+
+O caminho é verificado em relação ao mapeamento e pode seguir relações many-to-one. O valor é sempre enviado como parâmetro. Operadores: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` e `contains`.
 
 ## Executando uma consulta
 

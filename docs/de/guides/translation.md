@@ -1,7 +1,7 @@
 ---
 title: Übersetzungsregeln
 description: Was eine Closure enthalten darf und wie Eyrie sie in SQL übersetzt.
-source_blob: 20506627ec82
+source_blob: 41e0893c7830
 ---
 
 Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird nie aufgerufen. Diese Seite listet auf, was darin geschrieben werden kann.
@@ -14,7 +14,8 @@ Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird n
 | `!=`, `!==` | `<>` |
 | `<`, `<=`, `>`, `>=` | `<`, `<=`, `>`, `>=` |
 | `&&`, `and`, `\|\|`, `or`, `!` | `AND`, `OR`, `NOT` |
-| `+`, `-`, `*`, `/`, `%` | `+`, `-`, `*`, `/`, `%` |
+| `+`, `-`, `*`, `%` | `+`, `-`, `*`, `%` |
+| `/` | `CAST(... AS DOUBLE PRECISION) / ...`: `7 / 2` ergibt `3.5`, wie in PHP |
 | `.` | `\|\|` |
 | `$a ?? $b` | `COALESCE(a, b)` |
 | `$c ? $a : $b` | `CASE WHEN c THEN a ELSE b END` |

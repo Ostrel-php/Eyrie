@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\Renderer;
@@ -22,16 +23,19 @@ use Eyrie\Sql\SqlTranslator;
  * @template R = E the type of the results, changed by select()
  *
  * @phpstan-import-type Plan from SqlTranslator
+ * @phpstan-import-type Parts from SqlTranslator
  *
  * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|array{kind: 'many', parent: string, property: string, owner: class-string, target: class-string, mappedBy: string}
  */
 final class Query
 {
-    /** @var list<\Closure> */
+    /** @var list<\Closure|array{E\Node, list<mixed>}> closures, or expressions built by wherePath() with their values */
     private array $wheres = [];
-    /** @var list<array{\Closure, \SortDirection}> */
+    /** @var list<array{\Closure|E\Node, \SortDirection}> */
     private array $orders = [];
     private ?\Closure $projection = null;
+    /** @var array{\Closure, \Closure}|null key and result closures of groupBy() */
+    private ?array $grouping = null;
     /** @var list<\Closure> */
     private array $includes = [];
     private ?int $limit = null;
@@ -42,6 +46,12 @@ final class Query
         private readonly Database $db,
         private readonly string $class,
     ) {
+    }
+
+    /** @return class-string<E> the entity read by the query */
+    public function entity(): string
+    {
+        return $this->class;
     }
 
     /**
@@ -66,6 +76,52 @@ final class Query
     {
         $q = clone $this;
         $q->orders[] = [$key, $direction];
+
+        return $q;
+    }
+
+    /**
+     * Sorts by a property known at run time, such as a sort field sent by a client: `orderByPath('user.email')`.
+     * The path is checked against the mapping.
+     *
+     * @return self<E, R>
+     */
+    public function orderByPath(string $path, \SortDirection $direction = \SortDirection::Ascending): self
+    {
+        $q = clone $this;
+        $q->orders[] = [new E\Member(0, explode('.', $path)), $direction];
+
+        return $q;
+    }
+
+    /**
+     * Filters on a property known at run time, such as a filter sent by a client: `wherePath('age', '>=', 18)`.
+     * The path is checked against the mapping, and the value is sent as a parameter.
+     *
+     * @param '='|'<>'|'<'|'<='|'>'|'>='|'in'|'startsWith'|'endsWith'|'contains' $operator   `in` takes a list
+     * @param bool                                                               $ignoreCase for the text operators
+     *
+     * @return self<E, R>
+     */
+    public function wherePath(string $path, string $operator, mixed $value, bool $ignoreCase = false): self
+    {
+        $member = new E\Member(0, explode('.', $path));
+        $text = \in_array($operator, ['startsWith', 'endsWith', 'contains'], true);
+        if ($text && $ignoreCase) {
+            $member = new E\Call('lower', [$member]);
+            $value = \is_string($value) ? mb_strtolower($value) : $value;
+        }
+        $node = match ($operator) {
+            '=' => new E\Binary(E\Op::Eq, $member, new E\Captured(0)),
+            '<>' => new E\Binary(E\Op::Neq, $member, new E\Captured(0)),
+            '<' => new E\Binary(E\Op::Lt, $member, new E\Captured(0)),
+            '<=' => new E\Binary(E\Op::Lte, $member, new E\Captured(0)),
+            '>' => new E\Binary(E\Op::Gt, $member, new E\Captured(0)),
+            '>=' => new E\Binary(E\Op::Gte, $member, new E\Captured(0)),
+            'in', 'startsWith', 'endsWith', 'contains' => new E\Call($operator, [$member, new E\Captured(0)]),
+        };
+        $q = clone $this;
+        $q->wheres[] = [$node, [$value]];
 
         return $q;
     }
@@ -130,6 +186,99 @@ final class Query
         return $q;
     }
 
+    /**
+     * Groups the rows by a key, and turns each group into a result with the native PHP functions:
+     * `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
+     * The groups are ordered by key.
+     *
+     * @template K
+     * @template S
+     *
+     * @param \Closure(E): K                    $key
+     * @param \Closure(K, non-empty-list<E>): S $result a group always has rows
+     *
+     * @return self<E, S>
+     */
+    public function groupBy(\Closure $key, \Closure $result): self
+    {
+        $q = clone $this;
+        $q->grouping = [$key, $result];
+        $q->projection = null;
+
+        return $q;
+    }
+
+    /** Number of matching rows, after take() and skip(). */
+    public function count(): int
+    {
+        return (int) $this->aggregate('COUNT(*)', null)[0];
+    }
+
+    /**
+     * Whether a row matches: `any()`, or `any(fn(Order $o) => $o->amount > 500)` as a shortcut of where().
+     *
+     * @param (\Closure(E): mixed)|null $predicate
+     */
+    public function any(?\Closure $predicate = null): bool
+    {
+        $query = null === $predicate ? $this : $this->where($predicate);
+        $meta = Metadata::for($this->class);
+        $c = $query->clauses();
+        $value = $this->db->fetchAll('SELECT EXISTS (SELECT 1 FROM "'.$meta->table.'" t0'.$query->tail($c).')', $c['params'])[0][0] ?? false;
+
+        return true === Converter::fromDb($value, 'bool');
+    }
+
+    /**
+     * Sum of a value over the matching rows: 0 when there is none, as array_sum([]).
+     *
+     * @param \Closure(E): (int|float|null) $selector
+     */
+    public function sum(\Closure $selector): int|float
+    {
+        return self::number($this->aggregate('SUM(v)', $selector)[0]) ?? 0;
+    }
+
+    /**
+     * Average of a value over the matching rows, null when there is none.
+     *
+     * @param \Closure(E): (int|float|null) $selector
+     */
+    public function average(\Closure $selector): ?float
+    {
+        $average = self::number($this->aggregate('AVG(v)', $selector)[0]);
+
+        return null === $average ? null : (float) $average;
+    }
+
+    /**
+     * Smallest value over the matching rows, null when there is none.
+     *
+     * @template V
+     *
+     * @param \Closure(E): V $selector
+     *
+     * @return V|null
+     */
+    public function min(\Closure $selector): mixed
+    {
+        return $this->extreme('MIN(v)', $selector);
+    }
+
+    /**
+     * Largest value over the matching rows, null when there is none.
+     *
+     * @template V
+     *
+     * @param \Closure(E): V $selector
+     *
+     * @return V|null
+     */
+    public function max(\Closure $selector): mixed
+    {
+        return $this->extreme('MAX(v)', $selector);
+    }
+
     /** @return array{0: string, 1: list<mixed>} */
     public function toSql(): array
     {
@@ -141,11 +290,11 @@ final class Query
     /** @return list<R> */
     public function toList(): array
     {
-        [$sql, $params, $plan, $slots, $loads] = $this->compile();
+        [$sql, $params, $plan, $slots, $loads, $keyType] = $this->compile();
         $rows = $this->db->iterate($sql, $params);
 
         /** @var list<R> $results the entities without select(), the projections with it */
-        $results = null === $plan ? $this->hydrate($rows, $loads) : $this->materialize($rows, $plan, $slots);
+        $results = null === $plan ? $this->hydrate($rows, $loads) : $this->materialize($rows, $plan, $slots, $keyType);
 
         return $results;
     }
@@ -204,7 +353,7 @@ final class Query
         return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM "'.$meta->table.'" t0'.$this->tail($c).')', $c['params']];
     }
 
-    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>} */
+    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>, 5: ?string} */
     private function compile(): array
     {
         $meta = Metadata::for($this->class);
@@ -213,7 +362,22 @@ final class Query
         $plan = null;
         $joins = [];
 
-        if (null !== $this->projection) {
+        $keyType = null;
+
+        if (null !== $this->grouping) {
+            // SELECT key, aggregates ... GROUP BY 1 ORDER BY 1
+            [$artifact, $values] = $this->db->compiler->compile($this->grouping[0], 'select', $this->class);
+            Renderer::render($artifact['parts'], $values, $select, $selectParams);
+            $keyType = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
+            $joins = array_fill_keys($artifact['joins'], true);
+            [$artifact, $slots] = $this->db->compiler->compile($this->grouping[1], 'group', $this->class);
+            if ([] !== $artifact['parts']) {
+                $select .= ', ';
+                Renderer::render($artifact['parts'], $slots, $select, $selectParams);
+            }
+            $plan = $artifact['plan'] ?? null;
+            $joins += array_fill_keys($artifact['joins'], true);
+        } elseif (null !== $this->projection) {
             [$artifact, $slots] = $this->db->compiler->compile($this->projection, 'select', $this->class);
             Renderer::render($artifact['parts'], $slots, $select, $selectParams);
             $plan = $artifact['plan'] ?? null;
@@ -223,8 +387,14 @@ final class Query
             $loads = $this->loads($meta, $select, $joins);
         }
         $c = $this->clauses($joins);
+        if (null !== $this->grouping) {
+            if ('' !== $c['order']) {
+                throw new \LogicException('orderBy() cannot be combined with groupBy() yet: the groups are ordered by key');
+            }
+            [$c['where'], $c['order']] = [$c['where'].' GROUP BY 1', ' ORDER BY 1'];
+        }
 
-        return ['SELECT '.$select.' FROM "'.$meta->table.'" t0'.$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads];
+        return ['SELECT '.$select.' FROM "'.$meta->table.'" t0'.$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads, $keyType];
     }
 
     /**
@@ -238,21 +408,36 @@ final class Query
     {
         $where = $order = '';
         $whereParams = $orderParams = [];
-        foreach ($this->wheres as $i => $closure) {
+        foreach ($this->wheres as $i => $condition) {
             $where .= 0 === $i ? ' WHERE ' : ' AND ';
-            [$artifact, $values] = $this->db->compiler->compile($closure, 'where', $this->class);
+            [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class);
             Renderer::render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
-        foreach ($this->orders as $i => [$closure, $direction]) {
+        foreach ($this->orders as $i => [$key, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
-            [$artifact, $values] = $this->db->compiler->compile($closure, 'order', $this->class);
+            [$artifact, $values] = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class);
             Renderer::render($artifact['parts'], $values, $order, $orderParams);
             $order .= \SortDirection::Descending === $direction ? ' DESC' : ' ASC';
             $joins += array_fill_keys($artifact['joins'], true);
         }
 
         return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...$whereParams, ...$orderParams]];
+    }
+
+    /**
+     * Translates an expression built at run time: small trees, translated without parsing or cache.
+     *
+     * @param list<mixed> $values
+     *
+     * @return array{0: array{parts: Parts, joins: list<string>}, 1: list<mixed>}
+     */
+    private function expression(E\Node $node, array $values): array
+    {
+        $translator = new SqlTranslator(Metadata::for($this->class));
+        $parts = $translator->expression($node);
+
+        return [['parts' => $parts, 'joins' => $translator->joins()], $values];
     }
 
     /**
@@ -393,6 +578,50 @@ final class Query
         }
     }
 
+    /**
+     * Runs an aggregate over the matching rows, as `SELECT AGG(v) FROM (SELECT <value> AS v FROM ...) s`: the subquery keeps take() and skip().
+     *
+     * @return array{0: int|float|string|bool|null, 1: ?string} value, PHP type of the selected property
+     */
+    private function aggregate(string $function, ?\Closure $selector): array
+    {
+        $meta = Metadata::for($this->class);
+        $select = '1';
+        $params = $joins = [];
+        $type = null;
+        if (null !== $selector) {
+            $select = '';
+            [$artifact, $slots] = $this->db->compiler->compile($selector, 'select', $this->class);
+            if ('scalar' !== ($artifact['plan']['shape'] ?? null)) {
+                throw new \LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
+            }
+            Renderer::render($artifact['parts'], $slots, $select, $params);
+            $type = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
+            $joins = array_fill_keys($artifact['joins'], true);
+        }
+        $c = $this->clauses($joins);
+        $sql = 'SELECT '.$function.' FROM (SELECT '.$select.' AS v FROM "'.$meta->table.'" t0'.$this->tail($c).') s';
+
+        return [$this->db->fetchAll($sql, [...$params, ...$c['params']])[0][0] ?? null, $type];
+    }
+
+    private function extreme(string $function, \Closure $selector): mixed
+    {
+        [$value, $type] = $this->aggregate($function, $selector);
+
+        return null === $type ? self::number($value) ?? $value : Converter::fromDb($value, $type);
+    }
+
+    /** PostgreSQL returns NUMERIC values, such as averages, as strings. */
+    private static function number(int|float|string|bool|null $value): int|float|null
+    {
+        return match (true) {
+            \is_int($value), \is_float($value) => $value,
+            \is_string($value) && is_numeric($value) => str_contains($value, '.') || str_contains(strtolower($value), 'e') ? (float) $value : (int) $value,
+            default => null,
+        };
+    }
+
     private static function columns(string $alias, Metadata $meta): string
     {
         return implode(', ', array_map(static fn (array $field) => $alias.'."'.$field['column'].'"', $meta->fields));
@@ -402,15 +631,20 @@ final class Query
      * @param iterable<list<int|float|string|bool|null>> $rows
      * @param Plan                                       $plan
      * @param list<mixed>                                $slots
+     * @param ?string                                    $keyType PHP type of the key of a group
      *
      * @return list<mixed>
      */
-    private function materialize(iterable $rows, array $plan, array $slots): array
+    private function materialize(iterable $rows, array $plan, array $slots, ?string $keyType = null): array
     {
         $out = [];
         foreach ($rows as $row) {
             $values = [];
             foreach ($plan['args'] as $key => $arg) {
+                if ('k' === $arg[0]) {
+                    $values[$key] = null === $keyType ? $row[0] : Converter::fromDb($row[0], $keyType);
+                    continue;
+                }
                 if ('v' === $arg[0]) {
                     $values[$key] = $slots[$arg[1]];
                     continue;

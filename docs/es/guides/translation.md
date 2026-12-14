@@ -1,7 +1,7 @@
 ---
 title: Reglas de traducción
 description: Lo que puede contener una closure y cómo Eyrie la traduce a SQL.
-source_blob: 20506627ec82
+source_blob: 41e0893c7830
 ---
 
 Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llama. Esta página enumera lo que se puede escribir en ella.
@@ -14,7 +14,8 @@ Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llam
 | `!=`, `!==` | `<>` |
 | `<`, `<=`, `>`, `>=` | `<`, `<=`, `>`, `>=` |
 | `&&`, `and`, `\|\|`, `or`, `!` | `AND`, `OR`, `NOT` |
-| `+`, `-`, `*`, `/`, `%` | `+`, `-`, `*`, `/`, `%` |
+| `+`, `-`, `*`, `%` | `+`, `-`, `*`, `%` |
+| `/` | `CAST(... AS DOUBLE PRECISION) / ...`: `7 / 2` vale `3.5`, como en PHP |
 | `.` | `\|\|` |
 | `$a ?? $b` | `COALESCE(a, b)` |
 | `$c ? $a : $b` | `CASE WHEN c THEN a ELSE b END` |

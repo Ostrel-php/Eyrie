@@ -1,7 +1,7 @@
 ---
 title: Cache e runtime
 description: Come Eyrie mette in cache le sue query su php-fpm e FrankenPHP, inclusa la modalità worker.
-source_blob: d96d8dbda26d
+source_blob: 91e088972efb
 ---
 
 Eyrie funziona su php-fpm dietro nginx, su [FrankenPHP][frankenphp] in modalità classica e su FrankenPHP in modalità worker. Ogni runtime è stato verificato con PHP 8.4, 8.5 e 8.6.
@@ -16,6 +16,18 @@ Tradurre una closure significa leggere e analizzare il suo file sorgente: qualch
 | File PHP nella directory di cache | Finché la cache non viene svuotata | php-fpm e FrankenPHP in modalità classica, condivisi da tutti i processi tramite opcache |
 
 Una closure è identificata dalla sua posizione nel codice sorgente, quindi nulla viene analizzato di nuovo una volta che la cache è calda. Costruire una query con quattro closure richiede allora circa 5 µs dalla memoria e 15 µs dalla cache su file.
+
+## Riscaldare la cache
+
+La prima richiesta che usa una closure paga la sua traduzione. Per pagarla invece al deploy, traduci in cache tutte le query dell'applicazione:
+
+```php
+$result = $db->warm([__DIR__.'/src']);   // ['compiled' => 42, 'errors' => []]
+```
+
+Il bundle Symfony lo fa durante `cache:warmup`, e il service provider Laravel durante `php artisan optimize`. Il riscaldamento trova le closure scritte direttamente in una query (`->where(fn(User $u) => ...)`) il cui parametro è tipizzato con un'entità. Una closure prima memorizzata in una variabile viene tradotta alla sua prima esecuzione.
+
+Le closure che non possono essere tradotte vengono segnalate con il loro file e la loro riga: esegui `bin/console eyrie:lint` o `php artisan eyrie:warm` in CI per trovarle prima della produzione.
 
 ## Sviluppo e produzione
 

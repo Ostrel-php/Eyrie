@@ -10,7 +10,11 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
-/** Constant that is safe to inline: null, bool, int, float. */
+/**
+ * Constant that is safe to inline: null, bool, int, float.
+ *
+ * @internal
+ */
 final readonly class Literal implements Node
 {
     public function __construct(public bool|int|float|null $value)

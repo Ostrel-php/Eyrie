@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
+use Eyrie\Closure\Warmer;
 
 /**
  * Entry point. Holds no state tied to an HTTP request: can be created once per worker.
@@ -27,6 +28,7 @@ final class Database
         public readonly \PDO $pdo,
         string $cacheDir,
         bool $autoReload = true,
+        private readonly ?QueryLogger $logger = null,
     ) {
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload);
         $this->persister = new Persister($this);
@@ -47,6 +49,18 @@ final class Database
         $query = new Query($this, $class);
 
         return $query;
+    }
+
+    /**
+     * Translates the query closures of the given files or directories into the cache: run it on deployment.
+     *
+     * @param iterable<string> $paths
+     *
+     * @return array{compiled: int, errors: list<string>} errors of the closures that cannot be translated
+     */
+    public function warm(iterable $paths): array
+    {
+        return new Warmer($this->compiler)->warm($paths);
     }
 
     /** Inserts the entities, and assigns the generated primary key to those without one. */
@@ -174,7 +188,14 @@ final class Database
                 default => \PDO::PARAM_STR,
             });
         }
+        if (null === $this->logger) {
+            $statement->execute();
+
+            return $statement;
+        }
+        $start = hrtime(true);
         $statement->execute();
+        $this->logger->log($sql, $params, (hrtime(true) - $start) / 1e6);
 
         return $statement;
     }

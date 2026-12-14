@@ -26,14 +26,16 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type Parts from SqlTranslator
  * @phpstan-import-type Plan from SqlTranslator
  *
- * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'
+ * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
  * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>}
  * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ *
+ * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 4;
+    private const int FORMAT = 6;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -58,17 +60,7 @@ final class LambdaCompiler
         $r = new \ReflectionFunction($closure);
         /** @var array<string, mixed> $used */
         $used = $r->getClosureUsedVariables();
-        $file = (string) $r->getFileName();
-        $key = self::FORMAT.':'.$file.':'.$r->getStartLine().':'.$r->getEndLine().':'.$purpose.':'.$class
-            .':'.implode(',', array_map(static fn ($p) => $p->name, $r->getParameters()))
-            .':'.implode(',', array_keys($used));
-
-        if (isset($this->memory[$key])) {
-            ++$this->stats['memory'];
-            $artifact = $this->memory[$key];
-        } else {
-            $artifact = $this->memory[$key] = $this->load($key, $r, $purpose, $class);
-        }
+        $artifact = $this->artifact(LambdaSource::of($r), $purpose, $class);
 
         $extract = $artifact['bind']
             ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()->name ?? 'static')
@@ -80,15 +72,44 @@ final class LambdaCompiler
     }
 
     /**
+     * Translates a lambda found in the source code into the cache, before it runs: see Warmer.
+     *
+     * @param Purpose      $purpose
+     * @param class-string $class
+     */
+    public function warm(LambdaSource $source, string $purpose, string $class): void
+    {
+        $this->artifact($source, $purpose, $class);
+    }
+
+    /**
      * @param Purpose      $purpose
      * @param class-string $class
      *
      * @return Artifact
      */
-    private function load(string $key, \ReflectionFunction $r, string $purpose, string $class): array
+    private function artifact(LambdaSource $source, string $purpose, string $class): array
+    {
+        $key = $source->key($purpose, $class, self::FORMAT);
+        if (isset($this->memory[$key])) {
+            ++$this->stats['memory'];
+
+            return $this->memory[$key];
+        }
+
+        return $this->memory[$key] = $this->load($key, $source, $purpose, $class);
+    }
+
+    /**
+     * @param Purpose      $purpose
+     * @param class-string $class
+     *
+     * @return Artifact
+     */
+    private function load(string $key, LambdaSource $source, string $purpose, string $class): array
     {
         $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
-        $mtime = $this->autoReload ? filemtime((string) $r->getFileName()) : 0;
+        $mtime = $this->autoReload ? filemtime($source->file) : 0;
 
         if (is_file($path)) {
             /** @var Artifact $artifact written by write() */
@@ -101,7 +122,7 @@ final class LambdaCompiler
         }
 
         ++$this->stats['compiled'];
-        $this->write($path, $this->translate($r, $purpose, $class), $mtime, $r);
+        $this->write($path, $this->translate($source, $purpose, $class), $mtime, $source);
         /** @var Artifact $artifact written by write() */
         $artifact = require $path;
 
@@ -114,10 +135,10 @@ final class LambdaCompiler
      *
      * @return array{lambda: ParsedLambda, sql: Compiled}
      */
-    private function translate(\ReflectionFunction $r, string $purpose, string $class): array
+    private function translate(LambdaSource $source, string $purpose, string $class): array
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
-        $lambda = new LambdaParser()->parse($r, $purpose);
+        $lambda = new LambdaParser()->parse($source, $purpose);
         if ('include' === $purpose) {
             // the relations are resolved by Query, which also loads them
             $paths = [];
@@ -130,6 +151,7 @@ final class LambdaCompiler
         $translator = new SqlTranslator(Metadata::for($class));
         $sql = match ($purpose) {
             'select' => $translator->select($lambda->body),
+            'group' => $translator->select($lambda->body, 1),
             'update' => ['parts' => $translator->assignments($lambda->body)],
             default => ['parts' => $translator->expression($lambda->body)],
         };
@@ -138,13 +160,13 @@ final class LambdaCompiler
     }
 
     /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */
-    private function write(string $path, array $compiled, int|false $mtime, \ReflectionFunction $r): void
+    private function write(string $path, array $compiled, int|false $mtime, LambdaSource $source): void
     {
         $lambda = $compiled['lambda'];
         $code = \sprintf(
             "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
-            $r->getFileName(),
-            $r->getStartLine(),
+            $source->file,
+            $source->startLine,
             var_export($compiled['sql'], true),
             var_export($mtime, true),
             var_export($lambda->needsBind, true),

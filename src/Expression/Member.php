@@ -12,6 +12,8 @@ namespace Eyrie\Expression;
 
 /**
  * A property reached from a lambda parameter: `$u->age`, or through relations: `$o->user->country->code`.
+ *
+ * @internal
  */
 final readonly class Member implements Node
 {

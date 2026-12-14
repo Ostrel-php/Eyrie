@@ -17,6 +17,8 @@ use Eyrie\Exception\MappingException;
  * @phpstan-type ManyToOneRelation array{kind: 'many-to-one', target: class-string, column: string, nullable: bool}
  * @phpstan-type OneToManyRelation array{kind: 'one-to-many', target: class-string, mappedBy: string}
  * @phpstan-type Relation ManyToOneRelation|OneToManyRelation
+ *
+ * @internal
  */
 final class Metadata
 {

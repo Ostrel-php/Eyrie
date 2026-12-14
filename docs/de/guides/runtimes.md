@@ -1,7 +1,7 @@
 ---
 title: Cache und Laufzeitumgebungen
 description: Wie Eyrie seine Abfragen unter php-fpm und FrankenPHP zwischenspeichert, einschließlich Worker-Modus.
-source_blob: d96d8dbda26d
+source_blob: 91e088972efb
 ---
 
 Eyrie läuft mit php-fpm hinter nginx, mit [FrankenPHP][frankenphp] im klassischen Modus und mit FrankenPHP im Worker-Modus. Jede Laufzeitumgebung wurde mit PHP 8.4, 8.5 und 8.6 geprüft.
@@ -16,6 +16,18 @@ Eine Closure zu übersetzen bedeutet, ihre Quelldatei zu lesen und zu parsen: ei
 | PHP-Dateien im Cache-Verzeichnis | Bis der Cache geleert wird | php-fpm und dem klassischen Modus von FrankenPHP, über opcache von allen Prozessen gemeinsam genutzt |
 
 Eine Closure wird über ihre Position im Quellcode identifiziert, sodass bei warmem Cache nichts erneut geparst wird. Eine Abfrage mit vier Closures aufzubauen dauert dann etwa 5 µs aus dem Speicher und 15 µs aus dem Datei-Cache.
+
+## Den Cache aufwärmen
+
+Die erste Anfrage, die eine Closure verwendet, bezahlt für ihre Übersetzung. Um stattdessen beim Deployment dafür zu bezahlen, übersetze jede Abfrage der Anwendung in den Cache:
+
+```php
+$result = $db->warm([__DIR__.'/src']);   // ['compiled' => 42, 'errors' => []]
+```
+
+Das Symfony-Bundle tut dies bei `cache:warmup` und der Laravel-Service-Provider bei `php artisan optimize`. Das Aufwärmen findet die Closures, die direkt in einer Abfrage stehen (`->where(fn(User $u) => ...)`) und deren Parameter mit einer Entität typisiert ist. Eine zuerst in einer Variablen gespeicherte Closure wird bei ihrer ersten Ausführung übersetzt.
+
+Die Closures, die nicht übersetzt werden können, werden mit ihrer Datei und Zeile gemeldet: Führe `bin/console eyrie:lint` oder `php artisan eyrie:warm` in der CI aus, um sie vor der Produktion zu finden.
 
 ## Entwicklung und Produktion
 

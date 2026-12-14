@@ -51,6 +51,11 @@ export default defineConfig({
                     translations: { fr: 'Guides', es: 'Guías', it: 'Guide', de: 'Anleitungen', 'pt-BR': 'Guias' },
                     items: ['guides/queries', 'guides/relations', 'guides/writes', 'guides/translation', 'guides/runtimes'],
                 },
+                {
+                    label: 'Integrations',
+                    translations: { fr: 'Intégrations', es: 'Integraciones', it: 'Integrazioni', de: 'Integrationen', 'pt-BR': 'Integrações' },
+                    items: ['guides/symfony', 'guides/laravel', 'guides/ostrel'],
+                },
             ],
         }),
         checkLinks(),

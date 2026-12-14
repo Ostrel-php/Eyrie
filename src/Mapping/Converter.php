@@ -10,7 +10,11 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
-/** PHP <-> database conversions. shortcut: hard-coded types, replace with registrable types when real needs show up. */
+/**
+ * PHP <-> database conversions. shortcut: hard-coded types, replace with registrable types when real needs show up.
+ *
+ * @internal
+ */
 final class Converter
 {
     public static function fromDb(int|float|string|bool|null $value, string $type): mixed

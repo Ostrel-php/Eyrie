@@ -9,7 +9,7 @@
 
 Eyrie is an ORM for PHP in the spirit of LINQ to Entities: queries are plain PHP closures, checked by your IDE and static analysis, and translated to SQL. It is part of the [Ostrel][ostrel] ecosystem.
 
-> **Status:** Eyrie is a technical spike. Nothing is released yet and every API may change.
+> **Status:** Eyrie is in its 0.x versions. It is usable, but its API may change between two minor versions: read the [changelog][changelog] before upgrading.
 
 ## Why Eyrie?
 
@@ -18,6 +18,7 @@ Eyrie is an ORM for PHP in the spirit of LINQ to Entities: queries are plain PHP
 - **Explicit failures:** an expression that cannot be translated throws at compile time with its file and line. Nothing is silently evaluated in memory.
 - **PHP semantics kept:** `$u->nickname !== 'ada'` also matches `NULL` nicknames, as it does in PHP.
 - **Runtime agnostic:** runs on [FrankenPHP][frankenphp] (including worker mode) and on php-fpm + nginx.
+- **Ready for your framework:** a Symfony bundle, a Laravel service provider and an [Ostrel][ostrel] bridge, all optional.
 
 ## A glimpse
 
@@ -39,7 +40,16 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 ## Requirements
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
-- PostgreSQL (other databases will follow)
+- PostgreSQL, with the `pdo_pgsql` and `mbstring` extensions (other databases will follow)
+- Optional: Symfony 8.2, Laravel 13 or Ostrel 1.0
+
+## Installation
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+Symfony applications register `Eyrie\Bridge\Symfony\EyrieBundle`, and Laravel discovers its service provider: see the [documentation site][site].
 
 ## Development
 
@@ -78,4 +88,5 @@ Eyrie is released under the [Mozilla Public License 2.0][license] (MPL-2.0).
 [roadmap]: docs/roadmap.md
 [adr]: docs/adr/
 [benchmark]: docs/benchmark.md
+[changelog]: CHANGELOG.md
 [license]: LICENSE

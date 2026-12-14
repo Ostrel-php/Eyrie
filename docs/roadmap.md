@@ -38,13 +38,22 @@
 
 - [x] Benchmark against Doctrine ORM: query building, hydration, relations, writes, memory ([results](benchmark.md))
 - [x] Rows streamed, one round trip per statement on PostgreSQL ([ADR 0011](adr/0011-statement-execution.md))
-- [ ] Cache warmer: translate every closure before deployment
+- [x] Cache warm-up: translate every closure before deployment, and report those that cannot be translated
 
-## Phase 5: Toward a first release
+## Phase 5: First release
 
-- [ ] Aggregates: `count()`, `any()`, `sum()`, `min()`, `max()`, `average()`, `groupBy()`
-- [ ] Symfony bundle: `Database` service, cache warmer, profiler panel
-- [ ] Ostrel bridge: pagination, filters and sorting
-- [ ] Release 0.1.0
+- [x] Aggregates: `count()`, `any()`, `sum()`, `min()`, `max()`, `average()`, `groupBy()` ([ADR 0012](adr/0012-aggregates.md))
+- [x] Symfony bundle: `Database` service, cache warm-up, `eyrie:lint`, profiler panel ([ADR 0013](adr/0013-integrations.md))
+- [x] Laravel service provider: `Database` singleton, `eyrie:warm` in `optimize`
+- [x] Ostrel bridge: pagination, filters and sorting, with `wherePath()` and `orderByPath()`
+- [x] Public API and compatibility promise ([ADR 0014](adr/0014-public-api-and-compatibility.md))
+- [ ] Release 0.1.0: tag, GitHub release, Packagist
+
+## Next
+
+- [ ] Backward compatibility check in CI, against the last tag
+- [ ] Schema management: an ADR to choose between Doctrine Migrations, migrations generated from the entities, or database-first
+- [ ] Ostrel cursor pagination, nested filter objects
+- [ ] Symfony Flex recipe
 
 Later: PHPStan extension reporting untranslatable closures, MySQL and SQLite, a document mapper (ODM) for MongoDB.

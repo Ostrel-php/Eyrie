@@ -28,6 +28,8 @@ use PhpParser\PrettyPrinter\Standard;
 
 /**
  * PHP closure -> expression tree. Cold path only: the result is cached by LambdaCompiler.
+ *
+ * @internal
  */
 final class LambdaParser
 {
@@ -73,7 +75,8 @@ final class LambdaParser
     private const array COLLECTION_FUNCTIONS = ['array_any' => 'any', 'array_all' => 'all', 'count' => 'count'];
 
     /** Query operator => lambda purpose, to tell apart several lambdas on the same line. */
-    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'update' => 'update'];
+    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'update' => 'update',
+        'any' => 'where', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select'];
 
     private Parser $parser;
     private Standard $printer;
@@ -84,6 +87,8 @@ final class LambdaParser
     // state of the lambda being parsed
     /** @var list<string> parameters of the query closure and of the closures nested in it, outermost first */
     private array $params = [];
+    /** @var array{key: string, rows: string}|null the parameters of a groupBy() result closure */
+    private ?array $group = null;
     private string $file = '';
     /** @var list<string> */
     private array $slots = [];
@@ -96,18 +101,25 @@ final class LambdaParser
         $this->finder = new NodeFinder();
     }
 
-    /** @param 'where'|'order'|'select'|'include'|'update' $purpose */
-    public function parse(\ReflectionFunction $r, string $purpose): ParsedLambda
+    /** @param 'where'|'order'|'select'|'include'|'update'|'group' $purpose */
+    public function parse(LambdaSource $source, string $purpose): ParsedLambda
     {
-        $lambda = $this->locate($r, $purpose);
+        $lambda = $this->locate($source, $purpose);
         $body = $this->body($lambda);
 
-        $this->params = [self::name($lambda->params[0])];
+        if ('group' === $purpose) {
+            // the entity only appears in the closures given to array_map(): it becomes scope 0 there
+            $this->params = [];
+            $this->group = ['key' => self::name($lambda->params[0]), 'rows' => self::name($lambda->params[1])];
+        } else {
+            $this->params = [self::name($lambda->params[0])];
+            $this->group = null;
+        }
         $this->slots = [];
         $this->needsBind = false;
 
         $node = match ($purpose) {
-            'select', 'update' => $this->projection($body),
+            'select', 'update', 'group' => $this->projection($body),
             'include' => $this->navigation($body),
             default => $this->convert($body),
         };
@@ -116,27 +128,26 @@ final class LambdaParser
     }
 
     /** Finds the closure node in its source file from reflection. */
-    private function locate(\ReflectionFunction $r, string $purpose): Expr\ArrowFunction|Expr\Closure
+    private function locate(LambdaSource $source, string $purpose): Expr\ArrowFunction|Expr\Closure
     {
-        $file = $this->file = (string) $r->getFileName();
-        if (str_starts_with($r->getName(), '{closure:pfa:')) {
-            throw new UntranslatableExpression("A partial function application (PHP 8.6) is not a translatable lambda ($file:{$r->getStartLine()})");
+        $file = $this->file = $source->file;
+        if ($source->partial) {
+            throw new UntranslatableExpression("A partial function application (PHP 8.6) is not a translatable lambda ($file:{$source->startLine})");
         }
         if (!is_file($file)) {
-            throw new UntranslatableExpression("Source not found for the closure ($file:{$r->getStartLine()}): closures created by eval() are not supported");
+            throw new UntranslatableExpression("Source not found for the closure ($file:{$source->startLine}): closures created by eval() are not supported");
         }
 
-        $params = array_map(static fn (\ReflectionParameter $p) => $p->name, $r->getParameters());
-        if (1 !== \count($params)) {
-            throw new UntranslatableExpression(\sprintf('The lambda must have exactly one parameter (%s:%d)', $file, $r->getStartLine()));
+        $expected = 'group' === $purpose ? 2 : 1;
+        if ($expected !== \count($source->params)) {
+            throw new UntranslatableExpression(\sprintf('The lambda must have exactly %d parameter%s (%s:%d)', $expected, 1 === $expected ? '' : 's', $file, $source->startLine));
         }
-        $used = array_keys($r->getClosureUsedVariables());
-        sort($used);
+        $used = $source->used;
 
         $candidates = $this->finder->find($this->ast($file), static fn (Node $n) => ($n instanceof Expr\ArrowFunction || $n instanceof Expr\Closure)
-            && $n->getStartLine() === $r->getStartLine()
-            && $n->getEndLine() === $r->getEndLine()
-            && array_map(self::name(...), $n->params) === $params);
+            && $n->getStartLine() === $source->startLine
+            && $n->getEndLine() === $source->endLine
+            && array_map(self::name(...), $n->params) === $source->params);
         /** @var list<Expr\ArrowFunction|Expr\Closure> $candidates as filtered above */
 
         // Several lambdas on the same lines: tell them apart by the calling operator, then by the captured variables.
@@ -146,7 +157,7 @@ final class LambdaParser
         }
         $bodies = array_unique(array_map(fn ($n) => $this->printer->prettyPrintExpr($n), $candidates));
         if (1 !== \count($bodies)) {
-            throw new UntranslatableExpression(\sprintf('%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines', \count($bodies) ?: 'No', $r->getStartLine(), $r->getEndLine(), $file));
+            throw new UntranslatableExpression(\sprintf('%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines', \count($bodies) ?: 'No', $source->startLine, $source->endLine, $file));
         }
 
         return $candidates[0];
@@ -163,8 +174,12 @@ final class LambdaParser
             : null;
     }
 
-    /** @return list<string> */
-    private function usedVariables(Expr\ArrowFunction|Expr\Closure $n): array
+    /**
+     * The variables a closure captures: its `use` list, or the free variables of an arrow function.
+     *
+     * @return list<string>
+     */
+    public function usedVariables(Expr\ArrowFunction|Expr\Closure $n): array
     {
         if ($n instanceof Expr\Closure) {
             $names = array_map(self::name(...), $n->uses);
@@ -255,6 +270,12 @@ final class LambdaParser
             return $this->local($e);
         }
 
+        if ($e instanceof Expr\Variable && null !== $this->group && \in_array($e->name, $this->group, true)) {
+            return $e->name === $this->group['key']
+                ? new Expression\GroupKey()
+                : throw $this->untranslatable('The rows of a group can only be aggregated: count(), array_sum(), min() or max()', $e);
+        }
+
         return match (true) {
             $e instanceof Expr\PropertyFetch, $e instanceof Expr\NullsafePropertyFetch => $this->member($e),
             $e instanceof BinaryOp\Pipe => $this->convert($this->desugarPipe($e)),
@@ -342,9 +363,12 @@ final class LambdaParser
         }
     }
 
-    private function call(Expr\FuncCall $e): Expression\Call
+    private function call(Expr\FuncCall $e): Expression\Node
     {
         $name = $e->name instanceof Node\Name ? ltrim($e->name->toLowerString(), '\\') : '';
+        if (null !== $this->group && \in_array($name, ['count', 'array_sum', 'min', 'max'], true)) {
+            return $this->aggregate($name, $e);
+        }
         if (isset(self::COLLECTION_FUNCTIONS[$name])) {
             $function = self::COLLECTION_FUNCTIONS[$name];
             $args = $e->getRawArgs();
@@ -369,6 +393,38 @@ final class LambdaParser
         }
 
         return new Expression\Call($function, $args);
+    }
+
+    /**
+     * An aggregate over the rows of a group: `count($rows)`, `array_sum(array_column($rows, 'amount'))`,
+     * `max(array_map(fn(Order $o) => $o->amount, $rows))`.
+     */
+    private function aggregate(string $name, Expr\FuncCall $e): Expression\Aggregate
+    {
+        $args = $e->getRawArgs();
+        $arg = 1 === \count($args) && $args[0] instanceof Node\Arg ? $args[0]->value : throw $this->untranslatable("Expected $name() with a single argument", $e);
+        $rows = static fn (Expr $value, string $rows): bool => $value instanceof Expr\Variable && $value->name === $rows;
+        $group = $this->group ?? throw new \LogicException('Aggregates are parsed in a group');
+        if ('count' === $name) {
+            return $rows($arg, $group['rows']) ? new Expression\Aggregate('count') : throw $this->untranslatable('Expected count($rows) on the rows of the group', $e);
+        }
+
+        $function = match ($name) {
+            'array_sum' => 'sum',
+            'min' => 'min',
+            default => 'max',
+        };
+        $inner = $arg instanceof Expr\FuncCall && $arg->name instanceof Node\Name ? $arg->name->toLowerString() : '';
+        $innerArgs = $arg instanceof Expr\FuncCall ? $arg->getRawArgs() : [];
+        if ('array_column' === $inner && 2 === \count($innerArgs) && $innerArgs[0] instanceof Node\Arg && $rows($innerArgs[0]->value, $group['rows'])
+            && $innerArgs[1] instanceof Node\Arg && $innerArgs[1]->value instanceof Node\Scalar\String_) {
+            return new Expression\Aggregate($function, new Expression\Member(0, [$innerArgs[1]->value->value]));
+        }
+        if ('array_map' === $inner && 2 === \count($innerArgs) && $innerArgs[0] instanceof Node\Arg && $innerArgs[1] instanceof Node\Arg && $rows($innerArgs[1]->value, $group['rows'])) {
+            return new Expression\Aggregate($function, $this->lambda($innerArgs[0]->value)->body);
+        }
+
+        throw $this->untranslatable("Expected $name(array_column(\$rows, 'property')) or $name(array_map(fn(...) => ..., \$rows))", $e);
     }
 
     /** Subtree independent of the entity: evaluated in PHP at run time (EF's "funcletization"). */
@@ -409,7 +465,9 @@ final class LambdaParser
 
     private function dependsOnParam(Expr $e): bool
     {
-        return null !== $this->finder->findFirst($e, fn (Node $n) => $n instanceof Expr\Variable && \in_array($n->name, $this->params, true));
+        $names = null === $this->group ? $this->params : [...$this->params, ...array_values($this->group)];
+
+        return null !== $this->finder->findFirst($e, static fn (Node $n) => $n instanceof Expr\Variable && \in_array($n->name, $names, true));
     }
 
     /** The name of a lambda parameter or of a variable captured with `use`. */

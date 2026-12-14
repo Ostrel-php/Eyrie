@@ -1,0 +1,51 @@
+---
+title: Laravel
+description: Eyrie in einer Laravel-Anwendung verwenden, einschließlich Octane, mit dem Aufwärmen des Caches in php artisan optimize.
+source_blob: 0fdf4cea3f77
+---
+
+Eyrie liefert einen Service Provider für Laravel 13. Laravel erkennt ihn automatisch, sobald das Paket installiert ist.
+
+## Konfiguration
+
+Eyrie verwendet die Datenbankverbindung aus `config/database.php`, die eine `pgsql`-Verbindung sein muss: die Standardverbindung oder die mit `EYRIE_CONNECTION` benannte. `EYRIE_DATABASE_URL` legt stattdessen eine PostgreSQL-URL fest.
+
+Um die übrigen Einstellungen zu ändern, veröffentliche die Konfiguration:
+
+```bash
+php artisan vendor:publish --tag=eyrie-config
+```
+
+```php
+// config/eyrie.php
+return [
+    'url' => env('EYRIE_DATABASE_URL'),
+    'connection' => env('EYRIE_CONNECTION'),
+    'paths' => [app_path()],                              // where the warm-up searches the queries
+    'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
+];
+```
+
+## Die Datenbank verwenden
+
+Injiziere `Eyrie\Database` oder löse es mit `app(Eyrie\Database::class)` auf:
+
+```php
+use Eyrie\Database;
+
+final class UserController
+{
+    public function index(Database $db): array
+    {
+        return $db->from(User::class)->where(fn(User $u) => $u->age >= 18)->select(fn(User $u) => ['email' => $u->email])->toList();
+    }
+}
+```
+
+`Database` ist ein Singleton, der keinen an eine Anfrage gebundenen Zustand hält: Er kann gefahrlos mit Octane verwendet werden.
+
+## Cache
+
+- Mit `APP_DEBUG=true` wird eine Abfrage erneut übersetzt, wenn sich ihre Datei ändert. Andernfalls wird dem Cache vertraut.
+- `php artisan eyrie:warm` übersetzt jede Abfrage aus `paths` und listet diejenigen, die nicht übersetzt werden können, mit ihrer Datei und Zeile auf. Der Befehl schlägt fehl, sobald eine gefunden wird: Führe ihn in der CI aus.
+- `php artisan optimize` führt `eyrie:warm` aus, und `php artisan optimize:clear` führt `eyrie:clear` aus, das die übersetzten Abfragen entfernt.

@@ -16,6 +16,8 @@ use Eyrie\Mapping\Converter;
  * Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal.
  *
  * @phpstan-import-type Part from SqlTranslator
+ *
+ * @internal
  */
 final class Renderer
 {

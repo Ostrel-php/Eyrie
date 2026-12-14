@@ -1,0 +1,60 @@
+{% extends '@WebProfiler/Profiler/layout.html.twig' %}
+
+{% block toolbar %}
+    {% set icon %}
+        <span class="sf-toolbar-label">Eyrie</span>
+        <span class="sf-toolbar-value">{{ collector.count }}</span>
+        <span class="sf-toolbar-info-piece-additional-detail">
+            <span class="sf-toolbar-label">in</span>
+            <span class="sf-toolbar-value">{{ '%.2f'|format(collector.milliseconds) }}</span>
+            <span class="sf-toolbar-label">ms</span>
+        </span>
+    {% endset %}
+    {% set text %}
+        <div class="sf-toolbar-info-piece"><b>Statements</b><span class="sf-toolbar-status">{{ collector.count }}</span></div>
+        <div class="sf-toolbar-info-piece"><b>Time</b><span>{{ '%.2f'|format(collector.milliseconds) }} ms</span></div>
+        <div class="sf-toolbar-info-piece"><b>Closures translated</b><span>{{ collector.cache.compiled }}</span></div>
+    {% endset %}
+    {{ include('@WebProfiler/Profiler/toolbar_item.html.twig', {link: true}) }}
+{% endblock %}
+
+{% block menu %}
+    <span class="label{{ collector.count == 0 ? ' disabled' }}">
+        <span class="icon">{{ source('@Eyrie/icon.svg') }}</span>
+        <strong>Eyrie</strong>
+        <span class="count"><span>{{ collector.count }}</span></span>
+    </span>
+{% endblock %}
+
+{% block panel %}
+    <h2>Eyrie</h2>
+
+    <div class="metrics">
+        <div class="metric"><span class="value">{{ collector.count }}</span><span class="label">Statements</span></div>
+        <div class="metric"><span class="value">{{ '%.2f'|format(collector.milliseconds) }} <span class="unit">ms</span></span><span class="label">Time</span></div>
+        <div class="metric"><span class="value">{{ collector.cache.memory }}</span><span class="label">Closures from memory</span></div>
+        <div class="metric"><span class="value">{{ collector.cache.file }}</span><span class="label">Closures from the file cache</span></div>
+        <div class="metric"><span class="value">{{ collector.cache.compiled }}</span><span class="label">Closures translated</span></div>
+    </div>
+
+    {% if collector.queries is empty %}
+        <div class="empty"><p>No statement was run.</p></div>
+    {% else %}
+        <table>
+            <thead><tr><th>#</th><th>Time</th><th>Statement</th><th>Parameters</th></tr></thead>
+            <tbody>
+                {% for query in collector.queries %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td class="nowrap">{{ '%.2f'|format(query.milliseconds) }} ms</td>
+                        <td><code>{{ query.sql }}</code></td>
+                        <td><code>{{ query.params|join(', ') }}</code></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if collector.count > collector.queries|length %}
+            <p>Only the first {{ collector.queries|length }} statements are shown.</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

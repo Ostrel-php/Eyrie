@@ -16,6 +16,18 @@ Translating a closure means reading and parsing its source file: a few milliseco
 
 A closure is identified by its place in the source code, so nothing is parsed again once the cache is warm. Building a query with four closures then takes about 5 µs from memory and 15 µs from the file cache.
 
+## Warming up the cache
+
+The first request using a closure pays for its translation. To pay it on deployment instead, translate every query of the application into the cache:
+
+```php
+$result = $db->warm([__DIR__.'/src']);   // ['compiled' => 42, 'errors' => []]
+```
+
+The Symfony bundle does it on `cache:warmup`, and the Laravel service provider on `php artisan optimize`. The warm-up finds the closures written directly in a query (`->where(fn(User $u) => ...)`) whose parameter is typed with an entity. A closure stored in a variable first is translated when it first runs.
+
+The closures that cannot be translated are reported with their file and line: run `bin/console eyrie:lint` or `php artisan eyrie:warm` in CI to find them before production.
+
 ## Development and production
 
 By default, Eyrie checks the modification date of the source file and translates a closure again when its file changes. In production, disable this check and clear the cache directory on each deployment:

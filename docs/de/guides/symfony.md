@@ -1,0 +1,64 @@
+---
+title: Symfony
+description: Eyrie in einer Symfony-Anwendung verwenden, mit dem Aufwärmen des Caches, einem Lint-Befehl und einem Profiler-Panel.
+source_blob: c5caca10d42c
+---
+
+Eyrie liefert ein Symfony-Bundle für Symfony 8.2 und höher.
+
+## Installation
+
+Registriere das Bundle in `config/bundles.php`:
+
+```php
+return [
+    // ...
+    Eyrie\Bridge\Symfony\EyrieBundle::class => ['all' => true],
+];
+```
+
+Standardmäßig verbindet sich Eyrie mit der PostgreSQL-Datenbank aus `DATABASE_URL`. Um eine andere zu verwenden oder um festzulegen, wo die Abfragen gesucht werden:
+
+```yaml
+# config/packages/eyrie.yaml
+eyrie:
+    url: '%env(EYRIE_DATABASE_URL)%'   # default: '%env(DATABASE_URL)%'
+    paths: ['%kernel.project_dir%/src'] # where the warm-up searches the queries
+```
+
+## Die Datenbank verwenden
+
+Injiziere `Eyrie\Database` dort, wo du es brauchst:
+
+```php
+use Eyrie\Database;
+
+final readonly class UserRepository
+{
+    public function __construct(private Database $db)
+    {
+    }
+
+    /** @return list<User> */
+    public function adults(): array
+    {
+        return $this->db->from(User::class)->where(fn(User $u) => $u->age >= 18)->toList();
+    }
+}
+```
+
+Der Service hält keinen an eine Anfrage gebundenen Zustand: Er kann gefahrlos im Worker-Modus von FrankenPHP verwendet werden.
+
+## Cache und Umgebungen
+
+- Die übersetzten Abfragen werden in `var/cache/<env>/eyrie` gespeichert.
+- Im Debug-Modus wird eine Abfrage erneut übersetzt, wenn sich ihre Datei ändert. Andernfalls wird dem Cache vertraut, und er wird mit dem Symfony-Cache geleert.
+- `cache:warmup`, das von `cache:clear` ausgeführt wird, übersetzt jede Abfrage aus `paths`: Die erste Anfrage bezahlt nicht dafür.
+
+## Die Abfragen prüfen
+
+`bin/console eyrie:lint` übersetzt jede Abfrage aus `paths` und listet diejenigen, die nicht übersetzt werden können, mit ihrer Datei und Zeile auf. Der Befehl schlägt fehl, sobald eine gefunden wird: Führe ihn in der CI aus.
+
+## Profiler
+
+Im Debug-Modus zeigt der Web-Profiler ein Eyrie-Panel: die Anweisungen der Anfrage mit ihren Parametern und ihrer Dauer sowie die Anzahl der Abfrage-Closures, die im Speicher gefunden, im Datei-Cache gefunden oder übersetzt wurden.

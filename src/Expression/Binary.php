@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
+/** @internal */
 final readonly class Binary implements Node
 {
     public function __construct(public Op $op, public Node $left, public Node $right)

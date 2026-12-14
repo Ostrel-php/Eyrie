@@ -13,6 +13,7 @@ namespace Eyrie;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 
+/** @internal */
 final class Hydrator
 {
     /** @var array<class-string, \Closure(list<int|float|string|bool|null>): object> bounded by the number of entities */

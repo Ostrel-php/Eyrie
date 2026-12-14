@@ -12,6 +12,7 @@ namespace Eyrie\Closure;
 
 use Eyrie\Expression\Node;
 
+/** @internal */
 final readonly class ParsedLambda
 {
     /**

@@ -13,7 +13,8 @@ Eyrie reads the code of a closure and translates it to SQL. The closure is never
 | `!=`, `!==` | `<>` |
 | `<`, `<=`, `>`, `>=` | `<`, `<=`, `>`, `>=` |
 | `&&`, `and`, `\|\|`, `or`, `!` | `AND`, `OR`, `NOT` |
-| `+`, `-`, `*`, `/`, `%` | `+`, `-`, `*`, `/`, `%` |
+| `+`, `-`, `*`, `%` | `+`, `-`, `*`, `%` |
+| `/` | `CAST(... AS DOUBLE PRECISION) / ...`: `7 / 2` is `3.5`, as in PHP |
 | `.` | `\|\|` |
 | `$a ?? $b` | `COALESCE(a, b)` |
 | `$c ? $a : $b` | `CASE WHEN c THEN a ELSE b END` |

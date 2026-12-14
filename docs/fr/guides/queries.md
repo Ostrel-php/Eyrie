@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: 22044282ae60
+source_blob: 0c99e1ee0443
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -69,6 +69,58 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 ```
 
 Une propriété sélectionnée telle quelle conserve son type PHP : une date est un `DateTimeImmutable`, une enum est un cas d'enum. Une valeur qui ne dépend pas de l'entité, comme une variable, est transmise au résultat sans passer par la base de données.
+
+## Compter et agréger
+
+Ces méthodes exécutent la requête et retournent une seule valeur. Elles tiennent compte de `where()`, `take()` et `skip()` :
+
+| Méthode | Retourne |
+|---|---|
+| `count()` | Le nombre de lignes |
+| `any()`, `any(fn(Order $o) => ...)` | Si une ligne correspond |
+| `sum(fn(Order $o) => $o->amount)` | La somme, `0` sans lignes, comme `array_sum([])` |
+| `average(fn(Order $o) => $o->amount)` | La moyenne sous forme de `float`, ou `null` sans lignes |
+| `min(...)`, `max(...)` | La plus petite ou la plus grande valeur, ou `null` sans lignes. Une propriété conserve son type PHP, comme une date |
+
+## Grouper
+
+`groupBy()` prend la clé des groupes, puis une closure qui transforme chaque groupe en résultat. Cette closure reçoit la clé et les lignes du groupe, et les agrège avec les fonctions de PHP :
+
+```php
+$totals = $db->from(Order::class)->groupBy(
+    fn(Order $o) => $o->user->country?->code,
+    fn(?string $country, array $orders) => [
+        'country' => $country,
+        'orders' => count($orders),
+        'total' => array_sum(array_column($orders, 'amount')),
+        'largest' => max(array_map(fn(Order $o) => $o->amount, $orders)),
+    ],
+)->toList();
+// SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX(t0."amount") FROM "orders" t0 ... GROUP BY 1 ORDER BY 1
+```
+
+| PHP | SQL |
+|---|---|
+| `count($rows)` | `COUNT(*)` |
+| `array_sum(array_column($rows, 'amount'))` | `SUM(amount)` |
+| `array_sum(array_map(fn($o) => ..., $rows))` | `SUM(...)` |
+| `min(...)`, `max(...)` de `array_column()` ou `array_map()` | `MIN(...)`, `MAX(...)` |
+
+La closure de résultat garde son sens en PHP : avec les mêmes groupes en mémoire, elle retourne les mêmes résultats. Les groupes sont triés par clé, et `orderBy()` ne peut pas encore être combiné avec `groupBy()`.
+
+## Filtrer et trier à l'exécution
+
+Un filtre ou un tri choisi par un client, comme un nom de champ dans une query string, n'est pas une closure écrite dans le code. `wherePath()` et `orderByPath()` prennent à la place le chemin d'une propriété :
+
+```php
+$query = $db->from(User::class)
+    ->wherePath('age', '>=', 18)
+    ->wherePath('email', 'startsWith', $search, ignoreCase: true)
+    ->wherePath('country.code', 'in', ['FR', 'GB'])
+    ->orderByPath('createdAt', \SortDirection::Descending);
+```
+
+Le chemin est vérifié par rapport au mapping, et peut suivre les relations many-to-one. La valeur est toujours envoyée comme paramètre. Opérateurs : `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` et `contains`.
 
 ## Exécuter une requête
 

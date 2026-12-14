@@ -101,6 +101,25 @@ final class RelationTranslationTest extends TestCase
         );
     }
 
+    public function testGroupByTranslatesNativeAggregates(): void
+    {
+        self::assertSame(
+            'SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX((t0."amount" * 2)) FROM "orders" t0 '.self::JOIN_USER.' '.self::JOIN_COUNTRY.' GROUP BY 1 ORDER BY 1',
+            self::db()->from(Order::class)->groupBy(
+                static fn (Order $o) => $o->user->country?->code,
+                static fn (?string $country, array $orders) => [$country, \count($orders), array_sum(array_column($orders, 'amount')), max(array_map(static fn (Order $o) => $o->amount * 2, $orders))],
+            )->toSql()[0],
+        );
+    }
+
+    public function testDivisionKeepsPhpSemantics(): void
+    {
+        self::assertSame(
+            self::USERS.' WHERE ((CAST(t0."age" AS DOUBLE PRECISION) / 2) > 20.25)',
+            self::db()->from(User::class)->where(static fn (User $u) => $u->age / 2 > 20.25)->toSql()[0],
+        );
+    }
+
     public function testCollectionCannotBeComparedDirectly(): void
     {
         $this->expectException(UntranslatableExpression::class);

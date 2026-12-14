@@ -69,6 +69,58 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 
 A property selected as is keeps its PHP type: a date is a `DateTimeImmutable`, an enum is an enum case. A value that does not depend on the entity, such as a variable, is passed to the result without going through the database.
 
+## Counting and aggregating
+
+These methods run the query and return a single value. They follow `where()`, `take()` and `skip()`:
+
+| Method | Returns |
+|---|---|
+| `count()` | The number of rows |
+| `any()`, `any(fn(Order $o) => ...)` | Whether a row matches |
+| `sum(fn(Order $o) => $o->amount)` | The sum, `0` without rows, as `array_sum([])` |
+| `average(fn(Order $o) => $o->amount)` | The average as a `float`, or `null` without rows |
+| `min(...)`, `max(...)` | The smallest or largest value, or `null` without rows. A property keeps its PHP type, such as a date |
+
+## Grouping
+
+`groupBy()` takes the key of the groups, then a closure that turns each group into a result. That closure receives the key and the rows of the group, and aggregates them with the functions of PHP:
+
+```php
+$totals = $db->from(Order::class)->groupBy(
+    fn(Order $o) => $o->user->country?->code,
+    fn(?string $country, array $orders) => [
+        'country' => $country,
+        'orders' => count($orders),
+        'total' => array_sum(array_column($orders, 'amount')),
+        'largest' => max(array_map(fn(Order $o) => $o->amount, $orders)),
+    ],
+)->toList();
+// SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX(t0."amount") FROM "orders" t0 ... GROUP BY 1 ORDER BY 1
+```
+
+| PHP | SQL |
+|---|---|
+| `count($rows)` | `COUNT(*)` |
+| `array_sum(array_column($rows, 'amount'))` | `SUM(amount)` |
+| `array_sum(array_map(fn($o) => ..., $rows))` | `SUM(...)` |
+| `min(...)`, `max(...)` of `array_column()` or `array_map()` | `MIN(...)`, `MAX(...)` |
+
+The result closure keeps its meaning in PHP: given the same groups in memory, it returns the same results. The groups are ordered by key, and `orderBy()` cannot be combined with `groupBy()` yet.
+
+## Filtering and sorting at run time
+
+A filter or a sort chosen by a client, such as a field name in a query string, is not a closure written in the code. `wherePath()` and `orderByPath()` take the path of a property instead:
+
+```php
+$query = $db->from(User::class)
+    ->wherePath('age', '>=', 18)
+    ->wherePath('email', 'startsWith', $search, ignoreCase: true)
+    ->wherePath('country.code', 'in', ['FR', 'GB'])
+    ->orderByPath('createdAt', \SortDirection::Descending);
+```
+
+The path is checked against the mapping, and can follow many-to-one relations. The value is always sent as a parameter. Operators: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` and `contains`.
+
 ## Running a query
 
 | Method | Returns |
