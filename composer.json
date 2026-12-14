@@ -1,0 +1,19 @@
+{
+    "name": "ostrel-php/eyrie",
+    "description": "LINQ-style ORM for PHP: typed queries written as closures, translated to SQL",
+    "type": "library",
+    "license": "MPL-2.0",
+    "require": {
+        "php": "~8.4.28 || ~8.5.13 || >=8.6",
+        "ext-pdo": "*",
+        "nikic/php-parser": "^5.10",
+        "symfony/polyfill-php85": "^1.44",
+        "symfony/polyfill-php86": "^1.44"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.5"
+    },
+    "autoload": { "psr-4": { "Eyrie\\": "src/" } },
+    "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
+    "config": { "sort-packages": true, "platform": { "php": "8.4.28" } }
+}

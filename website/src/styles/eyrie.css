@@ -1,0 +1,12 @@
+/* Colors of the logo */
+:root {
+    --sl-color-accent-low: #4a2208;
+    --sl-color-accent: #f2762e;
+    --sl-color-accent-high: #ffc7a3;
+}
+
+:root[data-theme='light'] {
+    --sl-color-accent-low: #fde3d3;
+    --sl-color-accent: #b84a0b;
+    --sl-color-accent-high: #5f2705;
+}

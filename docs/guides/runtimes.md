@@ -1,0 +1,41 @@
+---
+title: Cache and runtimes
+description: How Eyrie caches its queries on php-fpm and FrankenPHP, including worker mode.
+---
+
+Eyrie runs on php-fpm behind nginx, on [FrankenPHP][frankenphp] in classic mode, and on FrankenPHP in worker mode. Each runtime has been checked with PHP 8.4, 8.5 and 8.6.
+
+## How a query is cached
+
+Translating a closure means reading and parsing its source file: a few milliseconds, done once per closure. The result is kept at two levels:
+
+| Level | Lifetime | Used by |
+|---|---|---|
+| Memory | The process | Worker mode, after the first request |
+| PHP files in the cache directory | Until the cache is cleared | php-fpm and FrankenPHP classic mode, shared by every process through opcache |
+
+A closure is identified by its place in the source code, so nothing is parsed again once the cache is warm. Building a query with four closures then takes about 5 µs from memory and 15 µs from the file cache.
+
+## Development and production
+
+By default, Eyrie checks the modification date of the source file and translates a closure again when its file changes. In production, disable this check and clear the cache directory on each deployment:
+
+```php
+$db = new Database($pdo, $cacheDirectory, autoReload: false);
+```
+
+## Worker mode
+
+In worker mode, create the `Database` object once, before the request loop:
+
+```php
+$db = new Database($pdo, $cacheDirectory);
+
+while (frankenphp_handle_request(static fn() => handle($db))) {
+    gc_collect_cycles();
+}
+```
+
+Eyrie keeps nothing tied to a request: its memory cache only holds translated closures, and their number is bounded by your source code, so memory stays stable from one request to the next.
+
+[frankenphp]: https://frankenphp.dev/

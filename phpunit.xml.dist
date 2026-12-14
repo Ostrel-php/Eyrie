@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         failOnWarning="true"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="default">
+            <directory>tests</directory>
+            <exclude>tests/Php85</exclude>
+            <exclude>tests/Php86</exclude>
+        </testsuite>
+        <!-- recent syntax: only loaded by the PHP versions that can parse it -->
+        <testsuite name="php85">
+            <directory phpVersion="8.5.0" phpVersionOperator="&gt;=">tests/Php85</directory>
+        </testsuite>
+        <testsuite name="php86">
+            <directory phpVersion="8.6.0" phpVersionOperator="&gt;=">tests/Php86</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -1,0 +1,87 @@
+---
+title: Regole di traduzione
+description: Cosa può contenere una closure, e come Eyrie la traduce in SQL.
+source_blob: 15336b2e874e
+---
+
+Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene mai chiamata. Questa pagina elenca cosa si può scrivere al suo interno.
+
+## Operatori
+
+| PHP | SQL |
+|---|---|
+| `==`, `===` | `=` |
+| `!=`, `!==` | `<>` |
+| `<`, `<=`, `>`, `>=` | `<`, `<=`, `>`, `>=` |
+| `&&`, `and`, `\|\|`, `or`, `!` | `AND`, `OR`, `NOT` |
+| `+`, `-`, `*`, `/`, `%` | `+`, `-`, `*`, `/`, `%` |
+| `.` | `\|\|` |
+| `$a ?? $b` | `COALESCE(a, b)` |
+| `$c ? $a : $b` | `CASE WHEN c THEN a ELSE b END` |
+
+## Funzioni
+
+| PHP | SQL |
+|---|---|
+| `str_starts_with($u->email, $x)` | `email LIKE 'x%'` |
+| `str_ends_with($u->email, $x)` | `email LIKE '%x'` |
+| `str_contains($u->email, $x)` | `email LIKE '%x%'` |
+| `in_array($u->id, $ids)` | `id IN (...)` |
+| `strtolower`, `mb_strtolower` | `LOWER` |
+| `strtoupper`, `mb_strtoupper` | `UPPER` |
+| `strlen` | `OCTET_LENGTH` |
+| `mb_strlen` | `CHAR_LENGTH` |
+| `trim` | `TRIM` |
+| `abs` | `ABS` |
+
+I caratteri `%` e `_` di un valore `LIKE` vengono sottoposti a escape: `str_contains($u->email, '_')` cerca un underscore, non un carattere qualsiasi. Una lista `in_array()` vuota non trova alcuna riga.
+
+Il secondo argomento di `str_*()` e `in_array()` non deve dipendere dall'entità.
+
+## Valori calcolati in PHP
+
+Una parte della closure che non usa l'entità viene calcolata in PHP quando la query viene eseguita, poi inviata come parametro. Può contenere tutto ciò che PHP permette:
+
+```php
+fn(User $u) => $u->createdAt > new \DateTimeImmutable('-30 days')
+fn(User $u) => $u->status === UserStatus::Active
+fn(User $u) => $u->age >= $this->minimumAge && $u->age < self::MAXIMUM_AGE
+fn(User $u) => $u->age > $filter->minimumAge()
+```
+
+Gli enum vengono inviati come il loro valore, e le date come stringhe `Y-m-d H:i:s.uP`.
+
+## Valori null
+
+Eyrie mantiene il comportamento di PHP per `null`, che SQL non segue per impostazione predefinita:
+
+- `$u->nickname === null` diventa `IS NULL`.
+- `$u->nickname === $nickname` diventa `IS NULL` quando `$nickname` vale `null` al momento dell'esecuzione.
+- `$u->nickname !== 'ada'` trova anche le righe in cui `nickname` è `NULL`, come in PHP.
+
+## L'operatore pipe
+
+Da PHP 8.5 in poi, l'operatore pipe può essere usato in una closure:
+
+```php
+fn(User $u) => ($u->email |> trim(...) |> strtolower(...)) === $email
+fn(User $u) => $u->email |> (fn(string $e) => str_ends_with($e, '.org'))
+```
+
+Su PHP 8.6, può essere seguito anche da un'applicazione parziale: `$u->email |> str_starts_with(?, 'admin')`.
+
+## Errori
+
+Una closure che non può essere tradotta solleva un'eccezione `Eyrie\Exception\UntranslatableExpression` la prima volta che la query viene costruita, con l'espressione, il suo file e la sua riga:
+
+```
+Expression cannot be translated to SQL: `$u->fullName()` (src/Repository/UserQueries.php:42)
+```
+
+Nulla viene valutato in memoria al suo posto: una query o viene eseguita nel database, o fallisce.
+
+Limiti attuali:
+
+- La closure ha esattamente un parametro, e il suo corpo è una singola espressione (una arrow function, o una closure con un solo `return`).
+- Si possono leggere solo le proprietà dirette dell'entità: le relazioni non sono ancora supportate.
+- Due closure diverse con gli stessi parametri e le stesse variabili non possono stare sulla stessa riga: mettile su righe separate.

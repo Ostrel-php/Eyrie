@@ -1,0 +1,79 @@
+# PHP_VERSION=8.6 docker compose ... to change the PHP version (default: 8.4, the lowest supported)
+x-db-env: &db-env
+  DB_DSN: "pgsql:host=db;port=5432;dbname=eyrie"
+  DB_USER: eyrie
+  DB_PASSWORD: eyrie
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: eyrie
+      POSTGRES_USER: eyrie
+      POSTGRES_PASSWORD: eyrie
+    volumes:
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "eyrie", "-d", "eyrie"]
+      interval: 2s
+      retries: 15
+
+  # Tools: docker compose run --rm php composer install | vendor/bin/phpunit | php bench/compile.php
+  php:
+    image: eyrie-php:${PHP_VERSION:-8.4}-cli
+    build: { context: ., dockerfile: docker/php/Dockerfile, args: { VARIANT: cli, PHP_VERSION: "${PHP_VERSION:-8.4}" } }
+    profiles: [tools]
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      <<: *db-env
+      HOME: /tmp
+    volumes: [".:/app"]
+    depends_on: { db: { condition: service_healthy } }
+
+  fpm:
+    image: eyrie-php:${PHP_VERSION:-8.4}-fpm
+    build: { context: ., dockerfile: docker/php/Dockerfile, args: { VARIANT: fpm, PHP_VERSION: "${PHP_VERSION:-8.4}" } }
+    environment: *db-env
+    volumes: [".:/app"]
+    depends_on: { db: { condition: service_healthy } }
+
+  nginx:
+    image: nginx:alpine
+    ports: ["8081:80"]
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./public:/app/public:ro
+    depends_on: [fpm]
+
+  frankenphp:
+    image: eyrie-frankenphp:${PHP_VERSION:-8.4}
+    build: { context: ., dockerfile: docker/frankenphp/Dockerfile, args: { PHP_VERSION: "${PHP_VERSION:-8.4}" } }
+    ports: ["8082:80"]
+    environment:
+      <<: *db-env
+      SERVER_NAME: ":80"
+    volumes: [".:/app"]
+    depends_on: { db: { condition: service_healthy } }
+
+  # Documentation site: make docs / make docs-build
+  docs:
+    image: node:26-slim
+    profiles: [docs]
+    user: "${UID:-1000}:${GID:-1000}"
+    working_dir: /app/website
+    volumes: [".:/app"]
+    environment:
+      HOME: /tmp
+      ASTRO_TELEMETRY_DISABLED: 1
+    ports: ["${DOCS_PORT:-4321}:4321"]
+
+  frankenphp-worker:
+    image: eyrie-frankenphp:${PHP_VERSION:-8.4}
+    build: { context: ., dockerfile: docker/frankenphp/Dockerfile, args: { PHP_VERSION: "${PHP_VERSION:-8.4}" } }
+    ports: ["8083:80"]
+    environment:
+      <<: *db-env
+      SERVER_NAME: ":80"
+      FRANKENPHP_CONFIG: "worker /app/public/worker.php"
+    volumes: [".:/app"]
+    depends_on: { db: { condition: service_healthy } }

@@ -1,0 +1,79 @@
+---
+title: Abfragen schreiben
+description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
+source_blob: 22044282ae60
+---
+
+Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
+
+```php
+$active = $db->from(User::class)->where(fn(User $u) => $u->status === UserStatus::Active);
+
+$recent = $active->orderByDescending(fn(User $u) => $u->createdAt)->take(10);
+$adults = $active->where(fn(User $u) => $u->age >= 18);
+```
+
+## Filtern
+
+`where()` erhält eine Closure mit einem Parameter, der Entität, und gibt eine Bedingung zurück. Mehrere `where()` werden mit `AND` verknüpft:
+
+```php
+$db->from(User::class)
+    ->where(fn(User $u) => $u->age >= $min)
+    ->where(fn(User $u) => str_ends_with($u->email, '@example.com'));
+```
+
+Von der Closure verwendete Variablen werden beim Ausführen der Abfrage gelesen und als SQL-Parameter gesendet: Sie werden nie in das SQL eingefügt.
+
+## Sortieren
+
+`orderBy()` sortiert aufsteigend, `orderByDescending()` absteigend. Jeder Aufruf fügt einen Sortierschlüssel hinzu:
+
+```php
+$db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->orderBy(fn(User $u) => strtolower($u->email));
+```
+
+`orderBy()` erhält auch eine `SortDirection`, das Enum aus PHP 8.6, das unter PHP 8.4 und 8.5 über `symfony/polyfill-php86` verfügbar ist:
+
+```php
+->orderBy(fn(User $u) => $u->age, \SortDirection::Descending)
+```
+
+## Paginieren
+
+`skip()` und `take()` werden zu `OFFSET` und `LIMIT` übersetzt:
+
+```php
+$page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
+```
+
+## Projektionen
+
+`select()` liest nur die benötigten Spalten und baut das Ergebnis direkt auf, ohne Entitäten zu erzeugen.
+
+In eine Klasse, mit positionellen oder benannten Argumenten:
+
+```php
+$summaries = $db->from(User::class)
+    ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName))
+    ->toList();
+```
+
+In ein Array oder einen einzelnen Wert:
+
+```php
+$rows = $db->from(User::class)->select(fn(User $u) => ['id' => $u->id, 'email' => $u->email])->toList();
+$emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
+```
+
+Eine unverändert ausgewählte Eigenschaft behält ihren PHP-Typ: Ein Datum ist ein `DateTimeImmutable`, ein Enum ein Enum-Case. Ein Wert, der nicht von der Entität abhängt, etwa eine Variable, wird an das Ergebnis übergeben, ohne die Datenbank zu durchlaufen.
+
+## Eine Abfrage ausführen
+
+| Methode | Rückgabe |
+|---|---|
+| `toList()` | Alle Zeilen, als Entitäten oder als Projektion |
+| `first()` | Die erste Zeile oder `null` |
+| `toSql()` | Das SQL und seine Parameter, ohne die Abfrage auszuführen |

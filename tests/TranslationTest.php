@@ -1,0 +1,276 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Eyrie\Tests;
+
+use App\AdultUsers;
+use App\User;
+use App\UserStatus;
+use App\UserSummary;
+use Eyrie\Exception\MappingException;
+use Eyrie\Exception\UntranslatableExpression;
+
+final class TranslationTest extends QueryTestCase
+{
+    private int $limit = 30;
+
+    public function testCapturedVariableBecomesParameter(): void
+    {
+        $min = 18;
+        self::assertWhere('(t0."age" >= ?)', [18], $this->users()->where(fn(User $u) => $u->age >= $min));
+    }
+
+    public function testNumericAndBooleanLiteralsAreInlined(): void
+    {
+        self::assertWhere('((t0."age" > 18) AND (t0."age" < 99.5))', [], $this->users()->where(fn(User $u) => $u->age > 18 && $u->age < 99.5));
+    }
+
+    public function testStringLiteralIsAParameter(): void
+    {
+        self::assertWhere('(t0."email" = ?)', ['a@b.c'], $this->users()->where(fn(User $u) => $u->email === 'a@b.c'));
+    }
+
+    public function testNullLiteral(): void
+    {
+        self::assertWhere('(t0."nickname" IS NULL)', [], $this->users()->where(fn(User $u) => $u->nickname === null));
+        self::assertWhere('(t0."nickname" IS NOT NULL)', [], $this->users()->where(fn(User $u) => null !== $u->nickname));
+    }
+
+    public function testCapturedNullSwitchesToIsNullAtRuntime(): void
+    {
+        // same lambda (same compiled artifact), two values: the SQL adapts at run time
+        $byNick = fn(?string $nick) => $this->users()->where(fn(User $u) => $u->nickname === $nick);
+        self::assertWhere('(t0."nickname" IS NULL)', [], $byNick(null));
+        self::assertWhere('(t0."nickname" = ?)', ['ada'], $byNick('ada'));
+    }
+
+    public function testNotEqualOnNullableColumnKeepsPhpSemantics(): void
+    {
+        self::assertWhere('(t0."nickname" <> ? OR t0."nickname" IS NULL)', ['ada'], $this->users()->where(fn(User $u) => $u->nickname !== 'ada'));
+        self::assertWhere('(t0."age" <> ?)', [3], $this->users()->where(fn(User $u) => $u->age != (1 + 2)));
+    }
+
+    public function testLogicalOperatorsAndNegation(): void
+    {
+        $a = 1;
+        $b = 2;
+        self::assertWhere(
+            '(((t0."age" = ?) OR (t0."age" = ?)) AND NOT ((t0."age" > 50)))',
+            [1, 2],
+            $this->users()->where(fn(User $u) => ($u->age == $a || $u->age == $b) && !($u->age > 50)),
+        );
+    }
+
+    public function testClassicClosureWithUse(): void
+    {
+        $min = 21;
+        self::assertWhere('(t0."age" > ?)', [21], $this->users()->where(function (User $u) use ($min) {
+            return $u->age > $min;
+        }));
+    }
+
+    public function testLikeFunctionsEscapeWildcards(): void
+    {
+        $prefix = 'ken%_';
+        self::assertWhere('(t0."email" LIKE ?)', ['ken\%\_%'], $this->users()->where(fn(User $u) => str_starts_with($u->email, $prefix)));
+        self::assertWhere('(t0."email" LIKE ?)', ['%.org'], $this->users()->where(fn(User $u) => str_ends_with($u->email, '.org')));
+        self::assertWhere('(t0."email" LIKE ?)', ['%min%'], $this->users()->where(fn(User $u) => str_contains($u->email, 'min')));
+    }
+
+    public function testInArrayExpandsAndHandlesEmptyList(): void
+    {
+        $ids = [3, 1, 2];
+        self::assertWhere('(t0."id" IN (?, ?, ?))', [3, 1, 2], $this->users()->where(fn(User $u) => in_array($u->id, $ids, true)));
+
+        $none = [];
+        self::assertWhere('1 = 0', [], $this->users()->where(fn(User $u) => in_array($u->id, $none)));
+        self::assertWhere('NOT (1 = 0)', [], $this->users()->where(fn(User $u) => !in_array($u->id, $none)));
+    }
+
+    public function testInArrayConvertsEnums(): void
+    {
+        $statuses = [UserStatus::Active, UserStatus::Pending];
+        self::assertWhere('(t0."status" IN (?, ?))', ['active', 'pending'], $this->users()->where(fn(User $u) => in_array($u->status, $statuses)));
+    }
+
+    public function testStringFunctions(): void
+    {
+        self::assertWhere(
+            '((LOWER(t0."email") = ?) AND (CHAR_LENGTH(TRIM(t0."last_name")) > OCTET_LENGTH(t0."first_name")))',
+            ['x'],
+            $this->users()->where(fn(User $u) => strtolower($u->email) === 'x' && mb_strlen(trim($u->lastName)) > strlen($u->firstName)),
+        );
+    }
+
+    public function testEnumAndObjectsAreEvaluatedLocally(): void
+    {
+        self::assertWhere('(t0."status" = ?)', ['disabled'], $this->users()->where(fn(User $u) => $u->status === UserStatus::Disabled));
+
+        [$sql, $params] = $this->users()->where(fn(User $u) => $u->createdAt > new \DateTimeImmutable('2026-01-01 00:00:00+00:00'))->toSql();
+        self::assertSame(self::COLUMNS . ' WHERE (t0."created_at" > ?)', $sql);
+        self::assertSame(['2026-01-01 00:00:00.000000+00:00'], $params);
+    }
+
+    public function testMethodCallOnCapturedObjectAndThisAndSelf(): void
+    {
+        self::assertWhere('(t0."age" < ?)', [30], $this->users()->where(fn(User $u) => $u->age < $this->limit));
+
+        $filter = new class {
+            public function minAge(): int
+            {
+                return 7;
+            }
+        };
+        self::assertWhere('(t0."age" > ?)', [7], $this->users()->where(fn(User $u) => $u->age > $filter->minAge()));
+
+        $service = new AdultUsers(self::db(), UserStatus::Pending);
+        self::assertSame(
+            [self::COLUMNS . ' WHERE ((t0."age" >= ?) AND (t0."status" = ?))', [18, 'pending']],
+            $service->query()->toSql(),
+        );
+    }
+
+    public function testArithmeticConcatCoalesceTernary(): void
+    {
+        $sep = ' ';
+        self::assertWhere(
+            '(((t0."age" + 1) * 2) > ?)',
+            [40],
+            $this->users()->where(fn(User $u) => ($u->age + 1) * 2 > 40 * 1),
+        );
+        self::assertWhere(
+            '(((t0."first_name" || ?) || t0."last_name") = ?)',
+            [' ', 'Ada Lovelace'],
+            $this->users()->where(fn(User $u) => $u->firstName . $sep . $u->lastName === 'Ada Lovelace'),
+        );
+        self::assertWhere(
+            '(COALESCE(t0."nickname", t0."first_name") = ?)',
+            ['ada'],
+            $this->users()->where(fn(User $u) => ($u->nickname ?? $u->firstName) === 'ada'),
+        );
+        self::assertWhere(
+            '(CASE WHEN (t0."age" > 60) THEN ? ELSE ? END = ?)',
+            ['senior', 'junior', 'senior'],
+            $this->users()->where(fn(User $u) => ($u->age > 60 ? 'senior' : 'junior') === 'senior'),
+        );
+    }
+
+    public function testExpressionIndependentOfEntityIsOneParameter(): void
+    {
+        $enabled = false;
+        self::assertWhere('?', [false], $this->users()->where(fn(User $u) => $enabled));
+    }
+
+    public function testSeveralWheresOrderingAndPaging(): void
+    {
+        $min = 18;
+        $domain = 'example.com';
+        $query = $this->users()
+            ->where(fn(User $u) => $u->age >= $min)
+            ->where(fn(User $u) => str_ends_with($u->email, $domain))
+            ->orderByDescending(fn(User $u) => $u->createdAt)
+            ->orderBy(fn(User $u) => strtolower($u->lastName))
+            ->skip(20)
+            ->take(10);
+
+        self::assertSame([
+            self::COLUMNS . ' WHERE (t0."age" >= ?) AND (t0."email" LIKE ?) ORDER BY t0."created_at" DESC, LOWER(t0."last_name") ASC LIMIT 10 OFFSET 20',
+            [18, '%example.com'],
+        ], $query->toSql());
+    }
+
+    public function testQueriesAreImmutable(): void
+    {
+        $base = $this->users();
+        $filtered = $base->where(fn(User $u) => $u->age > 1);
+        self::assertSame(self::COLUMNS, $base->toSql()[0]);
+        self::assertNotSame($base, $filtered);
+    }
+
+    public function testProjectionIntoDto(): void
+    {
+        $source = 'api';
+        [$sql, $params] = $this->users()
+            ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName, since: $u->createdAt, source: $source))
+            ->toSql();
+
+        self::assertSame('SELECT t0."id", ((t0."first_name" || ?) || t0."last_name"), t0."created_at" FROM "users" t0', $sql);
+        self::assertSame([' '], $params);
+    }
+
+    public function testProjectionIntoArrayAndScalar(): void
+    {
+        self::assertSame(
+            'SELECT t0."id", UPPER(t0."email") FROM "users" t0',
+            $this->users()->select(fn(User $u) => ['id' => $u->id, 'email' => strtoupper($u->email)])->toSql()[0],
+        );
+        self::assertSame('SELECT t0."email" FROM "users" t0', $this->users()->select(fn(User $u) => $u->email)->toSql()[0]);
+    }
+
+    public function testMethodCallOnEntityIsRejected(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/Expression cannot be translated to SQL: `\$u->fullName\(\)` \(.*TranslationTest\.php:\d+\)/');
+        $this->users()->where(fn(User $u) => $u->fullName() === 'x')->toSql();
+    }
+
+    public function testUnknownFunctionIsRejected(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/Function cannot be translated to SQL: `ucfirst\(\$u->email\)`/');
+        $this->users()->where(fn(User $u) => ucfirst($u->email) === 'X')->toSql();
+    }
+
+    public function testClosureWithStatementsIsRejected(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/single `return <expression>;`/');
+        $this->users()->where(function (User $u) {
+            $x = 1;
+            return $u->age > $x;
+        })->toSql();
+    }
+
+    public function testUnmappedPropertyIsRejected(): void
+    {
+        $this->expectException(MappingException::class);
+        $this->users()->where(fn(User $u) => $u->password === 'x')->toSql();
+    }
+
+    public function testDifferentLambdasOnSameLineAreRejected(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/put them on separate lines/');
+        $this->users()->where(fn(User $u) => $u->age > 1)->where(fn(User $u) => $u->age < 9)->toSql();
+    }
+
+    public function testSameLineLambdasAreDisambiguatedByCapturedVariables(): void
+    {
+        $a = 1;
+        $b = 9;
+        self::assertWhere('(t0."age" > ?) AND (t0."age" < ?)', [1, 9], $this->users()->where(fn(User $u) => $u->age > $a)->where(fn(User $u) => $u->age < $b));
+    }
+
+    public function testSameLineLambdasAreDisambiguatedByOperator(): void
+    {
+        self::assertSame(
+            'SELECT t0."email" FROM "users" t0 WHERE (t0."age" > 1) ORDER BY t0."id" ASC',
+            $this->users()->where(fn(User $u) => $u->age > 1)->orderBy(fn(User $u) => $u->id)->select(fn(User $u) => $u->email)->toSql()[0],
+        );
+    }
+
+    public function testIdenticalLambdasOnSameLineAreAccepted(): void
+    {
+        self::assertWhere('(t0."age" > 1) AND (t0."age" > 1)', [], $this->users()->where(fn(User $u) => $u->age > 1)->where(fn(User $u) => $u->age > 1));
+    }
+
+    public function testMultiLineLambda(): void
+    {
+        $min = 3;
+        self::assertWhere('((t0."age" > ?) AND (t0."nickname" IS NOT NULL))', [3], $this->users()->where(
+            fn(User $u) => $u->age > $min
+                && $u->nickname !== null,
+        ));
+    }
+}

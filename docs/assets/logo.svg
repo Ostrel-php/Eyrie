@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="136" viewBox="0 0 211 64" role="img" aria-label="Eyrie">
+<title>Eyrie</title>
+<mask id="rim" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path fill="#fff" d="M0 0h64v64H0z"/><path fill="#000" d="M0 31H5C14 37.5 50 37.5 59 31H64V64H0Z"/></mask>
+<mask id="twigs" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path fill="#fff" d="M0 0h64v64H0z"/><g fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"><path d="M4 40C15 47.5 49 47.5 60 40"/><path d="M8 47.5C19 53.5 45 53.5 56 47.5"/></g></mask>
+<path fill="#f2762e" d="M32 9C39.5 9 45 19 45 28C45 35.5 39.5 41 32 41C24.5 41 19 35.5 19 28C19 19 24.5 9 32 9Z" mask="url(#rim)"/>
+<path fill="#1b2440" stroke="#1b2440" stroke-width="2" stroke-linejoin="round" d="M5 34C14 40.5 50 40.5 59 34C57 48 46 56 32 56C18 56 7 48 5 34Z" mask="url(#twigs)"/>
+<g transform="translate(79 3)"><g fill="none" stroke="#1b2440" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M1 34H24.5C24.5 27 19.5 22 12.5 22A12 12 0 0 0 12.5 46C17 46 20.5 44.3 23 41"/>
+<path transform="translate(33)" d="M1 22V34C1 41 5.5 46 12.5 46C19.5 46 24 41 24 34V22M24 34V47C24 54 19.5 57.5 12.5 57.5C8.5 57.5 5 56 3 53"/>
+<path transform="translate(66)" d="M2 46V22M2 34C2 26 6 22 13 22"/>
+<path transform="translate(87)" d="M2 22V46"/>
+<path transform="translate(99)" d="M1 34H24.5C24.5 27 19.5 22 12.5 22A12 12 0 0 0 12.5 46C17 46 20.5 44.3 23 41"/></g>
+<circle cx="89" cy="12.5" r="3.4" fill="#1b2440"/></g>
+</svg>

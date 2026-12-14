@@ -1,0 +1,73 @@
+<!-- source_blob: 395363cf793f -->
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
+    <img src="../assets/logo.svg" alt="Eyrie" width="448">
+  </picture>
+</h1>
+
+[English][en] | [Français][fr] | [Español][es] | **Italiano** | [Deutsch][de] | [Português (Brasil)][pt-br]
+
+Eyrie è un ORM per PHP nello spirito di LINQ to Entities: le query sono semplici closure PHP, verificate dal tuo IDE e dall'analisi statica, e tradotte in SQL. Fa parte dell'ecosistema [Ostrel][ostrel].
+
+> **Stato:** Eyrie è uno spike tecnico. Non è ancora stato rilasciato nulla e ogni API può cambiare.
+
+## Perché Eyrie?
+
+- **Le query sono PHP:** nessuna stringa DQL. `fn(User $u) => $u->age >= $min` ha l'autocompletamento, si può rifattorizzare ed è verificata nei tipi.
+- **Veloce per impostazione predefinita:** ogni closure viene tradotta una sola volta, poi servita dalla memoria (modalità worker) o da una cache su file sfruttata da opcache (php-fpm).
+- **Errori espliciti:** un'espressione che non può essere tradotta solleva un'eccezione in fase di compilazione, con il suo file e la sua riga. Nulla viene valutato in memoria di nascosto.
+- **Semantica di PHP preservata:** `$u->nickname !== 'ada'` trova anche i nickname `NULL`, come in PHP.
+- **Indipendente dal runtime:** funziona con [FrankenPHP][frankenphp] (inclusa la modalità worker) e con php-fpm + nginx.
+
+## Uno sguardo
+
+```php
+$users = $db->from(User::class)
+    ->where(fn(User $u) => $u->age >= $min && str_starts_with($u->email, $prefix))
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName))
+    ->take(20)
+    ->toList();
+```
+
+Da PHP 8.5 in poi, anche l'operatore pipe funziona nelle query:
+
+```php
+->where(fn(User $u) => ($u->email |> trim(...) |> strtolower(...)) === $email)
+```
+
+## Requisiti
+
+- PHP 8.4.28 o superiore sul ramo 8.4, 8.5.13 o superiore sul ramo 8.5, oppure PHP 8.6
+- PostgreSQL (altri database seguiranno)
+
+## Sviluppo
+
+Tutto gira in Docker. `PHP_VERSION` seleziona la versione di PHP (predefinita: 8.4).
+
+```bash
+docker compose run --rm php composer install
+docker compose run --rm php vendor/bin/phpunit
+PHP_VERSION=8.6 docker compose run --rm php vendor/bin/phpunit
+docker compose run --rm php php bench/compile.php
+docker compose up -d nginx fpm frankenphp frankenphp-worker   # ports 8081, 8082, 8083 (/worker.php)
+```
+
+## Documentazione
+
+Le guide sono sul [sito di documentazione][site].
+
+## Licenza
+
+Eyrie è distribuito con licenza [Mozilla Public License 2.0][license] (MPL-2.0).
+
+[en]: ../../README.md
+[fr]: ../fr/README.md
+[es]: ../es/README.md
+[de]: ../de/README.md
+[pt-br]: ../pt-br/README.md
+[ostrel]: https://github.com/Ostrel-php/ostrel
+[frankenphp]: https://frankenphp.dev/
+[site]: https://ostrel-php.github.io/Eyrie/
+[license]: ../../LICENSE
