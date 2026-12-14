@@ -57,7 +57,11 @@ make help                   # every target
 
 ## Documentation
 
-The guides are on the [documentation site][site].
+The guides are on the [documentation site][site]. The design documents are in English:
+
+- [Roadmap][roadmap]
+- [Benchmark against Doctrine][benchmark]
+- [Architecture Decision Records][adr]
 
 ## License
 
@@ -71,4 +75,7 @@ Eyrie is released under the [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[roadmap]: docs/roadmap.md
+[adr]: docs/adr/
+[benchmark]: docs/benchmark.md
 [license]: LICENSE

@@ -18,6 +18,10 @@ use Eyrie\Closure\LambdaCompiler;
 final class Database
 {
     public readonly LambdaCompiler $compiler;
+    private readonly Persister $persister;
+    private int $savepoints = 0;
+    /** @var array<int, bool> options of every statement */
+    private readonly array $statementOptions;
 
     public function __construct(
         public readonly \PDO $pdo,
@@ -25,6 +29,9 @@ final class Database
         bool $autoReload = true,
     ) {
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload);
+        $this->persister = new Persister($this);
+        // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
+        $this->statementOptions = 'pgsql' === $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
     }
 
     /**
@@ -42,6 +49,77 @@ final class Database
         return $query;
     }
 
+    /** Inserts the entities, and assigns the generated primary key to those without one. */
+    public function insert(object ...$entities): void
+    {
+        foreach ($entities as $entity) {
+            $this->persister->insert($entity);
+        }
+    }
+
+    /** Writes every initialized mapped column of the entities, by primary key. */
+    public function update(object ...$entities): void
+    {
+        foreach ($entities as $entity) {
+            $this->persister->update($entity);
+        }
+    }
+
+    public function delete(object ...$entities): void
+    {
+        foreach ($entities as $entity) {
+            $this->persister->delete($entity);
+        }
+    }
+
+    /** Takes a snapshot of the entities: save() on the result writes the columns changed since. */
+    public function track(object ...$entities): Tracker
+    {
+        $tracker = new Tracker($this->persister);
+        $tracker->track(...$entities);
+
+        return $tracker;
+    }
+
+    /**
+     * Runs the closure in a transaction: committed when it returns, rolled back when it throws. Nested calls use savepoints.
+     *
+     * @template T
+     *
+     * @param \Closure(self): T $work
+     *
+     * @return T
+     */
+    public function transaction(\Closure $work): mixed
+    {
+        if (!$this->pdo->inTransaction()) {
+            $this->pdo->beginTransaction();
+            try {
+                $result = $work($this);
+                $this->pdo->commit();
+
+                return $result;
+            } catch (\Throwable $e) {
+                $this->pdo->rollBack();
+                throw $e;
+            }
+        }
+
+        $savepoint = 'eyrie_'.++$this->savepoints;
+        $this->pdo->exec("SAVEPOINT $savepoint");
+        try {
+            $result = $work($this);
+            $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
+
+            return $result;
+        } catch (\Throwable $e) {
+            $this->pdo->exec("ROLLBACK TO SAVEPOINT $savepoint");
+            throw $e;
+        } finally {
+            --$this->savepoints;
+        }
+    }
+
     /**
      * @param list<mixed> $params
      *
@@ -49,7 +127,45 @@ final class Database
      */
     public function fetchAll(string $sql, array $params): array
     {
-        $statement = $this->pdo->prepare($sql);
+        /** @var list<list<int|float|string|bool|null>> PDO only returns scalars and null */
+        $rows = $this->run($sql, $params)->fetchAll(\PDO::FETCH_NUM);
+
+        return $rows;
+    }
+
+    /**
+     * The rows one by one: the result is not copied into a PHP array before hydration.
+     *
+     * @param list<mixed> $params
+     *
+     * @return \Generator<int, list<int|float|string|bool|null>>
+     */
+    public function iterate(string $sql, array $params): \Generator
+    {
+        $statement = $this->run($sql, $params);
+        while (false !== $row = $statement->fetch(\PDO::FETCH_NUM)) {
+            /** @var list<int|float|string|bool|null> $values PDO only returns scalars and null */
+            $values = $row;
+            yield $values;
+        }
+    }
+
+    /**
+     * Runs a statement that returns no rows.
+     *
+     * @param list<mixed> $params
+     *
+     * @return int number of affected rows
+     */
+    public function execute(string $sql, array $params): int
+    {
+        return $this->run($sql, $params)->rowCount();
+    }
+
+    /** @param list<mixed> $params */
+    private function run(string $sql, array $params): \PDOStatement
+    {
+        $statement = $this->pdo->prepare($sql, $this->statementOptions);
         foreach ($params as $i => $value) {
             $statement->bindValue($i + 1, $value, match (true) {
                 \is_int($value) => \PDO::PARAM_INT,
@@ -60,9 +176,6 @@ final class Database
         }
         $statement->execute();
 
-        /** @var list<list<int|float|string|bool|null>> PDO only returns scalars and null */
-        $rows = $statement->fetchAll(\PDO::FETCH_NUM);
-
-        return $rows;
+        return $statement;
     }
 }

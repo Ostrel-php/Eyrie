@@ -8,7 +8,7 @@ export const collections = {
         loader: glob({
             base: '../docs',
             // Design documents and READMEs stay on GitHub
-            pattern: ['**/*.md', '!adr/**', '!architecture.md', '!roadmap.md', '!**/README.md'],
+            pattern: ['**/*.md', '!adr/**', '!architecture.md', '!roadmap.md', '!benchmark.md', '!**/README.md'],
         }),
         schema: docsSchema({
             extend: z.object({

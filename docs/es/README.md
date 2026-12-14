@@ -1,4 +1,4 @@
-<!-- source_blob: 404cb15fe7d8 -->
+<!-- source_blob: a3ea89cd3e04 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -10,7 +10,7 @@
 
 Eyrie es un ORM para PHP inspirado en LINQ to Entities: las consultas son closures de PHP simples, comprobadas por tu IDE y por el análisis estático, y traducidas a SQL. Forma parte del ecosistema [Ostrel][ostrel].
 
-> **Estado:** Eyrie es un prototipo técnico. Todavía no se ha publicado ninguna versión y cualquier API puede cambiar.
+> **Estado:** Eyrie es un spike técnico. Todavía no se ha publicado ninguna versión y cualquier API puede cambiar.
 
 ## ¿Por qué Eyrie?
 
@@ -58,7 +58,11 @@ make help                   # every target
 
 ## Documentación
 
-Las guías están en el [sitio de documentación][site].
+Las guías están en el [sitio de documentación][site]. Los documentos de diseño solo están disponibles en inglés.
+
+- [Hoja de ruta][roadmap]
+- [Benchmark frente a Doctrine][benchmark]
+- [Architecture Decision Records][adr]
 
 ## Licencia
 
@@ -72,4 +76,7 @@ Eyrie se distribuye bajo la [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[roadmap]: ../roadmap.md
+[adr]: ../adr/
+[benchmark]: ../benchmark.md
 [license]: ../../LICENSE

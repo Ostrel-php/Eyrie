@@ -1,7 +1,7 @@
 ---
 title: Démarrage
 description: Mapper une entité et écrire une première requête avec Eyrie.
-source_blob: 5002c620b2d6
+source_blob: d72114a47a9c
 ---
 
 Cette page mappe une classe sur une table, puis l'interroge.
@@ -82,5 +82,7 @@ Pour voir le SQL généré sans l'exécuter, appelez `toSql()` :
 ## Étapes suivantes
 
 - [Écrire des requêtes](guides/queries.md) : filtres, tri, pagination et projections.
+- [Relations](guides/relations.md) : mapper, parcourir et charger les relations.
+- [Écrire des données](guides/writes.md) : insérer, mettre à jour, supprimer et transactions.
 - [Règles de traduction](guides/translation.md) : ce qu'on peut écrire dans une closure.
 - [Cache et runtimes](guides/runtimes.md) : php-fpm, FrankenPHP et le mode worker.

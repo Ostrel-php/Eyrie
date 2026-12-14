@@ -37,6 +37,8 @@ The `%` and `_` characters of a `LIKE` value are escaped: `str_contains($u->emai
 
 The second argument of `str_*()` and `in_array()` must not depend on the entity.
 
+`array_any()`, `array_all()` and `count()` read collection relations, and `->` follows many-to-one relations: see [Relations](relations.md).
+
 ## Values computed in PHP
 
 A part of the closure that does not use the entity is computed in PHP when the query runs, then sent as a parameter. It can contain anything PHP allows:
@@ -82,5 +84,4 @@ Nothing is evaluated in memory instead: a query either runs in the database or f
 Current limits:
 
 - The closure has exactly one parameter, and its body is a single expression (an arrow function, or a closure with a single `return`).
-- Only the direct properties of the entity can be read: relations are not supported yet.
 - Two different closures with the same parameters and the same variables cannot share a line: put them on separate lines.

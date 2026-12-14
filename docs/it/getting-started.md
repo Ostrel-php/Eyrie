@@ -1,7 +1,7 @@
 ---
 title: Per iniziare
 description: Mappa un'entità e scrivi una prima query con Eyrie.
-source_blob: 5002c620b2d6
+source_blob: d72114a47a9c
 ---
 
 Questa pagina mappa una classe su una tabella, poi la interroga.
@@ -82,5 +82,7 @@ Per vedere l'SQL generato senza eseguirlo, chiama `toSql()`:
 ## Prossimi passi
 
 - [Scrivere query](guides/queries.md): filtri, ordinamento, paginazione e proiezioni.
+- [Relazioni](guides/relations.md): mappare, navigare e caricare le relazioni.
+- [Scrivere dati](guides/writes.md): inserimento, aggiornamento, eliminazione e transazioni.
 - [Regole di traduzione](guides/translation.md): cosa si può scrivere in una closure.
 - [Cache e runtime](guides/runtimes.md): php-fpm, FrankenPHP e modalità worker.

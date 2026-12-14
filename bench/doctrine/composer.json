@@ -1,0 +1,16 @@
+{
+    "name": "ostrel-php/eyrie-bench-doctrine",
+    "description": "Benchmark of Eyrie against Doctrine ORM, kept out of the Eyrie dependencies",
+    "type": "project",
+    "license": "MPL-2.0",
+    "repositories": [{ "type": "path", "url": "../.." }],
+    "require": {
+        "php": "~8.4.28 || ~8.5.13 || >=8.6",
+        "doctrine/orm": "^3.8",
+        "doctrine/dbal": "^4.6",
+        "ostrel-php/eyrie": "@dev",
+        "symfony/cache": "^8.2"
+    },
+    "autoload": { "psr-4": { "Bench\\Doctrine\\": "src/", "App\\": "../../app/" } },
+    "config": { "sort-packages": true, "platform": { "php": "8.4.28" } }
+}

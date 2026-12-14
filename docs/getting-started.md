@@ -81,5 +81,7 @@ To see the generated SQL without running it, call `toSql()`:
 ## Next steps
 
 - [Writing queries](guides/queries.md): filters, sorting, paging and projections.
+- [Relations](guides/relations.md): map, navigate and load relations.
+- [Writing data](guides/writes.md): insert, update, delete and transactions.
 - [Translation rules](guides/translation.md): what can be written in a closure.
 - [Cache and runtimes](guides/runtimes.md): php-fpm, FrankenPHP and worker mode.

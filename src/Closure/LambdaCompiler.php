@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Closure;
 
+use Eyrie\Expression\ArrayLiteral;
+use Eyrie\Expression\Member;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\SqlTranslator;
 
@@ -24,12 +26,15 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type Parts from SqlTranslator
  * @phpstan-import-type Plan from SqlTranslator
  *
- * @phpstan-type Purpose 'where'|'order'|'select'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  */
 final class LambdaCompiler
 {
+    /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
+    private const int FORMAT = 4;
+
     /** @var array<string, Artifact> */
     private array $memory = [];
     /** @var array{memory: int, file: int, compiled: int} */
@@ -54,7 +59,7 @@ final class LambdaCompiler
         /** @var array<string, mixed> $used */
         $used = $r->getClosureUsedVariables();
         $file = (string) $r->getFileName();
-        $key = $file.':'.$r->getStartLine().':'.$r->getEndLine().':'.$purpose.':'.$class
+        $key = self::FORMAT.':'.$file.':'.$r->getStartLine().':'.$r->getEndLine().':'.$purpose.':'.$class
             .':'.implode(',', array_map(static fn ($p) => $p->name, $r->getParameters()))
             .':'.implode(',', array_keys($used));
 
@@ -113,10 +118,23 @@ final class LambdaCompiler
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
         $lambda = new LambdaParser()->parse($r, $purpose);
-        $translator = new SqlTranslator(Metadata::for($class));
-        $sql = 'select' === $purpose ? $translator->select($lambda->body) : ['parts' => $translator->expression($lambda->body)];
+        if ('include' === $purpose) {
+            // the relations are resolved by Query, which also loads them
+            $paths = [];
+            foreach ($lambda->body instanceof ArrayLiteral ? $lambda->body->items : [] as $member) {
+                $paths[] = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
+            }
 
-        return ['lambda' => $lambda, 'sql' => $sql];
+            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths]];
+        }
+        $translator = new SqlTranslator(Metadata::for($class));
+        $sql = match ($purpose) {
+            'select' => $translator->select($lambda->body),
+            'update' => ['parts' => $translator->assignments($lambda->body)],
+            default => ['parts' => $translator->expression($lambda->body)],
+        };
+
+        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins()]];
     }
 
     /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */

@@ -1,13 +1,13 @@
 ---
 title: Primeros pasos
 description: Mapea una entidad y escribe una primera consulta con Eyrie.
-source_blob: 5002c620b2d6
+source_blob: d72114a47a9c
 ---
 
 Esta página mapea una clase a una tabla y después la consulta.
 
 :::caution
-Eyrie es un prototipo técnico: todavía no está publicado en Packagist y cualquier API puede cambiar.
+Eyrie es un spike técnico: todavía no está publicado en Packagist y cualquier API puede cambiar.
 :::
 
 ## Requisitos
@@ -82,5 +82,7 @@ Para ver el SQL generado sin ejecutarlo, llama a `toSql()`:
 ## Siguientes pasos
 
 - [Escribir consultas](guides/queries.md): filtros, ordenación, paginación y proyecciones.
+- [Relaciones](guides/relations.md): mapeo, navegación y carga de relaciones.
+- [Escribir datos](guides/writes.md): inserción, actualización, eliminación y transacciones.
 - [Reglas de traducción](guides/translation.md): lo que se puede escribir en una closure.
 - [Caché y runtimes](guides/runtimes.md): php-fpm, FrankenPHP y el modo worker.

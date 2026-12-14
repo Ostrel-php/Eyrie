@@ -1,4 +1,4 @@
-<!-- source_blob: 404cb15fe7d8 -->
+<!-- source_blob: a3ea89cd3e04 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -58,7 +58,11 @@ make help                   # every target
 
 ## Documentation
 
-Les guides sont sur le [site de documentation][site].
+Les guides sont sur le [site de documentation][site]. Les documents de conception sont disponibles en anglais uniquement.
+
+- [Roadmap][roadmap]
+- [Benchmark face à Doctrine][benchmark]
+- [Architecture Decision Records][adr]
 
 ## Licence
 
@@ -72,4 +76,7 @@ Eyrie est distribué sous [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[roadmap]: ../roadmap.md
+[adr]: ../adr/
+[benchmark]: ../benchmark.md
 [license]: ../../LICENSE

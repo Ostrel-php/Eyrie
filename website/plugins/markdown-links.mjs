@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const docs = resolve(root, 'docs');
-const designDocuments = /^(adr\/|architecture\.md$|roadmap\.md$|(.*\/)?README\.md$)/;
+const designDocuments = /^(adr\/|architecture\.md$|roadmap\.md$|benchmark\.md$|(.*\/)?README\.md$)/;
 const locale = /^(fr|es|it|de|pt-br)\//;
 
 /**

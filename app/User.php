@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace App;
 
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\OneToMany;
 
 #[Entity(table: 'users')]
 final class User
@@ -26,4 +27,10 @@ final class User
         public \DateTimeImmutable $createdAt,
     ) {
     }
+
+    public ?Country $country;
+
+    /** @var list<Order> */
+    #[OneToMany(Order::class, mappedBy: 'user')]
+    public array $orders;
 }

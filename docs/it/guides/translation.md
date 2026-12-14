@@ -1,7 +1,7 @@
 ---
 title: Regole di traduzione
 description: Cosa può contenere una closure, e come Eyrie la traduce in SQL.
-source_blob: 15336b2e874e
+source_blob: 20506627ec82
 ---
 
 Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene mai chiamata. Questa pagina elenca cosa si può scrivere al suo interno.
@@ -37,6 +37,8 @@ Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene m
 I caratteri `%` e `_` di un valore `LIKE` vengono sottoposti a escape: `str_contains($u->email, '_')` cerca un underscore, non un carattere qualsiasi. Una lista `in_array()` vuota non trova alcuna riga.
 
 Il secondo argomento di `str_*()` e `in_array()` non deve dipendere dall'entità.
+
+`array_any()`, `array_all()` e `count()` leggono le relazioni di tipo collezione, e `->` segue le relazioni many-to-one: vedi [Relazioni](relations.md).
 
 ## Valori calcolati in PHP
 
@@ -83,5 +85,4 @@ Nulla viene valutato in memoria al suo posto: una query o viene eseguita nel dat
 Limiti attuali:
 
 - La closure ha esattamente un parametro, e il suo corpo è una singola espressione (una arrow function, o una closure con un solo `return`).
-- Si possono leggere solo le proprietà dirette dell'entità: le relazioni non sono ancora supportate.
 - Due closure diverse con gli stessi parametri e le stesse variabili non possono stare sulla stessa riga: mettile su righe separate.

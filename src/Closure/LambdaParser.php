@@ -69,8 +69,11 @@ final class LambdaParser
         'abs' => 'abs',
     ];
 
+    /** PHP functions on a collection relation: `array_any($u->orders, fn(Order $o) => ...)`. */
+    private const array COLLECTION_FUNCTIONS = ['array_any' => 'any', 'array_all' => 'all', 'count' => 'count'];
+
     /** Query operator => lambda purpose, to tell apart several lambdas on the same line. */
-    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select'];
+    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'update' => 'update'];
 
     private Parser $parser;
     private Standard $printer;
@@ -79,7 +82,8 @@ final class LambdaParser
     private array $files = [];
 
     // state of the lambda being parsed
-    private string $param = '';
+    /** @var list<string> parameters of the query closure and of the closures nested in it, outermost first */
+    private array $params = [];
     private string $file = '';
     /** @var list<string> */
     private array $slots = [];
@@ -92,17 +96,21 @@ final class LambdaParser
         $this->finder = new NodeFinder();
     }
 
-    /** @param 'where'|'order'|'select' $purpose */
+    /** @param 'where'|'order'|'select'|'include'|'update' $purpose */
     public function parse(\ReflectionFunction $r, string $purpose): ParsedLambda
     {
         $lambda = $this->locate($r, $purpose);
         $body = $this->body($lambda);
 
-        $this->param = self::name($lambda->params[0]);
+        $this->params = [self::name($lambda->params[0])];
         $this->slots = [];
         $this->needsBind = false;
 
-        $node = 'select' === $purpose ? $this->projection($body) : $this->convert($body);
+        $node = match ($purpose) {
+            'select', 'update' => $this->projection($body),
+            'include' => $this->navigation($body),
+            default => $this->convert($body),
+        };
 
         return new ParsedLambda($node, $this->slots, $this->needsBind);
     }
@@ -162,9 +170,9 @@ final class LambdaParser
             $names = array_map(self::name(...), $n->uses);
         } else {
             $names = [];
-            $param = self::name($n->params[0]);
+            $params = array_map(self::name(...), $this->finder->findInstanceOf($n, Node\Param::class));
             foreach ($this->finder->findInstanceOf($n->expr, Expr\Variable::class) as $variable) {
-                if (\is_string($variable->name) && $variable->name !== $param && 'this' !== $variable->name) {
+                if (\is_string($variable->name) && !\in_array($variable->name, $params, true) && 'this' !== $variable->name) {
                     $names[$variable->name] = $variable->name;
                 }
             }
@@ -287,19 +295,73 @@ final class LambdaParser
         throw $this->untranslatable('Only `|> f(...)`, `|> f(?, ...)` and `|> (fn($x) => ...)` can be translated', $e);
     }
 
+    /** `$o->user->country->code`, with `->` or `?->`: a path of properties from a lambda parameter. */
     private function member(Expr\PropertyFetch|Expr\NullsafePropertyFetch $e): Expression\Member
     {
-        // shortcut: no navigation yet ($u->address->city, $u->orders), add it with relations.
-        if (!$e->var instanceof Expr\Variable || $e->var->name !== $this->param || !$e->name instanceof Node\Identifier) {
-            throw $this->untranslatable('Only a direct access to a property of the parameter is supported', $e);
+        $path = [];
+        $node = $e;
+        while ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) {
+            if (!$node->name instanceof Node\Identifier) {
+                throw $this->untranslatable('Dynamic property names are not supported', $e);
+            }
+            array_unshift($path, $node->name->toString());
+            $node = $node->var;
+        }
+        // the innermost parameter wins when a nested closure reuses a name
+        $scope = $node instanceof Expr\Variable ? array_search($node->name, array_reverse($this->params, true), true) : false;
+        if (false === $scope) {
+            throw $this->untranslatable('Only properties of the lambda parameters can be read', $e);
         }
 
-        return new Expression\Member($e->name->toString());
+        return new Expression\Member($scope, $path);
+    }
+
+    /** The body of an include() closure: a path of relations (`$o->user->country`), or an array of paths. */
+    private function navigation(Expr $e): Expression\ArrayLiteral
+    {
+        $paths = [];
+        foreach ($e instanceof Expr\Array_ ? array_column($e->items, 'value') : [$e] as $item) {
+            $member = $item instanceof Expr\PropertyFetch || $item instanceof Expr\NullsafePropertyFetch ? $this->member($item) : null;
+            $paths[] = null !== $member && 0 === $member->scope ? $member : throw $this->untranslatable('include() expects a path of relations, such as fn(Order $o) => $o->user, or an array of paths', $e);
+        }
+
+        return new Expression\ArrayLiteral($paths);
+    }
+
+    /** A closure passed to array_any() or array_all(): its parameter is a new scope. */
+    private function lambda(Expr $e): Expression\Lambda
+    {
+        if (!$e instanceof Expr\ArrowFunction && !$e instanceof Expr\Closure || 1 !== \count($e->params)) {
+            throw $this->untranslatable('Expected a closure with one parameter', $e);
+        }
+        $this->params[] = self::name($e->params[0]);
+        try {
+            return new Expression\Lambda($this->convert($this->body($e)));
+        } finally {
+            array_pop($this->params);
+        }
     }
 
     private function call(Expr\FuncCall $e): Expression\Call
     {
         $name = $e->name instanceof Node\Name ? ltrim($e->name->toLowerString(), '\\') : '';
+        if (isset(self::COLLECTION_FUNCTIONS[$name])) {
+            $function = self::COLLECTION_FUNCTIONS[$name];
+            $args = $e->getRawArgs();
+            if (!($args[0] ?? null) instanceof Node\Arg || ('count' === $function) !== (1 === \count($args)) || 2 < \count($args)) {
+                throw $this->untranslatable("Expected $name(\$entity->collection".('count' === $function ? ')' : ', fn(...) => ...)'), $e);
+            }
+            $collection = $args[0]->value;
+            if (!$collection instanceof Expr\PropertyFetch && !$collection instanceof Expr\NullsafePropertyFetch) {
+                throw $this->untranslatable("The first argument of $name() must be a collection relation", $e);
+            }
+            $callback = $args[1] ?? null;
+
+            return new Expression\Call($function, null === $callback ? [$this->member($collection)] : [
+                $this->member($collection),
+                $this->lambda($callback instanceof Node\Arg ? $callback->value : throw $this->untranslatable('Expected a closure', $e)),
+            ]);
+        }
         $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable('Function cannot be translated to SQL', $e);
         $args = array_values($this->arguments($e));
         if ('in' === $function) {
@@ -347,7 +409,7 @@ final class LambdaParser
 
     private function dependsOnParam(Expr $e): bool
     {
-        return null !== $this->finder->findFirst($e, fn (Node $n) => $n instanceof Expr\Variable && $n->name === $this->param);
+        return null !== $this->finder->findFirst($e, fn (Node $n) => $n instanceof Expr\Variable && \in_array($n->name, $this->params, true));
     }
 
     /** The name of a lambda parameter or of a variable captured with `use`. */

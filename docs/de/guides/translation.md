@@ -1,7 +1,7 @@
 ---
 title: Übersetzungsregeln
 description: Was eine Closure enthalten darf und wie Eyrie sie in SQL übersetzt.
-source_blob: 15336b2e874e
+source_blob: 20506627ec82
 ---
 
 Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird nie aufgerufen. Diese Seite listet auf, was darin geschrieben werden kann.
@@ -37,6 +37,8 @@ Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird n
 Die Zeichen `%` und `_` in einem `LIKE`-Wert werden maskiert: `str_contains($u->email, '_')` sucht nach einem Unterstrich, nicht nach einem beliebigen Zeichen. Eine leere `in_array()`-Liste trifft auf keine Zeile zu.
 
 Das zweite Argument von `str_*()` und `in_array()` darf nicht von der Entität abhängen.
+
+`array_any()`, `array_all()` und `count()` lesen Collection-Relationen, und `->` folgt Many-to-One-Relationen: siehe [Relationen](relations.md).
 
 ## In PHP berechnete Werte
 
@@ -83,5 +85,4 @@ Ersatzweise wird nichts im Speicher ausgewertet: Eine Abfrage läuft entweder in
 Aktuelle Einschränkungen:
 
 - Die Closure hat genau einen Parameter, und ihr Rumpf ist ein einzelner Ausdruck (eine Arrow Function oder eine Closure mit einem einzigen `return`).
-- Nur die direkten Eigenschaften der Entität können gelesen werden: Relationen werden noch nicht unterstützt.
 - Zwei verschiedene Closures mit denselben Parametern und denselben Variablen dürfen nicht in derselben Zeile stehen: Schreibe sie in getrennte Zeilen.

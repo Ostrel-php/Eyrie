@@ -7,7 +7,7 @@ parameters:
     - tests
     - app
     - public
-    - bench
+    - bench/compile.php
   excludePaths:
     # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
     - tests/Php85

@@ -1,7 +1,7 @@
 ---
 title: Primeiros passos
 description: Mapeie uma entidade e escreva uma primeira consulta com o Eyrie.
-source_blob: 5002c620b2d6
+source_blob: d72114a47a9c
 ---
 
 Esta página mapeia uma classe para uma tabela e, em seguida, faz uma consulta nela.
@@ -82,5 +82,7 @@ Para ver o SQL gerado sem executá-lo, chame `toSql()`:
 ## Próximos passos
 
 - [Escrevendo consultas](guides/queries.md): filtros, ordenação, paginação e projeções.
+- [Relações](guides/relations.md): mapeie relações, navegue por elas e carregue-as.
+- [Escrevendo dados](guides/writes.md): inserção, atualização, exclusão e transações.
 - [Regras de tradução](guides/translation.md): o que pode ser escrito em uma closure.
 - [Cache e runtimes](guides/runtimes.md): php-fpm, FrankenPHP e modo worker.

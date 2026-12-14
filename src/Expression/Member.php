@@ -10,10 +10,16 @@ declare(strict_types=1);
 
 namespace Eyrie\Expression;
 
-/** Property of the lambda parameter: `$u->age`. */
+/**
+ * A property reached from a lambda parameter: `$u->age`, or through relations: `$o->user->country->code`.
+ */
 final readonly class Member implements Node
 {
-    public function __construct(public string $property)
+    /**
+     * @param int          $scope the lambda parameter: 0 for the query closure, 1 for a closure nested in it...
+     * @param list<string> $path  the properties, from the parameter
+     */
+    public function __construct(public int $scope, public array $path)
     {
     }
 }

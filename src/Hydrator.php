@@ -17,6 +17,8 @@ final class Hydrator
 {
     /** @var array<class-string, \Closure(list<int|float|string|bool|null>): object> bounded by the number of entities */
     private static array $hydrators = [];
+    /** @var array<string, array{0: \Closure(object, string, mixed): void, 1: \Closure(object, string): mixed, 2: \Closure(object): array<string, mixed>}> bounded by the number of entities */
+    private static array $accessors = [];
 
     /**
      * @template T of object
@@ -28,6 +30,49 @@ final class Hydrator
     public static function for(string $class): \Closure
     {
         return self::$hydrators[$class] ??= self::build(Metadata::for($class));
+    }
+
+    /** Sets a property, including a private or readonly one: used to attach the loaded relations. */
+    public static function assign(object $entity, string $property, mixed $value): void
+    {
+        self::accessors($entity::class)[0]($entity, $property, $value);
+    }
+
+    public static function read(object $entity, string $property): mixed
+    {
+        return self::accessors($entity::class)[1]($entity, $property);
+    }
+
+    /**
+     * The initialized properties of an entity, including private ones. An uninitialized typed property is absent.
+     *
+     * @return array<string, mixed>
+     */
+    public static function values(object $entity): array
+    {
+        return self::accessors($entity::class)[2]($entity);
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @return array{0: \Closure(object, string, mixed): void, 1: \Closure(object, string): mixed, 2: \Closure(object): array<string, mixed>}
+     */
+    private static function accessors(string $class): array
+    {
+        if (!isset(self::$accessors[$class])) {
+            /** @var \Closure(object): array<string, mixed> $values get_object_vars() in the entity scope sees private properties */
+            $values = \Closure::bind(static fn (object $entity): array => get_object_vars($entity), null, $class);
+            self::$accessors[$class] = [
+                \Closure::bind(static function (object $entity, string $property, mixed $value): void {
+                    $entity->$property = $value;
+                }, null, $class),
+                \Closure::bind(static fn (object $entity, string $property): mixed => $entity->$property, null, $class),
+                $values,
+            ];
+        }
+
+        return self::$accessors[$class];
     }
 
     private static function build(Metadata $meta): \Closure

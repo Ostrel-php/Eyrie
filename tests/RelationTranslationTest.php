@@ -1,0 +1,117 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Eyrie\Tests;
+
+use App\Order;
+use App\User;
+use Eyrie\Exception\UntranslatableExpression;
+
+final class RelationTranslationTest extends TestCase
+{
+    private const string ORDERS = 'SELECT t0."id", t0."amount", t0."placed_at" FROM "orders" t0';
+    private const string USERS = 'SELECT t0."id", t0."email", t0."first_name", t0."last_name", t0."age", t0."status", t0."nickname", t0."created_at" FROM "users" t0';
+    private const string JOIN_USER = 'LEFT JOIN "users" "t0.user" ON "t0.user"."id" = t0."user_id"';
+    private const string JOIN_COUNTRY = 'LEFT JOIN "countries" "t0.user.country" ON "t0.user.country"."id" = "t0.user"."country_id"';
+
+    public function testManyToOneNavigationJoins(): void
+    {
+        self::assertSame(
+            [self::ORDERS.' '.self::JOIN_USER.' '.self::JOIN_COUNTRY.' WHERE ("t0.user.country"."code" = ?)', ['GB']],
+            self::db()->from(Order::class)->where(static fn (Order $o) => 'GB' === $o->user->country?->code)->toSql(),
+        );
+    }
+
+    public function testClosuresShareTheirJoins(): void
+    {
+        self::assertSame(
+            [self::ORDERS.' '.self::JOIN_USER.' WHERE ("t0.user"."age" > 30) ORDER BY "t0.user"."email" ASC', []],
+            self::db()->from(Order::class)
+                ->where(static fn (Order $o) => $o->user->age > 30)
+                ->orderBy(static fn (Order $o) => $o->user->email)
+                ->toSql(),
+        );
+    }
+
+    public function testNullRelationComparesTheForeignKey(): void
+    {
+        self::assertSame(
+            [self::USERS.' WHERE (t0."country_id" IS NULL)', []],
+            self::db()->from(User::class)->where(static fn (User $u) => null === $u->country)->toSql(),
+        );
+    }
+
+    public function testArrayAnyIsAnExistsSubquery(): void
+    {
+        $min = 100;
+        self::assertSame(
+            [self::USERS.' WHERE EXISTS (SELECT 1 FROM "orders" s1 WHERE s1."user_id" = t0."id" AND (s1."amount" > ?))', [100]],
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount > $min))->toSql(),
+        );
+    }
+
+    public function testArrayAllKeepsPhpSemanticsForUnknownValues(): void
+    {
+        self::assertSame(
+            [self::USERS.' WHERE NOT EXISTS (SELECT 1 FROM "orders" s1 WHERE s1."user_id" = t0."id" AND ((s1."amount" < 100)) IS NOT TRUE)', []],
+            self::db()->from(User::class)->where(static fn (User $u) => array_all($u->orders, static fn (Order $o) => $o->amount < 100))->toSql(),
+        );
+    }
+
+    public function testCountIsASubquery(): void
+    {
+        self::assertSame(
+            [self::USERS.' WHERE ((SELECT COUNT(*) FROM "orders" s1 WHERE s1."user_id" = t0."id") >= 2)', []],
+            self::db()->from(User::class)->where(static fn (User $u) => \count($u->orders) >= 2)->toSql(),
+        );
+        self::assertSame(
+            'SELECT t0."email", (SELECT COUNT(*) FROM "orders" s1 WHERE s1."user_id" = t0."id") FROM "users" t0',
+            self::db()->from(User::class)->select(static fn (User $u) => ['email' => $u->email, 'orders' => \count($u->orders)])->toSql()[0],
+        );
+    }
+
+    public function testNestedClosureReadsTheOuterParameter(): void
+    {
+        self::assertSame(
+            self::USERS.' WHERE EXISTS (SELECT 1 FROM "orders" s1 WHERE s1."user_id" = t0."id" AND (s1."amount" > t0."age"))',
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount > $u->age))->toSql()[0],
+        );
+    }
+
+    public function testSubqueryHasItsOwnJoins(): void
+    {
+        self::assertSame(
+            self::USERS.' WHERE EXISTS (SELECT 1 FROM "orders" s1 LEFT JOIN "users" "s1.user" ON "s1.user"."id" = s1."user_id" WHERE s1."user_id" = t0."id" AND ("s1.user"."age" > 18))',
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->user->age > 18))->toSql()[0],
+        );
+    }
+
+    public function testIncludeJoinsAndSelectsTheRelations(): void
+    {
+        self::assertSame(
+            'SELECT t0."id", t0."amount", t0."placed_at", "t0.user"."id", "t0.user"."email", "t0.user"."first_name", "t0.user"."last_name", "t0.user"."age", "t0.user"."status", "t0.user"."nickname", "t0.user"."created_at", "t0.user.country"."id", "t0.user.country"."code", "t0.user.country"."name" FROM "orders" t0 '.self::JOIN_USER.' '.self::JOIN_COUNTRY,
+            self::db()->from(Order::class)->include(static fn (Order $o) => $o->user->country)->toSql()[0],
+        );
+    }
+
+    public function testCollectionCannotBeComparedDirectly(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/is a collection: use array_any\(\), array_all\(\) or count\(\)/');
+        self::db()->from(User::class)->where(static fn (User $u) => [] === $u->orders)->toSql();
+    }
+
+    public function testIncludeExpectsARelationPath(): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessageMatches('/include\(\) expects a path of relations/');
+        self::db()->from(Order::class)->include(static fn (Order $o) => $o->amount + 1)->toSql();
+    }
+}

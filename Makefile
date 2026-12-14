@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps qa test smoke smoke-worker docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps qa test smoke smoke-worker bench docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -54,6 +54,10 @@ smoke: ## Check that the runtime answers a query over HTTP
 
 smoke-worker: ## Check that no state leaks between requests in worker mode, and that memory stays stable
 	tests/Worker/smoke.sh
+
+bench: ## Compare Eyrie with Doctrine ORM on the same PostgreSQL tables (bench schema)
+	$(DC) run --rm php composer install --working-dir=bench/doctrine --no-interaction --no-progress --quiet
+	$(DC) run --rm php php bench/doctrine/run.php
 
 docs: ## Serve the documentation site on http://localhost:4321/Eyrie/
 	$(DC) run --rm --service-ports docs sh -c "npm ci && npm run dev -- --host 0.0.0.0"

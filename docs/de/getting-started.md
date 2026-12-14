@@ -1,13 +1,13 @@
 ---
 title: Erste Schritte
 description: Eine Entität mappen und eine erste Abfrage mit Eyrie schreiben.
-source_blob: 5002c620b2d6
+source_blob: d72114a47a9c
 ---
 
 Diese Seite mappt eine Klasse auf eine Tabelle und fragt sie anschließend ab.
 
 :::caution
-Eyrie ist ein technischer Prototyp: Es ist noch nicht auf Packagist veröffentlicht, und jede API kann sich ändern.
+Eyrie ist ein technischer Spike: Es ist noch nicht auf Packagist veröffentlicht, und jede API kann sich ändern.
 :::
 
 ## Voraussetzungen
@@ -82,5 +82,7 @@ Um das generierte SQL zu sehen, ohne es auszuführen, rufe `toSql()` auf:
 ## Nächste Schritte
 
 - [Abfragen schreiben](guides/queries.md): Filter, Sortierung, Paginierung und Projektionen.
+- [Relationen](guides/relations.md): Relationen mappen, navigieren und laden.
+- [Daten schreiben](guides/writes.md): Einfügen, Aktualisieren, Löschen und Transaktionen.
 - [Übersetzungsregeln](guides/translation.md): was in einer Closure stehen darf.
 - [Cache und Laufzeitumgebungen](guides/runtimes.md): php-fpm, FrankenPHP und Worker-Modus.

@@ -6,6 +6,7 @@
     "require": {
         "php": "~8.4.28 || ~8.5.13 || >=8.6",
         "ext-pdo": "*",
+        "ext-pdo_pgsql": "*",
         "nikic/php-parser": "^5.10",
         "symfony/polyfill-php85": "^1.44",
         "symfony/polyfill-php86": "^1.44"
