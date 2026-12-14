@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Tests;
@@ -16,14 +22,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 final class IntegrationTest extends TestCase
 {
-    private static ?Database $db = null;
+    private Database $database;
 
     protected function setUp(): void
     {
-        if (getenv('DB_DSN') === false) {
+        if (false === getenv('DB_DSN')) {
             self::markTestSkipped('DB_DSN missing: run with docker compose run --rm php vendor/bin/phpunit');
         }
-        self::$db ??= self::db(new \PDO(getenv('DB_DSN'), getenv('DB_USER'), getenv('DB_PASSWORD')));
+        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
     }
 
     /** @return iterable<string, array{\Closure(User): bool}> */
@@ -33,30 +39,30 @@ final class IntegrationTest extends TestCase
         $statuses = [UserStatus::Active, UserStatus::Pending];
         $none = [];
         $nick = null;
-        yield 'comparison' => [fn(User $u) => $u->age >= $min];
-        yield '!== on nullable column' => [fn(User $u) => $u->nickname !== 'ada'];
-        yield '=== null variable' => [fn(User $u) => $u->nickname === $nick];
-        yield '!== null variable' => [fn(User $u) => $u->nickname !== $nick];
-        yield 'prefix with wildcards' => [fn(User $u) => str_starts_with($u->email, 'ken%_')];
-        yield 'literal underscore' => [fn(User $u) => str_contains($u->email, '_')];
-        yield 'in_array enums' => [fn(User $u) => in_array($u->status, $statuses, true)];
-        yield 'not in empty list' => [fn(User $u) => !in_array($u->id, $none)];
-        yield 'enum' => [fn(User $u) => $u->status === UserStatus::Disabled];
-        yield 'date' => [fn(User $u) => $u->createdAt > new \DateTimeImmutable('2026-06-01')];
-        yield 'coalesce' => [fn(User $u) => ($u->nickname ?? $u->firstName) === 'Alan'];
-        yield 'lower' => [fn(User $u) => strtolower($u->lastName) === 'turing'];
-        yield 'mb_strlen' => [fn(User $u) => mb_strlen($u->firstName) <= 3];
-        yield 'ternary' => [fn(User $u) => ($u->age > 60 ? 'senior' : 'junior') === 'junior'];
-        yield 'modulo' => [fn(User $u) => $u->age % 2 === 1];
-        yield 'or / not' => [fn(User $u) => !($u->age < 30) || $u->nickname === null];
+        yield 'comparison' => [static fn (User $u) => $u->age >= $min];
+        yield '!== on nullable column' => [static fn (User $u) => 'ada' !== $u->nickname];
+        yield '=== null variable' => [static fn (User $u) => $u->nickname === $nick];
+        yield '!== null variable' => [static fn (User $u) => $u->nickname !== $nick];
+        yield 'prefix with wildcards' => [static fn (User $u) => str_starts_with($u->email, 'ken%_')];
+        yield 'literal underscore' => [static fn (User $u) => str_contains($u->email, '_')];
+        yield 'in_array enums' => [static fn (User $u) => \in_array($u->status, $statuses, true)];
+        yield 'not in empty list' => [static fn (User $u) => !\in_array($u->id, $none)];
+        yield 'enum' => [static fn (User $u) => UserStatus::Disabled === $u->status];
+        yield 'date' => [static fn (User $u) => $u->createdAt > new \DateTimeImmutable('2026-06-01')];
+        yield 'coalesce' => [static fn (User $u) => ($u->nickname ?? $u->firstName) === 'Alan'];
+        yield 'lower' => [static fn (User $u) => 'turing' === strtolower($u->lastName)];
+        yield 'mb_strlen' => [static fn (User $u) => mb_strlen($u->firstName) <= 3];
+        yield 'ternary' => [static fn (User $u) => ($u->age > 60 ? 'senior' : 'junior') === 'junior'];
+        yield 'modulo' => [static fn (User $u) => 1 === $u->age % 2];
+        yield 'or / not' => [static fn (User $u) => !($u->age < 30) || null === $u->nickname];
     }
 
     #[DataProvider('predicates')]
     public function testSqlMatchesPhpSemantics(\Closure $predicate): void
     {
-        $all = self::$db->from(User::class)->toList();
+        $all = $this->database->from(User::class)->toList();
         $expected = array_column(array_values(array_filter($all, $predicate)), 'id');
-        $actual = array_column(self::$db->from(User::class)->where($predicate)->orderBy(fn(User $u) => $u->id)->toList(), 'id');
+        $actual = array_column($this->database->from(User::class)->where($predicate)->orderBy(static fn (User $u) => $u->id)->toList(), 'id');
 
         sort($expected);
         self::assertSame($expected, $actual);
@@ -64,7 +70,7 @@ final class IntegrationTest extends TestCase
 
     public function testHydratesTypedEntity(): void
     {
-        $user = self::$db->from(User::class)->where(fn(User $u) => $u->email === 'grace@example.com')->first();
+        $user = $this->database->from(User::class)->where(static fn (User $u) => 'grace@example.com' === $u->email)->first();
 
         self::assertInstanceOf(User::class, $user);
         self::assertSame(85, $user->age);
@@ -76,10 +82,10 @@ final class IntegrationTest extends TestCase
     public function testProjectionIntoDto(): void
     {
         $source = 'test';
-        $rows = self::$db->from(User::class)
-            ->where(fn(User $u) => $u->age > 40)
-            ->orderByDescending(fn(User $u) => $u->age)
-            ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName, since: $u->createdAt, source: $source))
+        $rows = $this->database->from(User::class)
+            ->where(static fn (User $u) => $u->age > 40)
+            ->orderByDescending(static fn (User $u) => $u->age)
+            ->select(static fn (User $u) => new UserSummary($u->id, label: $u->firstName.' '.$u->lastName, since: $u->createdAt, source: $source))
             ->toList();
 
         self::assertEquals([
@@ -90,7 +96,7 @@ final class IntegrationTest extends TestCase
 
     public function testScalarProjectionWithPaging(): void
     {
-        $emails = self::$db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(1)->take(2)->select(fn(User $u) => $u->email)->toList();
+        $emails = $this->database->from(User::class)->orderBy(static fn (User $u) => $u->id)->skip(1)->take(2)->select(static fn (User $u) => $u->email)->toList();
         self::assertSame(['alan@example.com', 'grace@example.com'], $emails);
     }
 }

@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Mapping;
@@ -7,19 +13,19 @@ namespace Eyrie\Mapping;
 /** PHP <-> database conversions. shortcut: hard-coded types, replace with registrable types when real needs show up. */
 final class Converter
 {
-    public static function fromDb(mixed $value, string $type): mixed
+    public static function fromDb(int|float|string|bool|null $value, string $type): mixed
     {
-        if ($value === null) {
+        if (null === $value) {
             return null;
         }
 
         return match ($type) {
             'int' => (int) $value,
             'float' => (float) $value,
-            'bool' => is_bool($value) ? $value : in_array($value, ['t', '1', 1, 'true'], true),
+            'bool' => \is_bool($value) ? $value : \in_array($value, ['t', '1', 1, 'true'], true),
             'string' => (string) $value,
-            \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable($value),
-            default => is_subclass_of($type, \BackedEnum::class) ? $type::from($value) : $value,
+            \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value),
+            default => is_subclass_of($type, \BackedEnum::class) ? $type::from(\is_int($value) ? $value : (string) $value) : $value,
         };
     }
 

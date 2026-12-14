@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Closure;
@@ -69,7 +75,7 @@ final class LambdaParser
     private Parser $parser;
     private Standard $printer;
     private NodeFinder $finder;
-    /** @var array<string, list<Node\Stmt>> */
+    /** @var array<string, array<Node>> */
     private array $files = [];
 
     // state of the lambda being parsed
@@ -92,11 +98,11 @@ final class LambdaParser
         $lambda = $this->locate($r, $purpose);
         $body = $this->body($lambda);
 
-        $this->param = $lambda->params[0]->var->name;
+        $this->param = self::name($lambda->params[0]);
         $this->slots = [];
         $this->needsBind = false;
 
-        $node = $purpose === 'select' ? $this->projection($body) : $this->convert($body);
+        $node = 'select' === $purpose ? $this->projection($body) : $this->convert($body);
 
         return new ParsedLambda($node, $this->slots, $this->needsBind);
     }
@@ -112,29 +118,27 @@ final class LambdaParser
             throw new UntranslatableExpression("Source not found for the closure ($file:{$r->getStartLine()}): closures created by eval() are not supported");
         }
 
-        $params = array_map(static fn(\ReflectionParameter $p) => $p->name, $r->getParameters());
-        if (\count($params) !== 1) {
-            throw new UntranslatableExpression(sprintf('The lambda must have exactly one parameter (%s:%d)', $file, $r->getStartLine()));
+        $params = array_map(static fn (\ReflectionParameter $p) => $p->name, $r->getParameters());
+        if (1 !== \count($params)) {
+            throw new UntranslatableExpression(\sprintf('The lambda must have exactly one parameter (%s:%d)', $file, $r->getStartLine()));
         }
         $used = array_keys($r->getClosureUsedVariables());
         sort($used);
 
-        $candidates = $this->finder->find($this->ast($file), static fn(Node $n) => ($n instanceof Expr\ArrowFunction || $n instanceof Expr\Closure)
+        $candidates = $this->finder->find($this->ast($file), static fn (Node $n) => ($n instanceof Expr\ArrowFunction || $n instanceof Expr\Closure)
             && $n->getStartLine() === $r->getStartLine()
             && $n->getEndLine() === $r->getEndLine()
-            && array_map(static fn(Node\Param $p) => $p->var->name, $n->params) === $params);
+            && array_map(self::name(...), $n->params) === $params);
+        /** @var list<Expr\ArrowFunction|Expr\Closure> $candidates as filtered above */
 
         // Several lambdas on the same lines: tell them apart by the calling operator, then by the captured variables.
         if (\count($candidates) > 1) {
-            $candidates = array_values(array_filter($candidates, fn($n) => \in_array($this->operator($n), [null, $purpose], true)
-                && $this->usedVariables($n) == $used));
+            $candidates = array_values(array_filter($candidates, fn ($n) => \in_array($this->operator($n), [null, $purpose], true)
+                && $this->usedVariables($n) === $used));
         }
-        $bodies = array_unique(array_map(fn($n) => $this->printer->prettyPrintExpr($n), $candidates));
-        if (\count($bodies) !== 1) {
-            throw new UntranslatableExpression(sprintf(
-                '%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines',
-                \count($bodies) ?: 'No', $r->getStartLine(), $r->getEndLine(), $file,
-            ));
+        $bodies = array_unique(array_map(fn ($n) => $this->printer->prettyPrintExpr($n), $candidates));
+        if (1 !== \count($bodies)) {
+            throw new UntranslatableExpression(\sprintf('%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines', \count($bodies) ?: 'No', $r->getStartLine(), $r->getEndLine(), $file));
         }
 
         return $candidates[0];
@@ -144,7 +148,8 @@ final class LambdaParser
     private function operator(Node $lambda): ?string
     {
         $arg = $lambda->getAttribute('parent');
-        $call = $arg?->getAttribute('parent');
+        $call = $arg instanceof Node ? $arg->getAttribute('parent') : null;
+
         return $arg instanceof Node\Arg && $call instanceof Expr\MethodCall && $call->name instanceof Node\Identifier
             ? self::OPERATORS[$call->name->toString()] ?? null
             : null;
@@ -154,23 +159,30 @@ final class LambdaParser
     private function usedVariables(Expr\ArrowFunction|Expr\Closure $n): array
     {
         if ($n instanceof Expr\Closure) {
-            $names = array_map(static fn(Node\ClosureUse $u) => $u->var->name, $n->uses);
+            $names = array_map(self::name(...), $n->uses);
         } else {
-            $param = $n->params[0]->var->name;
-            $vars = $this->finder->findInstanceOf($n->expr, Expr\Variable::class);
-            $names = array_unique(array_filter(array_map(static fn(Expr\Variable $v) => $v->name, $vars), static fn($v) => \is_string($v) && $v !== $param && $v !== 'this'));
+            $names = [];
+            $param = self::name($n->params[0]);
+            foreach ($this->finder->findInstanceOf($n->expr, Expr\Variable::class) as $variable) {
+                if (\is_string($variable->name) && $variable->name !== $param && 'this' !== $variable->name) {
+                    $names[$variable->name] = $variable->name;
+                }
+            }
+            $names = array_values($names);
         }
         sort($names);
-        return array_values($names);
+
+        return $names;
     }
 
-    /** @return list<Node\Stmt> */
+    /** @return array<Node> */
     private function ast(string $file): array
     {
         if (!isset($this->files[$file])) {
             $traverser = new NodeTraverser(new NameResolver(), new ParentConnectingVisitor());
             $this->files[$file] = $traverser->traverse($this->parser->parse((string) file_get_contents($file)) ?? []);
         }
+
         return $this->files[$file];
     }
 
@@ -179,7 +191,7 @@ final class LambdaParser
         if ($lambda instanceof Expr\ArrowFunction) {
             return $lambda->expr;
         }
-        if (\count($lambda->stmts) === 1 && $lambda->stmts[0] instanceof Node\Stmt\Return_ && $lambda->stmts[0]->expr !== null) {
+        if (1 === \count($lambda->stmts) && $lambda->stmts[0] instanceof Node\Stmt\Return_ && null !== $lambda->stmts[0]->expr) {
             return $lambda->stmts[0]->expr;
         }
         throw $this->untranslatable('The closure body must be a single `return <expression>;`', $lambda);
@@ -188,7 +200,12 @@ final class LambdaParser
     private function projection(Expr $e): Expression\Node
     {
         if ($e instanceof Expr\New_ && $e->class instanceof Node\Name) {
-            return new Expression\NewObject($e->class->toString(), $this->arguments($e));
+            $class = $e->class->toString();
+            if (!class_exists($class)) {
+                throw $this->untranslatable('Unknown class in a projection', $e);
+            }
+
+            return new Expression\NewObject($class, $this->arguments($e));
         }
         if ($e instanceof Expr\Array_) {
             $items = [];
@@ -197,14 +214,16 @@ final class LambdaParser
                     throw $this->untranslatable('Spread and references are not supported in a projection', $e);
                 }
                 $key = match (true) {
-                    $item->key === null => $i,
+                    null === $item->key => $i,
                     $item->key instanceof Node\Scalar\String_, $item->key instanceof Node\Scalar\Int_ => $item->key->value,
                     default => throw $this->untranslatable('Projection keys must be literals', $e),
                 };
                 $items[$key] = $this->convert($item->value);
             }
+
             return new Expression\ArrayLiteral($items);
         }
+
         return $this->convert($e);
     }
 
@@ -218,6 +237,7 @@ final class LambdaParser
             }
             $args[$arg->name?->toString() ?? $i] = $this->convert($arg->value);
         }
+
         return $args;
     }
 
@@ -232,7 +252,7 @@ final class LambdaParser
             $e instanceof BinaryOp\Pipe => $this->convert($this->desugarPipe($e)),
             $e instanceof BinaryOp && isset(self::BINARY[$e::class]) => new Expression\Binary(self::BINARY[$e::class], $this->convert($e->left), $this->convert($e->right)),
             $e instanceof Expr\BooleanNot => new Expression\Not($this->convert($e->expr)),
-            $e instanceof Expr\Ternary && $e->if !== null => new Expression\Conditional($this->convert($e->cond), $this->convert($e->if), $this->convert($e->else)),
+            $e instanceof Expr\Ternary && null !== $e->if => new Expression\Conditional($this->convert($e->cond), $this->convert($e->if), $this->convert($e->else)),
             $e instanceof Expr\FuncCall => $this->call($e),
             default => throw $this->untranslatable('Expression cannot be translated to SQL', $e),
         };
@@ -243,22 +263,26 @@ final class LambdaParser
     {
         $rhs = $e->right;
         if ($rhs instanceof Expr\FuncCall && $rhs->isPartialFunctionApplication()) {
-            $holes = array_filter($rhs->getRawArgs(), static fn($a) => !$a instanceof Node\Arg);
-            if (\count($holes) === 1) {
-                $args = array_map(static fn($a) => $a instanceof Node\Arg ? $a : new Node\Arg($e->left, name: $a->name ?? null), $rhs->getRawArgs());
+            $holes = array_filter($rhs->getRawArgs(), static fn ($a) => !$a instanceof Node\Arg);
+            if (1 === \count($holes)) {
+                $args = array_map(static fn ($a) => $a instanceof Node\Arg ? $a : new Node\Arg($e->left, name: $a instanceof Node\ArgPlaceholder ? $a->name : null), $rhs->getRawArgs());
+
                 return new Expr\FuncCall($rhs->name, $args, $rhs->getAttributes());
             }
         }
-        if ($rhs instanceof Expr\ArrowFunction && \count($rhs->params) === 1) {
-            $substitute = new class($rhs->params[0]->var->name, $e->left) extends NodeVisitorAbstract {
-                public function __construct(private string $name, private Expr $value) {}
+        if ($rhs instanceof Expr\ArrowFunction && 1 === \count($rhs->params)) {
+            $substitute = new class(self::name($rhs->params[0]), $e->left) extends NodeVisitorAbstract {
+                public function __construct(private string $name, private Expr $value)
+                {
+                }
 
                 public function leaveNode(Node $node): ?Node
                 {
                     return $node instanceof Expr\Variable && $node->name === $this->name ? $this->value : null;
                 }
             };
-            return new NodeTraverser(new CloningVisitor(), $substitute)->traverse([$rhs->expr])[0];
+
+            return self::expression(new NodeTraverser(new CloningVisitor(), $substitute)->traverse([$rhs->expr])[0]);
         }
         throw $this->untranslatable('Only `|> f(...)`, `|> f(?, ...)` and `|> (fn($x) => ...)` can be translated', $e);
     }
@@ -269,6 +293,7 @@ final class LambdaParser
         if (!$e->var instanceof Expr\Variable || $e->var->name !== $this->param || !$e->name instanceof Node\Identifier) {
             throw $this->untranslatable('Only a direct access to a property of the parameter is supported', $e);
         }
+
         return new Expression\Member($e->name->toString());
     }
 
@@ -277,9 +302,10 @@ final class LambdaParser
         $name = $e->name instanceof Node\Name ? ltrim($e->name->toLowerString(), '\\') : '';
         $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable('Function cannot be translated to SQL', $e);
         $args = array_values($this->arguments($e));
-        if ($function === 'in') {
+        if ('in' === $function) {
             $args = \array_slice($args, 0, 2); // the third argument ($strict) has no SQL equivalent
         }
+
         return new Expression\Call($function, $args);
     }
 
@@ -293,10 +319,11 @@ final class LambdaParser
             return new Expression\Literal(\constant($e->name->toLowerString()));
         }
 
-        $this->needsBind = $this->needsBind || $this->finder->findFirst($e, static fn(Node $n) => ($n instanceof Expr\Variable && $n->name === 'this')
-            || ($n instanceof Node\Name && $n->isSpecialClassName())) !== null;
+        $this->needsBind = $this->needsBind || null !== $this->finder->findFirst($e, static fn (Node $n) => ($n instanceof Expr\Variable && 'this' === $n->name)
+            || ($n instanceof Node\Name && $n->isSpecialClassName()));
 
         $this->slots[] = $this->printer->prettyPrintExpr($this->rewriteVariables($e));
+
         return new Expression\Captured(\count($this->slots) - 1);
     }
 
@@ -307,23 +334,39 @@ final class LambdaParser
         $rewriter = new class extends NodeVisitorAbstract {
             public function leaveNode(Node $node): ?Node
             {
-                if ($node instanceof Expr\Variable && \is_string($node->name) && $node->name !== 'this') {
+                if ($node instanceof Expr\Variable && \is_string($node->name) && 'this' !== $node->name) {
                     return new Expr\ArrayDimFetch(new Expr\Variable('__v'), new Node\Scalar\String_($node->name));
                 }
+
                 return null;
             }
         };
-        return new NodeTraverser(new CloningVisitor(), $rewriter)->traverse([$e])[0];
+
+        return self::expression(new NodeTraverser(new CloningVisitor(), $rewriter)->traverse([$e])[0]);
     }
 
     private function dependsOnParam(Expr $e): bool
     {
-        return $this->finder->findFirst($e, fn(Node $n) => $n instanceof Expr\Variable && $n->name === $this->param) !== null;
+        return null !== $this->finder->findFirst($e, fn (Node $n) => $n instanceof Expr\Variable && $n->name === $this->param);
+    }
+
+    /** The name of a lambda parameter or of a variable captured with `use`. */
+    private static function name(Node\Param|Node\ClosureUse $node): string
+    {
+        return $node->var instanceof Expr\Variable && \is_string($node->var->name)
+            ? $node->var->name
+            : throw new UntranslatableExpression('Variable variables are not supported in a lambda');
+    }
+
+    private static function expression(Node $node): Expr
+    {
+        return $node instanceof Expr ? $node : throw new \LogicException('A rewritten expression is no longer an expression');
     }
 
     private function untranslatable(string $reason, Node $node): UntranslatableExpression
     {
         $code = $node instanceof Expr ? $this->printer->prettyPrintExpr($node) : $this->printer->prettyPrint([$node]);
+
         return UntranslatableExpression::at($reason, $code, $this->file, $node->getStartLine());
     }
 }

@@ -6,13 +6,54 @@ export GID := $(shell id -g)
 
 DC = docker compose
 
-.PHONY: help test docs docs-build docs-translations
+# Runtime used by up, lint, test and smoke: fpm, frankenphp or frankenphp-worker
+RUNTIME ?= fpm
+UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
+SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
+PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
+
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps qa test smoke smoke-worker docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-test: ## Run the test suite (PHP_VERSION=8.5 make test for another version)
-	$(DC) run --rm php vendor/bin/phpunit
+up: ## Start the database and the runtime (RUNTIME=fpm|frankenphp|frankenphp-worker, PHP_VERSION=8.4|8.5|8.6)
+	$(DC) up --detach --build --wait db $(UP_SERVICES)
+
+down: ## Stop the stack
+	$(DC) down --remove-orphans
+
+install: ## Install Composer dependencies
+	$(DC) run --rm --no-deps php composer install --no-interaction --no-progress
+
+install-lowest: ## Install the lowest versions of the dependencies allowed by composer.json
+	$(DC) run --rm --no-deps php composer update --prefer-lowest --no-interaction --no-progress
+
+lint: ## Check the syntax of the code with the PHP version of the runtime
+	$(PHP) sh -c "find src -name '*.php' -print0 | xargs -0 -n1 php -l"
+
+cs: ## Check the coding standard
+	$(PHP) vendor/bin/php-cs-fixer check --diff
+
+cs-fix: ## Fix the coding standard
+	$(PHP) vendor/bin/php-cs-fixer fix
+
+stan: ## Run static analysis
+	$(PHP) vendor/bin/phpstan analyse --memory-limit=1G
+
+deps: ## Check that every package used by the code is declared in composer.json
+	$(PHP) vendor/bin/composer-require-checker check --config-file=composer-require-checker.json composer.json
+
+qa: lint cs stan deps test ## Run all quality checks
+
+test: ## Run the test suite in the runtime container
+	$(PHP) vendor/bin/phpunit
+
+smoke: ## Check that the runtime answers a query over HTTP
+	curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors '$(SMOKE_URL)?min=30' | grep '"users":\[{"id":1,"email":"admin@example.com"}'
+
+smoke-worker: ## Check that no state leaks between requests in worker mode, and that memory stays stable
+	tests/Worker/smoke.sh
 
 docs: ## Serve the documentation site on http://localhost:4321/Eyrie/
 	$(DC) run --rm --service-ports docs sh -c "npm ci && npm run dev -- --host 0.0.0.0"

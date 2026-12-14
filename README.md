@@ -46,11 +46,13 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 Everything runs in Docker. `PHP_VERSION` selects the PHP version (default: 8.4).
 
 ```bash
-docker compose run --rm php composer install
-docker compose run --rm php vendor/bin/phpunit
-PHP_VERSION=8.6 docker compose run --rm php vendor/bin/phpunit
+make install
+make up                     # RUNTIME=fpm (default), frankenphp or frankenphp-worker
+make test
+make smoke
+PHP_VERSION=8.6 make up test
 docker compose run --rm php php bench/compile.php
-docker compose up -d nginx fpm frankenphp frankenphp-worker   # ports 8081, 8082, 8083 (/worker.php)
+make help                   # every target
 ```
 
 ## Documentation

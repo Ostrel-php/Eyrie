@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Tests;
@@ -11,7 +17,7 @@ final class CacheTest extends TestCase
 {
     public function testMemoryThenFileCache(): void
     {
-        $query = static fn(Database $db, int $min) => $db->from(User::class)->where(fn(User $u) => $u->age > $min)->toSql();
+        $query = static fn (Database $db, int $min) => $db->from(User::class)->where(static fn (User $u) => $u->age > $min)->toSql();
 
         $db = self::db();
         self::assertSame([18], $query($db, 18)[1]);
@@ -26,12 +32,17 @@ final class CacheTest extends TestCase
 
     public function testSourceChangeIsRecompiledOnlyWithAutoReload(): void
     {
-        $source = static::cacheDir() . '/source.php';
+        $source = static::cacheDir().'/source.php';
         $write = static function (string $body, int $mtime) use ($source): void {
             file_put_contents($source, "<?php return fn(\\App\\User \$u) => $body;\n");
             touch($source, $mtime);
         };
-        $sql = static fn(Database $db) => $db->from(User::class)->where(require $source)->toSql()[0];
+        $sql = static function (Database $db) use ($source): string {
+            /** @var \Closure(User): bool $predicate */
+            $predicate = require $source;
+
+            return $db->from(User::class)->where($predicate)->toSql()[0];
+        };
 
         $write('$u->age > 1', time() - 100);
         self::assertStringEndsWith('(t0."age" > 1)', $sql(self::db()));

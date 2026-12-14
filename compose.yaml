@@ -74,6 +74,6 @@ services:
     environment:
       <<: *db-env
       SERVER_NAME: ":80"
-      FRANKENPHP_CONFIG: "worker /app/public/worker.php"
+      FRANKENPHP_CONFIG: "worker /app/public/worker.php 1" # a single worker, for tests/Worker/smoke.sh
     volumes: [".:/app"]
     depends_on: { db: { condition: service_healthy } }

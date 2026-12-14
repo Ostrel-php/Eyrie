@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Closure;
@@ -14,10 +20,17 @@ use Eyrie\Sql\SqlTranslator;
  *  - PHP files: shared between processes and kept in shared memory by opcache (FPM, FrankenPHP classic mode).
  *
  * The key is the location of the lambda in the source code: nothing is parsed on the hot path.
+ *
+ * @phpstan-import-type Parts from SqlTranslator
+ * @phpstan-import-type Plan from SqlTranslator
+ *
+ * @phpstan-type Purpose 'where'|'order'|'select'
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  */
 final class LambdaCompiler
 {
-    /** @var array<string, array<string, mixed>> */
+    /** @var array<string, Artifact> */
     private array $memory = [];
     /** @var array{memory: int, file: int, compiled: int} */
     public array $stats = ['memory' => 0, 'file' => 0, 'compiled' => 0];
@@ -26,71 +39,91 @@ final class LambdaCompiler
         private readonly string $cacheDir,
         /** In development: compiles again when the source file changed. Disable in production (clear the cache on deployment). */
         private readonly bool $autoReload = true,
-    ) {}
+    ) {
+    }
 
     /**
-     * @param 'where'|'order'|'select' $purpose
+     * @param Purpose      $purpose
      * @param class-string $class
-     * @return array{0: array<string, mixed>, 1: list<mixed>} compiled artifact, captured values
+     *
+     * @return array{0: Artifact, 1: list<mixed>} compiled artifact, captured values
      */
     public function compile(\Closure $closure, string $purpose, string $class): array
     {
         $r = new \ReflectionFunction($closure);
+        /** @var array<string, mixed> $used */
         $used = $r->getClosureUsedVariables();
         $file = (string) $r->getFileName();
-        $key = $file . ':' . $r->getStartLine() . ':' . $r->getEndLine() . ':' . $purpose . ':' . $class
-            . ':' . implode(',', array_map(static fn($p) => $p->name, $r->getParameters()))
-            . ':' . implode(',', array_keys($used));
+        $key = $file.':'.$r->getStartLine().':'.$r->getEndLine().':'.$purpose.':'.$class
+            .':'.implode(',', array_map(static fn ($p) => $p->name, $r->getParameters()))
+            .':'.implode(',', array_keys($used));
 
         if (isset($this->memory[$key])) {
-            $this->stats['memory']++;
+            ++$this->stats['memory'];
             $artifact = $this->memory[$key];
         } else {
             $artifact = $this->memory[$key] = $this->load($key, $r, $purpose, $class);
         }
 
         $extract = $artifact['bind']
-            ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()?->name ?? 'static')
+            ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()->name ?? 'static')
             : $artifact['extract'];
+        /** @var list<mixed> $values the generated extractor returns one value per slot */
+        $values = ($extract ?? throw new \LogicException('The value extractor cannot be bound to the closure scope'))($used);
 
-        return [$artifact, $extract($used)];
+        return [$artifact, $values];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @param Purpose      $purpose
+     * @param class-string $class
+     *
+     * @return Artifact
+     */
     private function load(string $key, \ReflectionFunction $r, string $purpose, string $class): array
     {
-        $path = $this->cacheDir . '/' . hash('xxh128', $key) . '.php';
+        $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
         $mtime = $this->autoReload ? filemtime((string) $r->getFileName()) : 0;
 
         if (is_file($path)) {
+            /** @var Artifact $artifact written by write() */
             $artifact = require $path;
             if (!$this->autoReload || $artifact['mtime'] === $mtime) {
-                $this->stats['file']++;
+                ++$this->stats['file'];
+
                 return $artifact;
             }
         }
 
-        $this->stats['compiled']++;
+        ++$this->stats['compiled'];
         $this->write($path, $this->translate($r, $purpose, $class), $mtime, $r);
-        return require $path;
+        /** @var Artifact $artifact written by write() */
+        $artifact = require $path;
+
+        return $artifact;
     }
 
-    /** @return array{lambda: ParsedLambda, sql: array<string, mixed>} */
+    /**
+     * @param Purpose      $purpose
+     * @param class-string $class
+     *
+     * @return array{lambda: ParsedLambda, sql: Compiled}
+     */
     private function translate(\ReflectionFunction $r, string $purpose, string $class): array
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
         $lambda = new LambdaParser()->parse($r, $purpose);
         $translator = new SqlTranslator(Metadata::for($class));
-        $sql = $purpose === 'select' ? $translator->select($lambda->body) : ['parts' => $translator->expression($lambda->body)];
+        $sql = 'select' === $purpose ? $translator->select($lambda->body) : ['parts' => $translator->expression($lambda->body)];
 
         return ['lambda' => $lambda, 'sql' => $sql];
     }
 
-    /** @param array{lambda: ParsedLambda, sql: array<string, mixed>} $compiled */
+    /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */
     private function write(string $path, array $compiled, int|false $mtime, \ReflectionFunction $r): void
     {
         $lambda = $compiled['lambda'];
-        $code = sprintf(
+        $code = \sprintf(
             "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
             $r->getFileName(),
             $r->getStartLine(),
@@ -104,7 +137,7 @@ final class LambdaCompiler
             @mkdir($this->cacheDir, 0o775, true);
         }
         // atomic write: several FPM workers can compile the same lambda at the same time
-        $tmp = tempnam($this->cacheDir, 'tmp');
+        $tmp = tempnam($this->cacheDir, 'tmp') ?: throw new \RuntimeException("Cannot write in the cache directory {$this->cacheDir}");
         file_put_contents($tmp, $code);
         chmod($tmp, 0o664);
         rename($tmp, $path);

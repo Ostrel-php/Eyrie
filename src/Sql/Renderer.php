@@ -1,22 +1,33 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Sql;
 
 use Eyrie\Mapping\Converter;
 
-/** Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal. */
+/**
+ * Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal.
+ *
+ * @phpstan-import-type Part from SqlTranslator
+ */
 final class Renderer
 {
     /**
      * @param list<string|array<mixed>> $parts
-     * @param list<mixed> $slots captured values
-     * @param list<mixed> $params
+     * @param list<mixed>               $slots  captured values
+     * @param list<mixed>               $params
      */
     public static function render(array $parts, array $slots, string &$sql, array &$params): void
     {
         foreach ($parts as $part) {
+            /** @var Part $part */
             if (\is_string($part)) {
                 $sql .= $part;
                 continue;
@@ -27,17 +38,16 @@ final class Renderer
                     $sql .= '?';
                     $params[] = match ($part[2]) {
                         null => $value,
-                        // PostgreSQL: backslash is the default LIKE escape character
-                        'prefix' => addcslashes((string) $value, '%_\\') . '%',
-                        'suffix' => '%' . addcslashes((string) $value, '%_\\'),
-                        'contains' => '%' . addcslashes((string) $value, '%_\\') . '%',
+                        'prefix' => self::escapeLike($value).'%',
+                        'suffix' => '%'.self::escapeLike($value),
+                        'contains' => '%'.self::escapeLike($value).'%',
                     };
                     break;
                 case 'eq':
                     [, , $left, $negated, $compensate] = $part;
                     $sql .= '(';
                     self::render($left, $slots, $sql, $params);
-                    if ($value === null) {
+                    if (null === $value) {
                         $sql .= $negated ? ' IS NOT NULL)' : ' IS NULL)';
                         break;
                     }
@@ -52,16 +62,26 @@ final class Renderer
                     break;
                 case 'in':
                     $values = array_values(array_map(Converter::toDb(...), (array) $slots[$part[1]]));
-                    if ($values === []) {
+                    if ([] === $values) {
                         $sql .= '1 = 0'; // `x IN ()` is invalid; NOT(1 = 0) stays correct for !in_array
                         break;
                     }
                     $sql .= '(';
                     self::render($part[2], $slots, $sql, $params);
-                    $sql .= ' IN (' . implode(', ', array_fill(0, \count($values), '?')) . '))';
+                    $sql .= ' IN ('.implode(', ', array_fill(0, \count($values), '?')).'))';
                     array_push($params, ...$values);
                     break;
             }
         }
+    }
+
+    private static function escapeLike(mixed $value): string
+    {
+        if (!\is_string($value) && !\is_int($value) && !\is_float($value)) {
+            throw new \InvalidArgumentException(\sprintf('A LIKE pattern must be a string, %s given', get_debug_type($value)));
+        }
+
+        // PostgreSQL: backslash is the default LIKE escape character
+        return addcslashes((string) $value, '%_\\');
     }
 }

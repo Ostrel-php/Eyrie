@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Tests;
@@ -10,7 +16,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
 {
     protected static function cacheDir(): string
     {
-        return sys_get_temp_dir() . '/eyrie-tests-' . getmypid();
+        return sys_get_temp_dir().'/eyrie-tests-'.getmypid();
     }
 
     /** Placeholder database: translation tests run nothing. */
@@ -21,7 +27,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
 
     public static function tearDownAfterClass(): void
     {
-        array_map(unlink(...), glob(static::cacheDir() . '/*') ?: []);
+        array_map(unlink(...), glob(static::cacheDir().'/*') ?: []);
         @rmdir(static::cacheDir());
     }
 }

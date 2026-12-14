@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Coding standard and static analysis (PHP 8.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PHP_VERSION: "8.4"
+      RUNTIME: fpm
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - run: make up
+      - run: make lint
+      - run: make cs
+      - run: make stan
+      - run: make deps
+      - run: make down
+        if: always()
+
+  lowest:
+    name: Tests (PHP 8.4, lowest dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PHP_VERSION: "8.4"
+      RUNTIME: fpm
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install-lowest
+      - run: make up
+      - run: make test
+      - run: make down
+        if: always()
+
+  tests:
+    name: Tests (PHP ${{ matrix.php }}, ${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.4", "8.5", "8.6"]
+        runtime: [fpm, frankenphp, frankenphp-worker]
+    env:
+      PHP_VERSION: ${{ matrix.php }}
+      RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - uses: actions/checkout@v7
+      # Before starting the runtime: the worker boots the application, which needs the dependencies
+      - run: make install
+      - run: make up
+      - run: make lint
+      - run: make test
+      - run: make smoke
+      - run: make smoke-worker
+        if: matrix.runtime == 'frankenphp-worker'
+      - run: make down
+        if: always()

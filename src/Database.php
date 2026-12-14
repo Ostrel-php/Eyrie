@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie;
@@ -23,17 +29,23 @@ final class Database
 
     /**
      * @template T of object
+     *
      * @param class-string<T> $class
-     * @return Query<T>
+     *
+     * @return Query<T, T>
      */
     public function from(string $class): Query
     {
-        return new Query($this, $class);
+        /** @var Query<T, T> $query without select(), the results are the entities */
+        $query = new Query($this, $class);
+
+        return $query;
     }
 
     /**
      * @param list<mixed> $params
-     * @return list<list<mixed>>
+     *
+     * @return list<list<int|float|string|bool|null>>
      */
     public function fetchAll(string $sql, array $params): array
     {
@@ -42,11 +54,15 @@ final class Database
             $statement->bindValue($i + 1, $value, match (true) {
                 \is_int($value) => \PDO::PARAM_INT,
                 \is_bool($value) => \PDO::PARAM_BOOL,
-                $value === null => \PDO::PARAM_NULL,
+                null === $value => \PDO::PARAM_NULL,
                 default => \PDO::PARAM_STR,
             });
         }
         $statement->execute();
-        return $statement->fetchAll(\PDO::FETCH_NUM);
+
+        /** @var list<list<int|float|string|bool|null>> PDO only returns scalars and null */
+        $rows = $statement->fetchAll(\PDO::FETCH_NUM);
+
+        return $rows;
     }
 }

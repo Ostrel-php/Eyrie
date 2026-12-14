@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie;
@@ -7,11 +13,15 @@ namespace Eyrie;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\Renderer;
+use Eyrie\Sql\SqlTranslator;
 
 /**
  * Immutable LINQ-style query: every operator returns a new instance.
  *
- * @template T
+ * @template E of object the entity, received by every closure
+ * @template R = E the type of the results, changed by select()
+ *
+ * @phpstan-import-type Plan from SqlTranslator
  */
 final class Query
 {
@@ -23,59 +33,79 @@ final class Query
     private ?int $limit = null;
     private int $offset = 0;
 
-    /** @param class-string $class */
+    /** @param class-string<E> $class */
     public function __construct(
         private readonly Database $db,
         private readonly string $class,
-    ) {}
+    ) {
+    }
 
-    /** @return self<T> */
+    /**
+     * @param \Closure(E): mixed $predicate
+     *
+     * @return self<E, R>
+     */
     public function where(\Closure $predicate): self
     {
         $q = clone $this;
         $q->wheres[] = $predicate;
+
         return $q;
     }
 
-    /** @return self<T> */
+    /**
+     * @param \Closure(E): mixed $key
+     *
+     * @return self<E, R>
+     */
     public function orderBy(\Closure $key, \SortDirection $direction = \SortDirection::Ascending): self
     {
         $q = clone $this;
         $q->orders[] = [$key, $direction];
+
         return $q;
     }
 
-    /** @return self<T> */
+    /**
+     * @param \Closure(E): mixed $key
+     *
+     * @return self<E, R>
+     */
     public function orderByDescending(\Closure $key): self
     {
         return $this->orderBy($key, \SortDirection::Descending);
     }
 
     /**
-     * @template R
-     * @param \Closure(mixed): R $projection
-     * @return self<R>
+     * @template S
+     *
+     * @param \Closure(E): S $projection
+     *
+     * @return self<E, S>
      */
     public function select(\Closure $projection): self
     {
         $q = clone $this;
         $q->projection = $projection;
+
         return $q;
     }
 
-    /** @return self<T> */
+    /** @return self<E, R> */
     public function take(int $count): self
     {
         $q = clone $this;
         $q->limit = $count;
+
         return $q;
     }
 
-    /** @return self<T> */
+    /** @return self<E, R> */
     public function skip(int $count): self
     {
         $q = clone $this;
         $q->offset = $count;
+
         return $q;
     }
 
@@ -83,25 +113,29 @@ final class Query
     public function toSql(): array
     {
         [$sql, $params] = $this->compile();
+
         return [$sql, $params];
     }
 
-    /** @return list<T> */
+    /** @return list<R> */
     public function toList(): array
     {
         [$sql, $params, $plan, $slots] = $this->compile();
         $rows = $this->db->fetchAll($sql, $params);
 
-        return $plan === null ? array_map(Hydrator::for($this->class), $rows) : $this->materialize($rows, $plan, $slots);
+        /** @var list<R> $results the entities without select(), the projections with it */
+        $results = null === $plan ? array_map(Hydrator::for($this->class), $rows) : $this->materialize($rows, $plan, $slots);
+
+        return $results;
     }
 
-    /** @return T|null */
+    /** @return R|null */
     public function first(): mixed
     {
         return $this->take(1)->toList()[0] ?? null;
     }
 
-    /** @return array{0: string, 1: list<mixed>, 2: ?array<string, mixed>, 3: list<mixed>} */
+    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>} */
     private function compile(): array
     {
         $meta = Metadata::for($this->class);
@@ -110,40 +144,41 @@ final class Query
         $params = $slots = [];
         $plan = null;
 
-        if ($this->projection !== null) {
+        if (null !== $this->projection) {
             [$artifact, $slots] = $compiler->compile($this->projection, 'select', $this->class);
             Renderer::render($artifact['parts'], $slots, $sql, $params);
-            $plan = $artifact['plan'];
+            $plan = $artifact['plan'] ?? null;
         } else {
-            $sql .= implode(', ', array_map(static fn($f) => 't0."' . $f['column'] . '"', $meta->fields));
+            $sql .= implode(', ', array_map(static fn ($f) => 't0."'.$f['column'].'"', $meta->fields));
         }
-        $sql .= ' FROM "' . $meta->table . '" t0';
+        $sql .= ' FROM "'.$meta->table.'" t0';
 
         foreach ($this->wheres as $i => $where) {
-            $sql .= $i === 0 ? ' WHERE ' : ' AND ';
+            $sql .= 0 === $i ? ' WHERE ' : ' AND ';
             [$artifact, $values] = $compiler->compile($where, 'where', $this->class);
             Renderer::render($artifact['parts'], $values, $sql, $params);
         }
         foreach ($this->orders as $i => [$key, $direction]) {
-            $sql .= $i === 0 ? ' ORDER BY ' : ', ';
+            $sql .= 0 === $i ? ' ORDER BY ' : ', ';
             [$artifact, $values] = $compiler->compile($key, 'order', $this->class);
             Renderer::render($artifact['parts'], $values, $sql, $params);
-            $sql .= $direction === \SortDirection::Descending ? ' DESC' : ' ASC';
+            $sql .= \SortDirection::Descending === $direction ? ' DESC' : ' ASC';
         }
-        if ($this->limit !== null) {
-            $sql .= ' LIMIT ' . $this->limit;
+        if (null !== $this->limit) {
+            $sql .= ' LIMIT '.$this->limit;
         }
         if ($this->offset > 0) {
-            $sql .= ' OFFSET ' . $this->offset;
+            $sql .= ' OFFSET '.$this->offset;
         }
 
         return [$sql, $params, $plan, $slots];
     }
 
     /**
-     * @param list<list<mixed>> $rows
-     * @param array{shape: string, class: ?class-string, args: array<int|string, array<mixed>>} $plan
-     * @param list<mixed> $slots
+     * @param list<list<int|float|string|bool|null>> $rows
+     * @param Plan                                   $plan
+     * @param list<mixed>                            $slots
+     *
      * @return list<mixed>
      */
     private function materialize(array $rows, array $plan, array $slots): array
@@ -153,18 +188,21 @@ final class Query
         foreach ($rows as $row) {
             $values = [];
             foreach ($plan['args'] as $key => $arg) {
-                $values[$key] = match (true) {
-                    $arg[0] === 'v' => $slots[$arg[1]],
-                    $arg[2] !== null => Converter::fromDb($row[$arg[1]], $meta->fields[$arg[2]]['type']),
-                    default => $row[$arg[1]],
-                };
+                if ('v' === $arg[0]) {
+                    $values[$key] = $slots[$arg[1]];
+                    continue;
+                }
+                $value = $row[$arg[1]];
+                // a property selected as is keeps its PHP type, a computed column stays as the database returns it
+                $values[$key] = null === $arg[2] ? $value : Converter::fromDb($value, $meta->field($arg[2])['type']);
             }
             $out[] = match ($plan['shape']) {
-                'new' => new $plan['class'](...$values),
+                'new' => new ($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))(...$values),
                 'array' => $values,
                 default => $values[0],
             };
         }
+
         return $out;
     }
 }

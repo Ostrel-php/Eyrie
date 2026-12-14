@@ -1,5 +1,11 @@
 <?php
 
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 declare(strict_types=1);
 
 namespace Eyrie\Mapping;
@@ -15,14 +21,15 @@ final class Metadata
     private static array $cache = [];
 
     /**
-     * @param class-string $class
+     * @param class-string         $class
      * @param array<string, Field> $fields property => column, in declaration order
      */
     private function __construct(
         public readonly string $class,
         public readonly string $table,
         public readonly array $fields,
-    ) {}
+    ) {
+    }
 
     /** @param class-string $class */
     public static function for(string $class): self
@@ -54,7 +61,7 @@ final class Metadata
             }
             $column = ($p->getAttributes(Column::class)[0] ?? null)?->newInstance();
             $fields[$p->name] = [
-                'column' => $column?->name ?? self::snake($p->name),
+                'column' => $column->name ?? self::snake($p->name),
                 'type' => $type->getName(),
                 'nullable' => $type->allowsNull(),
             ];
@@ -65,6 +72,6 @@ final class Metadata
 
     private static function snake(string $name): string
     {
-        return strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', $name));
+        return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '_$0', $name));
     }
 }

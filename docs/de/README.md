@@ -1,4 +1,4 @@
-<!-- source_blob: 395363cf793f -->
+<!-- source_blob: 404cb15fe7d8 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -47,11 +47,13 @@ Ab PHP 8.5 funktioniert auch der Pipe-Operator in Abfragen:
 Alles läuft in Docker. `PHP_VERSION` wählt die PHP-Version (Standard: 8.4).
 
 ```bash
-docker compose run --rm php composer install
-docker compose run --rm php vendor/bin/phpunit
-PHP_VERSION=8.6 docker compose run --rm php vendor/bin/phpunit
+make install
+make up                     # RUNTIME=fpm (default), frankenphp or frankenphp-worker
+make test
+make smoke
+PHP_VERSION=8.6 make up test
 docker compose run --rm php php bench/compile.php
-docker compose up -d nginx fpm frankenphp frankenphp-worker   # ports 8081, 8082, 8083 (/worker.php)
+make help                   # every target
 ```
 
 ## Dokumentation

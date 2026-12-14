@@ -1,0 +1,14 @@
+parameters:
+  level: max
+  # Analyse against the minimum supported version
+  phpVersion: 80428
+  paths:
+    - src
+    - tests
+    - app
+    - public
+    - bench
+  excludePaths:
+    # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
+    - tests/Php85
+    - tests/Php86
