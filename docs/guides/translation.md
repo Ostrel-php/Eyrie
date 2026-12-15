@@ -31,8 +31,10 @@ Eyrie reads the code of a closure and translates it to SQL. The closure is never
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
 | `mb_strlen` | `CHAR_LENGTH` |
-| `trim` | `TRIM` |
-| `abs` | `ABS` |
+| `trim`, `ltrim`, `rtrim` | `BTRIM`, `LTRIM`, `RTRIM`, with the characters that PHP removes |
+| `mb_substr($u->email, 0, 3)` | `SUBSTRING(email FROM 1 FOR 3)` |
+| `mb_strpos($u->email, '@')` | `POSITION('@' IN email) - 1`, `false` when the text is not found, as in PHP |
+| `abs`, `sqrt` | `ABS`, `SQRT` |
 
 The `%` and `_` characters of a `LIKE` value are escaped: `str_contains($u->email, '_')` looks for an underscore, not for any character. An empty `in_array()` list matches no row.
 
@@ -41,6 +43,23 @@ A text that depends on the entity is compared without `LIKE`: `str_contains($u->
 The list given to `in_array()` must not depend on the entity.
 
 `array_any()`, `array_all()` and `count()` read collection relations, and `->` follows many-to-one relations: see [Relations](relations.md).
+
+`substr()` and `strpos()` count bytes, where the database counts characters: they are refused, use their `mb_` version.
+
+## Dates
+
+The methods of `DateTimeImmutable` can be called on a date:
+
+| PHP | Meaning |
+|---|---|
+| `$o->placedAt->modify('+1 month')` | Moves a date: numbers with `second`, `minute`, `hour`, `day`, `week`, `month` or `year` |
+| `$o->placedAt->diff($date)->days` | Number of full days between two dates |
+| `$o->placedAt->format('Y-m')` | Text of a date. The pattern must be a literal |
+| `$o->placedAt->setTimezone($zone)` | Changes the time zone of the calls that follow |
+
+They give the result of PHP, in its default time zone, whatever the one of the database: one month after January 31 is March 3. The dates of the entities are in this time zone too.
+
+A column without time zone (`TIMESTAMP`, `DATE`) must say it, with `#[Column(type: 'TIMESTAMP')]`. In `where()`, prefer a range such as `$o->placedAt >= $start && $o->placedAt < $end` to a `format()`: it can use an index.
 
 ## Values computed in PHP
 

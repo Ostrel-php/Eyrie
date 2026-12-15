@@ -15,7 +15,7 @@ The public API is what the user documentation describes:
 
 | Area | Covered |
 |---|---|
-| Querying | `Database`, `Query` and `Tracker`: their public methods and arguments |
+| Querying | `Database`, `Query`, `Groups` and `Tracker`: their public methods and arguments |
 | Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index` and `Unique` |
 | Schema | `Eyrie\Schema\Migrations`, the format and the names of the migrations, `vendor/bin/eyrie` and its `eyrie.php` file |
 | Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException` and `MigrationException` |

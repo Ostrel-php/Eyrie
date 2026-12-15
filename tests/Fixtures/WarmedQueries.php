@@ -39,7 +39,10 @@ final readonly class WarmedQueries
         return $this->db->from(Order::class)->groupBy(
             static fn (Order $o) => $o->user->id,
             static fn (int $user, array $orders) => [$user, \count($orders)],
-        )->toSql();
+        )
+            ->where(static fn (array $group) => $group[1] > 1)
+            ->orderByDescending(static fn (array $group) => $group[1])
+            ->toSql();
     }
 
     /**

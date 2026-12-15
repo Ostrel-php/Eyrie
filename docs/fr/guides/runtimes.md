@@ -1,7 +1,7 @@
 ---
 title: Cache et runtimes
 description: Comment Eyrie met ses requêtes en cache sur php-fpm et FrankenPHP, y compris en mode worker.
-source_blob: 13c434dccae0
+source_blob: 207aad9cc7ed
 ---
 
 Eyrie fonctionne sur php-fpm derrière nginx, sur [FrankenPHP][frankenphp] en mode classique, et sur FrankenPHP en mode worker. Chaque runtime a été vérifié avec PHP 8.4, 8.5 et 8.6.
@@ -36,6 +36,20 @@ Par défaut, Eyrie vérifie la date de modification du fichier source et traduit
 ```php
 $db = new Database($pdo, $cacheDirectory, autoReload: false);
 ```
+
+## Connexions persistantes
+
+Sur php-fpm, chaque requête HTTP ouvre sa propre connexion à PostgreSQL : environ 5 ms, souvent plus que les requêtes SQL de la page. Une connexion persistante est gardée par le processus php-fpm pour ses requêtes suivantes :
+
+```yaml
+# config/packages/eyrie.yaml
+eyrie:
+    persistent: true
+```
+
+Dans Laravel, définissez `EYRIE_PERSISTENT=true`. Sans framework, donnez `[\PDO::ATTR_PERSISTENT => true]` à l'objet `PDO` créé dans la closure reçue par `Database`. Eyrie remet la connexion à zéro au début de chaque requête, et la rouvre si elle a été perdue.
+
+PostgreSQL garde alors une connexion par processus php-fpm : son `max_connections` doit être supérieur à leur nombre. Le mode worker conserve de toute façon sa connexion.
 
 ## Mode worker
 

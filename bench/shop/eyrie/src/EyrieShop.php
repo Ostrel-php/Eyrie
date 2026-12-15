@@ -19,6 +19,7 @@ use App\Entity\Review;
 use Eyrie\Database;
 use Eyrie\Exception\StaleEntityException;
 use Shop\Conflict;
+use Shop\Dto\BestSeller;
 use Shop\Dto\CategoryItem;
 use Shop\Dto\OrderDetail;
 use Shop\Dto\OrderLineItem;
@@ -27,6 +28,7 @@ use Shop\Dto\ProductDetail;
 use Shop\Dto\ProductList;
 use Shop\Dto\ProductListItem;
 use Shop\Dto\ReviewItem;
+use Shop\Dto\SalesByMonth;
 use Shop\Dto\SalesByStatus;
 use Shop\OrderStatus;
 use Shop\Shop;
@@ -134,6 +136,30 @@ final readonly class EyrieShop implements Shop
             ->groupBy(
                 static fn (Order $o) => $o->status,
                 static fn (OrderStatus $status, array $orders) => new SalesByStatus($status, \count($orders), array_sum(array_column($orders, 'total'))),
+            )
+            ->toList();
+    }
+
+    public function bestSellers(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        return $this->db->from(OrderLine::class)
+            ->where(static fn (OrderLine $l) => $l->order->placedAt >= $from && $l->order->placedAt < $to)
+            ->groupBy(
+                static fn (OrderLine $l) => $l->product->name,
+                static fn (string $product, array $lines) => new BestSeller($product, array_sum(array_column($lines, 'quantity'))),
+            )
+            ->orderByDescending(static fn (BestSeller $s) => $s->quantity)
+            ->take(10)
+            ->toList();
+    }
+
+    public function salesByMonth(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        return $this->db->from(Order::class)
+            ->where(static fn (Order $o) => $o->placedAt >= $from && $o->placedAt < $to)
+            ->groupBy(
+                static fn (Order $o) => $o->placedAt->format('Y-m'),
+                static fn (string $month, array $orders) => new SalesByMonth($month, \count($orders), array_sum(array_column($orders, 'total'))),
             )
             ->toList();
     }

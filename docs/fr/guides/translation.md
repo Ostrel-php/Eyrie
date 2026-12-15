@@ -1,7 +1,7 @@
 ---
 title: Règles de traduction
 description: Ce qu'une closure peut contenir, et comment Eyrie la traduit en SQL.
-source_blob: 54545c576d99
+source_blob: e477bf20b865
 ---
 
 Eyrie lit le code d'une closure et le traduit en SQL. La closure n'est jamais appelée. Cette page liste ce qu'on peut y écrire.
@@ -32,8 +32,10 @@ Eyrie lit le code d'une closure et le traduit en SQL. La closure n'est jamais ap
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
 | `mb_strlen` | `CHAR_LENGTH` |
-| `trim` | `TRIM` |
-| `abs` | `ABS` |
+| `trim`, `ltrim`, `rtrim` | `BTRIM`, `LTRIM`, `RTRIM`, avec les caractères que PHP supprime |
+| `mb_substr($u->email, 0, 3)` | `SUBSTRING(email FROM 1 FOR 3)` |
+| `mb_strpos($u->email, '@')` | `POSITION('@' IN email) - 1`, `false` si le texte n'est pas trouvé, comme en PHP |
+| `abs`, `sqrt` | `ABS`, `SQRT` |
 
 Les caractères `%` et `_` d'une valeur `LIKE` sont échappés : `str_contains($u->email, '_')` cherche un underscore, et non n'importe quel caractère. Une liste `in_array()` vide ne correspond à aucune ligne.
 
@@ -42,6 +44,23 @@ Un texte qui dépend de l'entité est comparé sans `LIKE` : `str_contains($u->e
 La liste donnée à `in_array()` ne doit pas dépendre de l'entité.
 
 `array_any()`, `array_all()` et `count()` lisent les relations de type collection, et `->` suit les relations many-to-one : voir [Relations](relations.md).
+
+`substr()` et `strpos()` comptent des octets, alors que la base de données compte des caractères : elles sont refusées, utilisez leur version `mb_`.
+
+## Dates
+
+Les méthodes de `DateTimeImmutable` peuvent être appelées sur une date :
+
+| PHP | Signification |
+|---|---|
+| `$o->placedAt->modify('+1 month')` | Déplace une date : des nombres avec `second`, `minute`, `hour`, `day`, `week`, `month` ou `year` |
+| `$o->placedAt->diff($date)->days` | Nombre de jours entiers entre deux dates |
+| `$o->placedAt->format('Y-m')` | Texte d'une date. Le motif doit être un littéral |
+| `$o->placedAt->setTimezone($zone)` | Change le fuseau horaire des appels qui suivent |
+
+Elles donnent le résultat de PHP, dans son fuseau horaire par défaut, quel que soit celui de la base de données : un mois après le 31 janvier, c'est le 3 mars. Les dates des entités sont aussi dans ce fuseau horaire.
+
+Une colonne sans fuseau horaire (`TIMESTAMP`, `DATE`) doit l'indiquer, avec `#[Column(type: 'TIMESTAMP')]`. Dans `where()`, préférez un intervalle comme `$o->placedAt >= $start && $o->placedAt < $end` à un `format()` : il peut utiliser un index.
 
 ## Valeurs calculées en PHP
 

@@ -41,6 +41,32 @@ final class LostConnectionTest extends TestCase
         self::assertSame(1, $opened);
     }
 
+    public function testAPersistentConnectionIsResetAndChecked(): void
+    {
+        $persistent = static fn () => new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD'), [\PDO::ATTR_PERSISTENT => true]);
+        $pid = static fn (Database $db) => $db->fetchAll('SELECT pg_backend_pid()', [])[0][0];
+        $first = new Database($persistent, self::cacheDir());
+        $backend = $pid($first);
+        $first->pdo->exec("SET TIME ZONE 'Asia/Tokyo'; CREATE TEMP TABLE leaked (id INT)");
+        unset($first);
+
+        // as the next request of the same php-fpm process
+        $second = new Database($persistent, self::cacheDir());
+        self::assertSame($backend, $pid($second), 'the connection is kept');
+        self::assertNotSame('Asia/Tokyo', $second->fetchAll('SHOW TIME ZONE', [])[0][0], 'not its settings');
+        self::assertNull($second->fetchAll("SELECT to_regclass('leaked')::text", [])[0][0]);
+
+        self::terminate($second);
+        unset($second);
+        $third = new Database($persistent, self::cacheDir());
+        self::assertSame(5, $third->from(User::class)->count(), 'a connection lost between two requests is opened again');
+        self::assertNotSame($backend, $pid($third));
+
+        self::terminate($third);
+        usleep(1_100_000);
+        self::assertSame(5, $third->from(User::class)->count(), 'or during a request');
+    }
+
     public function testIdleConnectionIsOpenedAgain(): void
     {
         $database = new Database(self::connect(...), self::cacheDir());

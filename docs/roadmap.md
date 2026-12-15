@@ -68,10 +68,10 @@
 
 See [ADR 0016](adr/0016-functions-dates-and-groups.md):
 
-- [ ] Persistent connections, for php-fpm ([ADR 0005](adr/0005-runtimes.md))
-- [ ] The missing functions of [DQL][dql], with their PHP equivalent (table below), and `trim()` as in PHP
-- [ ] Group by month or by day, in the time zone of PHP
-- [ ] Order and filter groups by their result, such as the ten best sellers
+- [x] Persistent connections, for php-fpm ([ADR 0005](adr/0005-runtimes.md))
+- [x] The missing functions of [DQL][dql], with their PHP equivalent (table below), and `trim()` as in PHP
+- [x] Group by month or by day, in the time zone of PHP
+- [x] Order and filter groups by their result, such as the ten best sellers
 
 | DQL | Eyrie |
 |---|---|
@@ -79,9 +79,9 @@ See [ADR 0016](adr/0016-functions-dates-and-groups.md):
 | `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `EXISTS` on a relation | Done: `>= && <=`, `in_array()`, `str_contains()` and others, `=== null`, `array_any()` |
 | `COUNT`, `SUM`, `MIN`, `MAX`, `AVG` | Done; the average of a group is `array_sum(...) / count(...)` |
 | `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP` | Done: `new \DateTimeImmutable()`, computed by PHP |
-| `TRIM` | 0.3.0: `trim()` only removes spaces for now; `ltrim()`, `rtrim()` and lists of characters |
-| `SUBSTRING`, `LOCATE`, `SQRT` | 0.3.0: `mb_substr()`, `mb_strpos()`, `sqrt()` |
-| `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | 0.3.0: `->modify()`, `->diff()->days` |
+| `TRIM` | Done: `trim()`, `ltrim()`, `rtrim()`, with or without a list of characters |
+| `SUBSTRING`, `LOCATE`, `SQRT` | Done: `mb_substr()`, `mb_strpos()`, `sqrt()` |
+| `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | Done: `->modify()`, `->diff()->days` |
 | Functions added by the application | 0.4.0 |
 | Subqueries on another entity, `ALL`, `ANY` | Later |
 
@@ -98,6 +98,7 @@ See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 
 - [ ] Refer to an entity by its primary key without loading it
 - [ ] Two closures with the same parameters and variables on the same line
+- [ ] `array_any()` and `array_all()` on a list of values, for a number of conditions known at run time: `array_any($words, fn($w) => str_contains($p->name, $w))`
 - [ ] Subqueries on an entity without a relation: `ALL`, `ANY`, `IN (SELECT ...)`
 - [ ] Ostrel: cursor pagination, nested filter objects
 

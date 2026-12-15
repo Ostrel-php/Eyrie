@@ -10,11 +10,13 @@ declare(strict_types=1);
 
 namespace Shop;
 
+use Shop\Dto\BestSeller;
 use Shop\Dto\CategoryItem;
 use Shop\Dto\OrderDetail;
 use Shop\Dto\OrderListItem;
 use Shop\Dto\ProductDetail;
 use Shop\Dto\ProductList;
+use Shop\Dto\SalesByMonth;
 use Shop\Dto\SalesByStatus;
 
 /** What the shop does: each application implements it with its ORM, and everything else is shared. */
@@ -43,6 +45,12 @@ interface Shop
 
     /** @return list<SalesByStatus> */
     public function sales(\DateTimeImmutable $from, \DateTimeImmutable $to): array;
+
+    /** @return list<BestSeller> the ten products sold the most in a period */
+    public function bestSellers(\DateTimeImmutable $from, \DateTimeImmutable $to): array;
+
+    /** @return list<SalesByMonth> */
+    public function salesByMonth(\DateTimeImmutable $from, \DateTimeImmutable $to): array;
 
     /**
      * Creates an order and takes its products from the stock.

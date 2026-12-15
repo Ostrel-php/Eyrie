@@ -20,6 +20,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\QueryBuilder;
 use Shop\Conflict;
+use Shop\Dto\BestSeller;
 use Shop\Dto\CategoryItem;
 use Shop\Dto\OrderDetail;
 use Shop\Dto\OrderLineItem;
@@ -28,6 +29,7 @@ use Shop\Dto\ProductDetail;
 use Shop\Dto\ProductList;
 use Shop\Dto\ProductListItem;
 use Shop\Dto\ReviewItem;
+use Shop\Dto\SalesByMonth;
 use Shop\Dto\SalesByStatus;
 use Shop\OrderStatus;
 use Shop\Shop;
@@ -170,6 +172,45 @@ final readonly class DoctrineShop implements Shop
             ->getResult();
 
         return array_map(static fn (array $row) => new SalesByStatus($row['status'], (int) $row['orders'], (int) $row['total']), $rows);
+    }
+
+    public function bestSellers(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $query = $this->em->createQueryBuilder();
+        $rows = $query->select('p.name', 'SUM(l.quantity) AS quantity')
+            ->from(OrderLine::class, 'l')
+            ->join('l.order', 'o')
+            ->join('l.product', 'p')
+            ->where($query->expr()->gte('o.placedAt', ':from'))
+            ->andWhere($query->expr()->lt('o.placedAt', ':to'))
+            ->groupBy('p.name')
+            ->orderBy('quantity', 'DESC')
+            ->addOrderBy('p.name')
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
+            ->setMaxResults(10)
+            ->getQuery()
+            ->getResult();
+
+        return array_map(static fn (array $row) => new BestSeller($row['name'], (int) $row['quantity']), $rows);
+    }
+
+    public function salesByMonth(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $query = $this->em->createQueryBuilder();
+        // DQL cannot format a date: TO_CHAR is a function of this application
+        $rows = $query->select("TO_CHAR(o.placedAt, 'YYYY-MM') AS month", $query->expr()->count('o.id').' AS orders', 'SUM(o.total) AS total')
+            ->from(Order::class, 'o')
+            ->where($query->expr()->gte('o.placedAt', ':from'))
+            ->andWhere($query->expr()->lt('o.placedAt', ':to'))
+            ->groupBy('month')
+            ->orderBy('month')
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
+            ->getQuery()
+            ->getResult();
+
+        return array_map(static fn (array $row) => new SalesByMonth($row['month'], (int) $row['orders'], (int) $row['total']), $rows);
     }
 
     public function placeOrder(int $customer, array $quantities): ?int

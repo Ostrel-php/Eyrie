@@ -26,6 +26,7 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type Parts from SqlTranslator
  * @phpstan-import-type Plan from SqlTranslator
  *
+ * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
  * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>}
  * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
@@ -35,7 +36,7 @@ use Eyrie\Sql\SqlTranslator;
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 10;
+    private const int FORMAT = 13;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -52,15 +53,16 @@ final class LambdaCompiler
     /**
      * @param Purpose      $purpose
      * @param class-string $class
+     * @param Results|null $results what the closure receives after groupBy(), instead of the entity
      *
      * @return array{0: Artifact, 1: list<mixed>} compiled artifact, captured values
      */
-    public function compile(\Closure $closure, string $purpose, string $class): array
+    public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null): array
     {
         $r = new \ReflectionFunction($closure);
         /** @var array<string, mixed> $used */
         $used = $r->getClosureUsedVariables();
-        $artifact = $this->artifact(LambdaSource::of($r), $purpose, $class);
+        $artifact = $this->artifact(LambdaSource::of($r), $purpose, $class, $results);
 
         $extract = $artifact['bind']
             ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()->name ?? 'static')
@@ -74,39 +76,47 @@ final class LambdaCompiler
     /**
      * Translates a lambda found in the source code into the cache, before it runs: see Warmer.
      *
-     * @param Purpose      $purpose
-     * @param class-string $class
+     * @param Purpose                                $purpose
+     * @param class-string                           $class
+     * @param array{LambdaSource, LambdaSource}|null $grouping the closures of the groupBy() before this one
      */
-    public function warm(LambdaSource $source, string $purpose, string $class): void
+    public function warm(LambdaSource $source, string $purpose, string $class, ?array $grouping = null): void
     {
-        $this->artifact($source, $purpose, $class);
+        $results = null;
+        if (null !== $grouping) {
+            $keyType = ($this->artifact($grouping[0], 'select', $class)['plan']['args'][0] ?? null)[2] ?? null;
+            $results = SqlTranslator::results($this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new \LogicException('A projection has a plan'), $keyType);
+        }
+        $this->artifact($source, $purpose, $class, $results);
     }
 
     /**
      * @param Purpose      $purpose
      * @param class-string $class
+     * @param Results|null $results
      *
      * @return Artifact
      */
-    private function artifact(LambdaSource $source, string $purpose, string $class): array
+    private function artifact(LambdaSource $source, string $purpose, string $class, ?array $results = null): array
     {
-        $key = $source->key($purpose, $class, self::FORMAT);
+        $key = $source->key($purpose, $class, self::FORMAT).(null === $results ? '' : ':'.hash('xxh128', serialize($results)));
         if (isset($this->memory[$key])) {
             ++$this->stats['memory'];
 
             return $this->memory[$key];
         }
 
-        return $this->memory[$key] = $this->load($key, $source, $purpose, $class);
+        return $this->memory[$key] = $this->load($key, $source, $purpose, $class, $results);
     }
 
     /**
      * @param Purpose      $purpose
      * @param class-string $class
+     * @param Results|null $results
      *
      * @return Artifact
      */
-    private function load(string $key, LambdaSource $source, string $purpose, string $class): array
+    private function load(string $key, LambdaSource $source, string $purpose, string $class, ?array $results): array
     {
         $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
         $mtime = $this->autoReload ? filemtime($source->file) : 0;
@@ -122,7 +132,7 @@ final class LambdaCompiler
         }
 
         ++$this->stats['compiled'];
-        $this->write($path, $this->translate($source, $purpose, $class), $mtime, $source);
+        $this->write($path, $this->translate($source, $purpose, $class, $results), $mtime, $source);
         /** @var Artifact $artifact written by write() */
         $artifact = require $path;
 
@@ -132,10 +142,11 @@ final class LambdaCompiler
     /**
      * @param Purpose      $purpose
      * @param class-string $class
+     * @param Results|null $results
      *
      * @return array{lambda: ParsedLambda, sql: Compiled}
      */
-    private function translate(LambdaSource $source, string $purpose, string $class): array
+    private function translate(LambdaSource $source, string $purpose, string $class, ?array $results): array
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
         $lambda = new LambdaParser()->parse($source, $purpose);
@@ -148,7 +159,7 @@ final class LambdaCompiler
 
             return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths]];
         }
-        $translator = new SqlTranslator(Metadata::for($class));
+        $translator = new SqlTranslator($results ?? Metadata::for($class));
         $sql = match ($purpose) {
             'select' => $translator->select($lambda->body),
             'group' => $translator->select($lambda->body, 1),

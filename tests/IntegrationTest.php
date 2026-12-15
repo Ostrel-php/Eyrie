@@ -71,6 +71,10 @@ final class IntegrationTest extends TestCase
         yield 'starts with a column' => [static fn (User $u) => str_starts_with($u->email, strtolower($u->firstName).'@')];
         yield 'ends with a column' => [static fn (User $u) => str_ends_with('I am '.$u->firstName, $u->firstName)];
         yield 'value starting with a column' => [static fn (User $u) => str_starts_with('Ada Lovelace', $u->firstName)];
+        foreach ([null, 'org'] as $search) {
+            yield 'optional filter: '.($search ?? 'absent') => [static fn (User $u) => null === $search || str_contains($u->email, $search)];
+            yield 'optional filter and a condition: '.($search ?? 'absent') => [static fn (User $u) => $u->age > 20 && (null === $search || str_contains($u->email, $search))];
+        }
         yield 'or / not' => [static fn (User $u) => !($u->age < 30) || null === $u->nickname];
     }
 

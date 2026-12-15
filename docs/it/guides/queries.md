@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: 0c99e1ee0443
+source_blob: afae5cc55233
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -21,6 +21,13 @@ $adults = $active->where(fn(User $u) => $u->age >= 18);
 $db->from(User::class)
     ->where(fn(User $u) => $u->age >= $min)
     ->where(fn(User $u) => str_ends_with($u->email, '@example.com'));
+```
+
+Per un `OR`, scrivi `||` in una stessa closure. Ciò che non dipende dall'entità viene deciso da PHP, il che permette un filtro opzionale: senza ricerca, la seconda riga non filtra nulla.
+
+```php
+->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
+->where(fn(User $u) => $search === null || str_contains($u->email, $search))
 ```
 
 Le variabili usate dalla closure vengono lette quando la query viene eseguita, e inviate come parametri SQL: non vengono mai concatenate nell'SQL.
@@ -106,7 +113,35 @@ $totals = $db->from(Order::class)->groupBy(
 | `array_sum(array_map(fn($o) => ..., $rows))` | `SUM(...)` |
 | `min(...)`, `max(...)` di `array_column()` o `array_map()` | `MIN(...)`, `MAX(...)` |
 
-La closure del risultato mantiene il suo significato in PHP: dati gli stessi gruppi in memoria, restituisce gli stessi risultati. I gruppi sono ordinati per chiave, e `orderBy()` non può ancora essere combinato con `groupBy()`.
+La closure del risultato mantiene il suo significato in PHP: dati gli stessi gruppi in memoria, restituisce gli stessi risultati.
+
+### Filtrare e ordinare i gruppi
+
+Dopo `groupBy()`, gli operatori si applicano ai gruppi: `where()`, `orderBy()`, `take()`, `skip()` e `count()`, le cui closure ricevono il risultato di ogni gruppo. Un `where()` prima di `groupBy()` filtra le righe.
+
+```php
+$bestSellers = $db->from(OrderLine::class)
+    ->where(fn(OrderLine $l) => $l->order->placedAt >= $start)
+    ->groupBy(
+        fn(OrderLine $l) => $l->product->name,
+        fn(string $product, array $lines) => new Sales($product, array_sum(array_column($lines, 'quantity'))),
+    )
+    ->where(fn(Sales $s) => $s->quantity > 100)
+    ->orderByDescending(fn(Sales $s) => $s->quantity)
+    ->take(10)
+    ->toList();
+```
+
+Una closure legge le chiavi di un array, i parametri promossi di un costruttore, o il parametro stesso per un singolo valore. Senza `orderBy()`, e a parità di risultato, i gruppi sono ordinati per chiave.
+
+Le date si raggruppano per il testo di `format()`, nel fuso orario di PHP:
+
+```php
+$byMonth = $db->from(Order::class)->groupBy(
+    fn(Order $o) => $o->placedAt->format('Y-m'),
+    fn(string $month, array $orders) => ['month' => $month, 'total' => array_sum(array_column($orders, 'amount'))],
+)->toList();
+```
 
 ## Filtrare e ordinare a runtime
 

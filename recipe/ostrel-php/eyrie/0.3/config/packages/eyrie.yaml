@@ -1,0 +1,20 @@
+# Eyrie configuration. Commented options show their default value:
+# uncomment one only to change it. Full reference: bin/console config:dump-reference eyrie
+eyrie:
+    # PostgreSQL connection URL
+    url: '%env(DATABASE_URL)%'
+
+    # On php-fpm, keeps the connection of each process for its next requests: opening one takes about 5 ms.
+    # PostgreSQL then holds one connection for each process, within its max_connections
+    # persistent: false
+
+    # Directories or files holding the entities, and the queries translated when the cache is warmed up
+    # paths: ['%kernel.project_dir%/src']
+
+    # Directory of the SQL migrations written by bin/console eyrie:migrations:generate
+    # migrations: '%kernel.project_dir%/migrations'
+
+    # Tables and columns that the migrations and the schema check leave alone, by name or pattern,
+    # such as 'messenger_*' and 'users.legacy_code'
+    # ignored_tables: []
+    # ignored_columns: []

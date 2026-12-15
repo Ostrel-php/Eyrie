@@ -271,9 +271,20 @@ final class Database
 
     private function open(): \PDO
     {
+        $connect = $this->connect ?? throw new \LogicException('The connection was given to the constructor');
+        $pdo = $connect();
+        if (true === (bool) $pdo->getAttribute(\PDO::ATTR_PERSISTENT)) {
+            // used by another request before: one statement resets its session, and tells whether it is still alive
+            try {
+                $pdo->exec('DISCARD ALL');
+            } catch (\PDOException) {
+                $pdo = $connect();
+                $pdo->exec('DISCARD ALL');
+            }
+        }
         $this->lastUsed = microtime(true);
 
-        return ($this->connect ?? throw new \LogicException('The connection was given to the constructor'))();
+        return $pdo;
     }
 
     /**

@@ -2,6 +2,26 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Groups:** after `groupBy()`, `where()`, `orderBy()`, `orderByDescending()`, `take()`, `skip()` and `count()` apply to the results of the groups: `->orderByDescending(fn(Sales $s) => $s->quantity)->take(10)` (ADR 0016).
+- **Dates:** `modify()`, `diff()->days`, `format()` and `setTimezone()` on a date, with the results of PHP in its time zone, to group by month for example (ADR 0016).
+- **Functions:** `mb_substr()`, `mb_strpos()`, `sqrt()`, `ltrim()`, `rtrim()`, and the characters of `trim()`.
+- **Persistent connections** for php-fpm, with the `persistent` option of the Symfony bundle and of the Laravel service provider: a request no longer opens its connection (ADR 0005).
+
+### Changed
+
+- **Breaking:** `groupBy()` returns a `Groups` object. A `where()` after it receives the result of each group instead of a row: move the ones that filter the rows before `groupBy()`. `orderBy()`, `take()` and `skip()` are refused before it.
+- **Breaking:** the dates of the entities are in the default time zone of PHP, instead of the one of the database session. They are the same instants.
+- In a condition, what does not depend on the entity is decided in PHP: `$search === null || ...` no longer sends a parameter, and the SQL only holds the condition that applies.
+
+### Fixed
+
+- `trim()` only removed the spaces: it removes tabs and line breaks too, as in PHP.
+- An optional filter such as `$search === null || str_contains($u->email, $search)` failed when the variable was `null`.
+
 ## [0.2.2] - 2026-12-15
 
 ### Changed

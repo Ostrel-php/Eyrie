@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Sql;
 
+use Eyrie\Expression\Duration;
 use Eyrie\Mapping\Converter;
 
 /**
@@ -47,6 +48,23 @@ final class Renderer
                 array_push($params, ...$values);
                 continue;
             }
+            if ('choose' === $part[0]) {
+                self::render($slots[$part[1]] ? $part[2] : $part[3], $slots, $sql, $params);
+                continue;
+            }
+            if ('zone' === $part[0]) {
+                $sql .= '?';
+                $params[] = self::zone(null === $part[1] ? Converter::zone() : $slots[$part[1]]);
+                continue;
+            }
+            if ('shift' === $part[0]) {
+                self::shift($part[2], $slots[$part[1]], $slots, $sql, $params);
+                continue;
+            }
+            if ('substring' === $part[0]) {
+                self::substring($part[1], $part[2], $part[3], $slots, $sql, $params);
+                continue;
+            }
             $value = Converter::toDb($slots[$part[1]]);
             switch ($part[0]) {
                 case 'p':
@@ -56,6 +74,7 @@ final class Renderer
                         'prefix' => self::escapeLike($value).'%',
                         'suffix' => '%'.self::escapeLike($value),
                         'contains' => '%'.self::escapeLike($value).'%',
+                        'characters' => self::characters($value),
                     };
                     break;
                 case 'eq':
@@ -92,6 +111,94 @@ final class Renderer
                     break;
             }
         }
+    }
+
+    /** The name of a time zone. PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does. */
+    private static function zone(mixed $zone): string
+    {
+        $name = $zone instanceof \DateTimeZone ? $zone->getName() : throw new \InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
+
+        return 1 === preg_match('/^[+-]\d/', $name) ? strtr($name, '+-', '-+') : $name;
+    }
+
+    /**
+     * Adds a duration to a local time, as modify(). The months are added to the start of the month, then the rest of the
+     * date: January 31 plus one month is March 3 in PHP, and February 28 in PostgreSQL.
+     *
+     * @param list<string|array<mixed>> $local
+     * @param list<mixed>               $slots
+     * @param list<mixed>               $params
+     */
+    private static function shift(array $local, mixed $text, array $slots, string &$sql, array &$params): void
+    {
+        $duration = \is_string($text) ? Duration::parse($text) : null;
+        if (null === $duration) {
+            throw new \InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
+        }
+        $sql .= '(';
+        if (0 !== $duration->months) {
+            $sql .= "DATE_TRUNC('month', ";
+            self::render($local, $slots, $sql, $params);
+            $sql .= ') + CAST(? AS INTERVAL) + (';
+            $params[] = $duration->months.' months';
+            self::render($local, $slots, $sql, $params);
+            $sql .= " - DATE_TRUNC('month', ";
+            self::render($local, $slots, $sql, $params);
+            $sql .= '))';
+        } else {
+            self::render($local, $slots, $sql, $params);
+        }
+        if (0 !== $duration->days || 0 !== $duration->seconds) {
+            $sql .= ' + CAST(? AS INTERVAL)';
+            $params[] = $duration->days.' days '.$duration->seconds.' seconds';
+        }
+        $sql .= ')';
+    }
+
+    /**
+     * mb_substr(), where a negative start or length counts from the end.
+     *
+     * @param list<string|array<mixed>>             $subject
+     * @param array{literal: ?int, slot: ?int}      $start
+     * @param array{literal: ?int, slot: ?int}|null $length
+     * @param list<mixed>                           $slots
+     * @param list<mixed>                           $params
+     */
+    private static function substring(array $subject, array $start, ?array $length, array $slots, string &$sql, array &$params): void
+    {
+        $number = static function (?array $argument, int $number) use (&$params): string {
+            if (null === ($argument['slot'] ?? null)) {
+                return (string) $number;
+            }
+            $params[] = $number;
+
+            return 'CAST(? AS INTEGER)';
+        };
+        $from = self::integer($start, $slots) ?? 0;
+        $count = self::integer($length, $slots);
+        $cut = null !== $count && (0 > $count || 0 > $from);
+        $sql .= ($cut ? 'LEFT(' : '').(0 > $from ? 'RIGHT(' : 'SUBSTRING(');
+        self::render($subject, $slots, $sql, $params);
+        $sql .= 0 > $from ? ', '.$number($start, -$from) : ' FROM '.$number($start, $from + 1);
+        $sql .= null === $count || $cut ? '' : ' FOR '.$number($length, $count);
+        $sql .= ')'.($cut ? ', '.$number($length, $count).')' : '');
+    }
+
+    /**
+     * @param array{literal: ?int, slot: ?int}|null $argument
+     * @param list<mixed>                           $slots
+     */
+    private static function integer(?array $argument, array $slots): ?int
+    {
+        $value = null === $argument ? null : (null === $argument['slot'] ? $argument['literal'] : $slots[$argument['slot']]);
+
+        return null === $value || \is_int($value) ? $value : throw new \InvalidArgumentException(\sprintf('mb_substr() expects an int, %s given', get_debug_type($value)));
+    }
+
+    /** The characters given to trim(), where `a..z` is a range. */
+    private static function characters(mixed $list): string
+    {
+        return (string) preg_replace_callback('/(.)\.\.(.)/s', static fn (array $m) => \ord($m[1]) <= \ord($m[2]) ? implode('', array_map(chr(...), range(\ord($m[1]), \ord($m[2])))) : $m[0], \is_string($list) ? $list : '');
     }
 
     private static function escapeLike(mixed $value): string

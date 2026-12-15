@@ -17,7 +17,7 @@ namespace Eyrie\Expression;
  */
 final readonly class Literal implements Node
 {
-    public function __construct(public bool|int|float|null $value)
+    public function __construct(public bool|int|float|string|null $value)
     {
     }
 }

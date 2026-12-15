@@ -119,6 +119,18 @@ final readonly class ShopController
         return new JsonResponse($this->shop->sales(new \DateTimeImmutable($from, $utc), new \DateTimeImmutable($to, $utc)));
     }
 
+    #[Route('/best-sellers', methods: 'GET')]
+    public function bestSellers(#[MapQueryParameter] string $from, #[MapQueryParameter] string $to): JsonResponse
+    {
+        return new JsonResponse($this->shop->bestSellers(new \DateTimeImmutable($from), new \DateTimeImmutable($to)));
+    }
+
+    #[Route('/sales-by-month', methods: 'GET')]
+    public function salesByMonth(#[MapQueryParameter] string $from, #[MapQueryParameter] string $to): JsonResponse
+    {
+        return new JsonResponse($this->shop->salesByMonth(new \DateTimeImmutable($from), new \DateTimeImmutable($to)));
+    }
+
     private static function found(?object $view): JsonResponse
     {
         return null === $view ? new JsonResponse(['error' => 'not found'], 404) : new JsonResponse($view);

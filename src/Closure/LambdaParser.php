@@ -68,8 +68,16 @@ final class LambdaParser
         'strlen' => 'byteLength',
         'mb_strlen' => 'length',
         'trim' => 'trim',
+        'ltrim' => 'ltrim',
+        'rtrim' => 'rtrim',
+        'mb_substr' => 'substring',
+        'mb_strpos' => 'position',
         'abs' => 'abs',
+        'sqrt' => 'sqrt',
     ];
+
+    /** PHP functions working on bytes, where the database works on characters: the one to use instead. */
+    private const array BYTE_FUNCTIONS = ['substr' => 'mb_substr', 'strpos' => 'mb_strpos'];
 
     /** PHP functions on a collection relation: `array_any($u->orders, fn(Order $o) => ...)`. */
     private const array COLLECTION_FUNCTIONS = ['array_any' => 'any', 'array_all' => 'all', 'count' => 'count'];
@@ -277,7 +285,11 @@ final class LambdaParser
         }
 
         return match (true) {
+            ($e instanceof Expr\PropertyFetch || $e instanceof Expr\NullsafePropertyFetch) && self::isMethod($e->var, 'diff') => $this->days($e),
             $e instanceof Expr\PropertyFetch, $e instanceof Expr\NullsafePropertyFetch => $this->member($e),
+            $e instanceof Expr\ArrayDimFetch, $e instanceof Expr\Variable => $this->resultValue($e),
+            $e instanceof Expr\MethodCall, $e instanceof Expr\NullsafeMethodCall => $this->dateMethod($e),
+            $e instanceof BinaryOp && null !== ($position = $this->positionComparedToFalse($e)) => $position,
             $e instanceof BinaryOp\Pipe => $this->convert($this->desugarPipe($e)),
             $e instanceof BinaryOp && isset(self::BINARY[$e::class]) => new Expression\Binary(self::BINARY[$e::class], $this->convert($e->left), $this->convert($e->right)),
             $e instanceof Expr\BooleanNot => new Expression\Not($this->convert($e->expr)),
@@ -337,6 +349,86 @@ final class LambdaParser
         return new Expression\Member($scope, $path);
     }
 
+    /** A result of groupBy() that is not an object: `$row['total']` of an array, or the parameter itself of a single value. */
+    private function resultValue(Expr\ArrayDimFetch|Expr\Variable $e): Expression\Member
+    {
+        $variable = $e instanceof Expr\ArrayDimFetch ? $e->var : $e;
+        $scope = $variable instanceof Expr\Variable ? array_search($variable->name, array_reverse($this->params, true), true) : false;
+        $key = $e instanceof Expr\ArrayDimFetch ? $e->dim : null;
+        if (false === $scope || ($e instanceof Expr\ArrayDimFetch && !$key instanceof Node\Scalar\String_ && !$key instanceof Node\Scalar\Int_)) {
+            throw $this->untranslatable('Expression cannot be translated to SQL', $e);
+        }
+
+        return new Expression\Member($scope, $key instanceof Node\Scalar\String_ || $key instanceof Node\Scalar\Int_ ? [(string) $key->value] : []);
+    }
+
+    private static function isMethod(Expr $e, string $name): bool
+    {
+        return ($e instanceof Expr\MethodCall || $e instanceof Expr\NullsafeMethodCall) && $e->name instanceof Node\Identifier && $name === $e->name->toString();
+    }
+
+    /** `$a->diff($b)->days` */
+    private function days(Expr\PropertyFetch|Expr\NullsafePropertyFetch $e): Expression\Call
+    {
+        $diff = $e->var;
+        if (!$diff instanceof Expr\MethodCall && !$diff instanceof Expr\NullsafeMethodCall || !$e->name instanceof Node\Identifier || 'days' !== $e->name->toString()
+            || 1 !== \count($diff->getRawArgs()) || !$diff->getRawArgs()[0] instanceof Node\Arg) {
+            throw $this->untranslatable('Only the days of a difference can be translated: $a->diff($b)->days', $e);
+        }
+
+        return new Expression\Call('days', [$this->convert($diff->var), $this->convert($diff->getRawArgs()[0]->value)]);
+    }
+
+    /** The methods of \DateTimeImmutable: `modify('+1 month')`, `setTimezone($zone)` and `format('Y-m')`. */
+    private function dateMethod(Expr\MethodCall|Expr\NullsafeMethodCall $e): Expression\Call
+    {
+        $name = $e->name instanceof Node\Identifier ? $e->name->toString() : '';
+        $args = $e->getRawArgs();
+        $arg = 1 === \count($args) && $args[0] instanceof Node\Arg ? $args[0]->value : null;
+        if (null === $arg || !\in_array($name, ['modify', 'setTimezone', 'format'], true)) {
+            throw $this->untranslatable('Expression cannot be translated to SQL', $e);
+        }
+        if ('format' === $name) {
+            if (!$arg instanceof Node\Scalar\String_) {
+                throw $this->untranslatable('The pattern of format() must be a literal', $e);
+            }
+
+            return new Expression\Call('format', [$this->convert($e->var), new Expression\Literal($arg->value)]);
+        }
+        if ($this->dependsOnParam($arg)) {
+            throw $this->untranslatable("The argument of $name() must not depend on the entity", $e);
+        }
+        if ('modify' === $name && $arg instanceof Node\Scalar\String_ && null === Expression\Duration::parse($arg->value)) {
+            throw $this->untranslatable("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours'", $e);
+        }
+
+        return new Expression\Call($name, [$this->convert($e->var), $this->slot($arg)]);
+    }
+
+    /** `mb_strpos(...) === false`: the text is not found, which is null in SQL. */
+    private function positionComparedToFalse(BinaryOp $e): ?Expression\Binary
+    {
+        $strict = $e instanceof BinaryOp\Identical || $e instanceof BinaryOp\NotIdentical;
+        if (!$strict && !$e instanceof BinaryOp\Equal && !$e instanceof BinaryOp\NotEqual) {
+            return null;
+        }
+        $isFalse = static fn (Expr $x): bool => $x instanceof Expr\ConstFetch && 'false' === $x->name->toLowerString();
+        $isPosition = static fn (Expr $x): bool => $x instanceof Expr\FuncCall && $x->name instanceof Node\Name && 'mb_strpos' === $x->name->toLowerString();
+        $position = match (true) {
+            $isFalse($e->left) && $isPosition($e->right) => $e->right,
+            $isFalse($e->right) && $isPosition($e->left) => $e->left,
+            default => null,
+        };
+        if (null === $position) {
+            return null;
+        }
+        if (!$strict) {
+            throw $this->untranslatable('In PHP, 0 == false: compare mb_strpos() with === or !==', $e);
+        }
+
+        return new Expression\Binary($e instanceof BinaryOp\Identical ? Op::Eq : Op::Neq, $this->convert($position), new Expression\Literal(null));
+    }
+
     /** The body of an include() closure: a path of relations (`$o->user->country`), or an array of paths. */
     private function navigation(Expr $e): Expression\ArrayLiteral
     {
@@ -386,8 +478,17 @@ final class LambdaParser
                 $this->lambda($callback instanceof Node\Arg ? $callback->value : throw $this->untranslatable('Expected a closure', $e)),
             ]);
         }
-        $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable('Function cannot be translated to SQL', $e);
+        $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable(isset(self::BYTE_FUNCTIONS[$name]) ? "$name() counts bytes, and the database characters: use ".self::BYTE_FUNCTIONS[$name].'()' : 'Function cannot be translated to SQL', $e);
         $args = array_values($this->arguments($e));
+        $offset = $args[2] ?? null;
+        if ('position' === $function && null !== $offset && (!$offset instanceof Expression\Literal || !\is_int($offset->value) || 0 > $offset->value)) {
+            throw $this->untranslatable('The offset of mb_strpos() must be a positive literal', $e);
+        }
+        foreach (\in_array($function, ['trim', 'ltrim', 'rtrim', 'substring'], true) ? \array_slice($args, 1) : [] as $option) {
+            if (!$option instanceof Expression\Captured && !$option instanceof Expression\Literal) {
+                throw $this->untranslatable("Only the first argument of $name() can depend on the entity", $e);
+            }
+        }
         if ('in' === $function) {
             $args = \array_slice($args, 0, 2); // the third argument ($strict) has no SQL equivalent
         }
@@ -433,10 +534,19 @@ final class LambdaParser
         if ($e instanceof Node\Scalar\Int_ || $e instanceof Node\Scalar\Float_) {
             return new Expression\Literal($e->value);
         }
+        if ($e instanceof Expr\UnaryMinus && ($e->expr instanceof Node\Scalar\Int_ || $e->expr instanceof Node\Scalar\Float_)) {
+            return new Expression\Literal(-$e->expr->value);
+        }
         if ($e instanceof Expr\ConstFetch && \in_array($e->name->toLowerString(), ['true', 'false', 'null'], true)) {
             return new Expression\Literal(\constant($e->name->toLowerString()));
         }
 
+        return $this->slot($e);
+    }
+
+    /** A value evaluated in PHP when the query runs. */
+    private function slot(Expr $e): Expression\Captured
+    {
         $this->needsBind = $this->needsBind || null !== $this->finder->findFirst($e, static fn (Node $n) => ($n instanceof Expr\Variable && 'this' === $n->name)
             || ($n instanceof Node\Name && $n->isSpecialClassName()));
 

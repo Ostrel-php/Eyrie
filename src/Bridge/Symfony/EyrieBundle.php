@@ -45,6 +45,10 @@ final class EyrieBundle extends AbstractBundle
                     ->defaultValue('%env(DATABASE_URL)%')
                     ->cannotBeEmpty()
                 ->end()
+                ->booleanNode('persistent')
+                    ->info('Keep the connection of a php-fpm process for its next requests. PostgreSQL then holds one connection for each process.')
+                    ->defaultFalse()
+                ->end()
                 ->arrayNode('paths')
                     ->info('Directories or files holding the entities, and the queries translated into the cache when it is warmed up.')
                     ->defaultValue(['%kernel.project_dir%/src'])
@@ -66,7 +70,7 @@ final class EyrieBundle extends AbstractBundle
             ->end();
     }
 
-    /** @param array{url: string, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>} $config */
+    /** @param array{url: string, persistent: bool, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>} $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $services = $container->services();
@@ -74,7 +78,7 @@ final class EyrieBundle extends AbstractBundle
 
         $services->set('eyrie.connection', \PDO::class)
             ->factory([ConnectionFactory::class, 'fromUrl'])
-            ->args([$config['url']])
+            ->args([$config['url'], $config['persistent']])
             ->share(false); // created again when the connection is lost
 
         $services->set(Database::class)

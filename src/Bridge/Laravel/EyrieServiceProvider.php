@@ -67,9 +67,10 @@ final class EyrieServiceProvider extends ServiceProvider
 
     private static function connection(Repository $config): \PDO
     {
+        $persistent = (bool) $config->get('eyrie.persistent');
         $url = $config->get('eyrie.url');
         if (\is_string($url) && '' !== $url) {
-            return ConnectionFactory::fromUrl($url);
+            return ConnectionFactory::fromUrl($url, $persistent);
         }
         $name = $config->get('eyrie.connection') ?? $config->get('database.default');
         $connection = $config->get('database.connections.'.(\is_string($name) ? $name : ''));
@@ -77,7 +78,7 @@ final class EyrieServiceProvider extends ServiceProvider
             throw new \InvalidArgumentException('Eyrie supports PostgreSQL only: set eyrie.url, or eyrie.connection to a pgsql connection');
         }
         if (isset($connection['url']) && \is_string($connection['url']) && '' !== $connection['url']) {
-            return ConnectionFactory::fromUrl($connection['url']);
+            return ConnectionFactory::fromUrl($connection['url'], $persistent);
         }
 
         return ConnectionFactory::fromParameters([
@@ -86,7 +87,7 @@ final class EyrieServiceProvider extends ServiceProvider
             'database' => \is_string($connection['database'] ?? null) ? $connection['database'] : '',
             'username' => \is_string($connection['username'] ?? null) ? $connection['username'] : null,
             'password' => \is_string($connection['password'] ?? null) ? $connection['password'] : null,
-        ]);
+        ], $persistent);
     }
 
     /** @return list<string> */

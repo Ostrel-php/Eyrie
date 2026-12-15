@@ -18,7 +18,7 @@ final class WarmerTest extends TestCase
     public function testWarmedClosuresAreReadFromTheCache(): void
     {
         $result = self::db()->warm([__DIR__.'/Fixtures/WarmedQueries.php']);
-        self::assertSame(['compiled' => 5, 'errors' => []], $result, 'two closures in adults(), one in emails(), two in ordersByUser(), none in notAQuery()');
+        self::assertSame(['compiled' => 7, 'errors' => []], $result, 'two closures in adults(), one in emails(), four in ordersByUser(), none in notAQuery()');
 
         // next process, in production: everything comes from the files written by the warmer
         $db = new Database(new \PDO('sqlite::memory:'), static::cacheDir(), autoReload: false);
@@ -26,7 +26,7 @@ final class WarmerTest extends TestCase
         $queries->adults(18);
         $queries->emails();
         $queries->ordersByUser();
-        self::assertSame(['memory' => 0, 'file' => 5, 'compiled' => 0], $db->compiler->stats);
+        self::assertSame(['memory' => 0, 'file' => 7, 'compiled' => 0], $db->compiler->stats);
     }
 
     public function testUntranslatableClosuresAreReported(): void

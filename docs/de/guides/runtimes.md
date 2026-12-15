@@ -1,7 +1,7 @@
 ---
 title: Cache und Laufzeitumgebungen
 description: Wie Eyrie seine Abfragen unter php-fpm und FrankenPHP zwischenspeichert, einschließlich Worker-Modus.
-source_blob: 13c434dccae0
+source_blob: 207aad9cc7ed
 ---
 
 Eyrie läuft mit php-fpm hinter nginx, mit [FrankenPHP][frankenphp] im klassischen Modus und mit FrankenPHP im Worker-Modus. Jede Laufzeitumgebung wurde mit PHP 8.4, 8.5 und 8.6 geprüft.
@@ -36,6 +36,20 @@ Standardmäßig prüft Eyrie das Änderungsdatum der Quelldatei und übersetzt e
 ```php
 $db = new Database($pdo, $cacheDirectory, autoReload: false);
 ```
+
+## Persistente Verbindungen
+
+Auf php-fpm öffnet jeder Request seine eigene Verbindung zu PostgreSQL: etwa 5 ms, oft mehr als die Abfragen der Seite. Eine persistente Verbindung behält der php-fpm-Prozess für seine nächsten Requests:
+
+```yaml
+# config/packages/eyrie.yaml
+eyrie:
+    persistent: true
+```
+
+In Laravel setzt du `EYRIE_PERSISTENT=true`. Ohne Framework übergibst du `[\PDO::ATTR_PERSISTENT => true]` an das `PDO`-Objekt, das in der Closure für `Database` erstellt wird. Eyrie setzt die Verbindung zu Beginn jedes Requests zurück und öffnet sie erneut, wenn sie verloren ging.
+
+PostgreSQL hält dann eine Verbindung pro php-fpm-Prozess: Sein `max_connections` muss größer als deren Anzahl sein. Der Worker-Modus behält seine Verbindung ohnehin.
 
 ## Worker-Modus
 

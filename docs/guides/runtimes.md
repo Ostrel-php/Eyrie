@@ -36,6 +36,20 @@ By default, Eyrie checks the modification date of the source file and translates
 $db = new Database($pdo, $cacheDirectory, autoReload: false);
 ```
 
+## Persistent connections
+
+On php-fpm, each request opens its own connection to PostgreSQL: about 5 ms, often more than the queries of the page. A persistent connection is kept by the php-fpm process for its next requests:
+
+```yaml
+# config/packages/eyrie.yaml
+eyrie:
+    persistent: true
+```
+
+In Laravel, set `EYRIE_PERSISTENT=true`. Without a framework, give `[\PDO::ATTR_PERSISTENT => true]` to the `PDO` object created in the closure received by `Database`. Eyrie resets the connection at the start of each request, and opens it again when it was lost.
+
+PostgreSQL then holds one connection for each php-fpm process: its `max_connections` must be higher than their number. Worker mode keeps its connection anyway.
+
 ## Worker mode
 
 In worker mode, create the `Database` object once, before the request loop:

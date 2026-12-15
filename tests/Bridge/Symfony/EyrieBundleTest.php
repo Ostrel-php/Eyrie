@@ -56,7 +56,7 @@ final class EyrieBundleTest extends TestCase
         $kernel = self::boot([self::QUERIES], debug: false);
         new CommandTester(new Application($kernel)->find('cache:warmup'))->execute([]);
 
-        self::assertCount(5, glob($kernel->getCacheDir().'/eyrie/*.php') ?: [], 'the closures of WarmedQueries are compiled when the cache is warmed up');
+        self::assertCount(7, glob($kernel->getCacheDir().'/eyrie/*.php') ?: [], 'the closures of WarmedQueries are compiled when the cache is warmed up');
     }
 
     public function testLintReportsUntranslatableClosures(): void

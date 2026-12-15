@@ -37,8 +37,6 @@ final class Query
     /** @var list<array{\Closure|E\Node, \SortDirection}> */
     private array $orders = [];
     private ?\Closure $projection = null;
-    /** @var array{\Closure, \Closure}|null key and result closures of groupBy() */
-    private ?array $grouping = null;
     /** @var list<non-empty-list<\Closure>> navigation, then the navigations from the entities it reaches */
     private array $includes = [];
     private ?int $limit = null;
@@ -194,7 +192,7 @@ final class Query
     /**
      * Groups the rows by a key, and turns each group into a result with the native PHP functions:
      * `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
-     * The groups are ordered by key.
+     * What follows applies to the groups: see Groups.
      *
      * @template K
      * @template S
@@ -202,15 +200,17 @@ final class Query
      * @param \Closure(E): K                    $key
      * @param \Closure(K, non-empty-list<E>): S $result a group always has rows
      *
-     * @return self<E, S>
+     * @return Groups<S>
      */
-    public function groupBy(\Closure $key, \Closure $result): self
+    public function groupBy(\Closure $key, \Closure $result): Groups
     {
-        $q = clone $this;
-        $q->grouping = [$key, $result];
-        $q->projection = null;
+        if ([] !== $this->orders || null !== $this->limit || 0 !== $this->offset) {
+            throw new \LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
+        }
+        /** @var Groups<S> $groups */
+        $groups = new Groups($this->db, $this->class, fn () => $this->grouped($key, $result));
 
-        return $q;
+        return $groups;
     }
 
     /** Number of matching rows, after take() and skip(). */
@@ -295,11 +295,11 @@ final class Query
     /** @return list<R> */
     public function toList(): array
     {
-        [$sql, $params, $plan, $slots, $loads, $keyType] = $this->compile();
+        [$sql, $params, $plan, $slots, $loads] = $this->compile();
         $rows = $this->db->iterate($sql, $params);
 
         /** @var list<R> $results the entities without select(), the projections with it */
-        $results = null === $plan ? $this->hydrate($rows, $loads) : $this->materialize($rows, $plan, $slots, $keyType);
+        $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
 
         return $results;
     }
@@ -358,7 +358,7 @@ final class Query
         return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM "'.$meta->table.'" t0'.$this->tail($c).')', $c['params']];
     }
 
-    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>, 5: ?string} */
+    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>} */
     private function compile(): array
     {
         $meta = Metadata::for($this->class);
@@ -367,22 +367,7 @@ final class Query
         $plan = null;
         $joins = [];
 
-        $keyType = null;
-
-        if (null !== $this->grouping) {
-            // SELECT key, aggregates ... GROUP BY 1 ORDER BY 1
-            [$artifact, $values] = $this->db->compiler->compile($this->grouping[0], 'select', $this->class);
-            Renderer::render($artifact['parts'], $values, $select, $selectParams);
-            $keyType = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
-            $joins = array_fill_keys($artifact['joins'], true);
-            [$artifact, $slots] = $this->db->compiler->compile($this->grouping[1], 'group', $this->class);
-            if ([] !== $artifact['parts']) {
-                $select .= ', ';
-                Renderer::render($artifact['parts'], $slots, $select, $selectParams);
-            }
-            $plan = $artifact['plan'] ?? null;
-            $joins += array_fill_keys($artifact['joins'], true);
-        } elseif (null !== $this->projection) {
+        if (null !== $this->projection) {
             [$artifact, $slots] = $this->db->compiler->compile($this->projection, 'select', $this->class);
             Renderer::render($artifact['parts'], $slots, $select, $selectParams);
             $plan = $artifact['plan'] ?? null;
@@ -392,14 +377,37 @@ final class Query
             $loads = $this->loads($meta, $select, $joins);
         }
         $c = $this->clauses($joins);
-        if (null !== $this->grouping) {
-            if ('' !== $c['order']) {
-                throw new \LogicException('orderBy() cannot be combined with groupBy() yet: the groups are ordered by key');
-            }
-            [$c['where'], $c['order']] = [$c['where'].' GROUP BY 1', ' ORDER BY 1'];
-        }
 
-        return ['SELECT '.$select.' FROM "'.$meta->table.'" t0'.$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads, $keyType];
+        return ['SELECT '.$select.' FROM "'.$meta->table.'" t0'.$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads];
+    }
+
+    /**
+     * `SELECT key, aggregates ... GROUP BY 1`, without order.
+     *
+     * @return array{string, list<mixed>, Plan, list<mixed>, ?string} SQL, parameters, plan of the results, captured values, type of the key
+     */
+    private function grouped(\Closure $key, \Closure $result): array
+    {
+        $select = '';
+        $params = [];
+        [$artifact, $values] = $this->db->compiler->compile($key, 'select', $this->class);
+        Renderer::render($artifact['parts'], $values, $select, $params);
+        $keyType = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
+        $joins = array_fill_keys($artifact['joins'], true);
+        [$artifact, $slots] = $this->db->compiler->compile($result, 'group', $this->class);
+        if ([] !== $artifact['parts']) {
+            $select .= ', ';
+            Renderer::render($artifact['parts'], $slots, $select, $params);
+        }
+        $c = $this->clauses($joins + array_fill_keys($artifact['joins'], true));
+
+        return [
+            'SELECT '.$select.' FROM "'.Metadata::for($this->class)->table.'" t0'.$this->tail($c).' GROUP BY 1',
+            [...$params, ...$c['params']],
+            $artifact['plan'] ?? throw new \LogicException('A projection has a plan'),
+            $slots,
+            $keyType,
+        ];
     }
 
     /**
@@ -663,41 +671,5 @@ final class Query
     private static function columns(string $alias, Metadata $meta): string
     {
         return implode(', ', array_map(static fn (array $field) => $alias.'."'.$field['column'].'"', $meta->fields));
-    }
-
-    /**
-     * @param iterable<list<int|float|string|bool|null>> $rows
-     * @param Plan                                       $plan
-     * @param list<mixed>                                $slots
-     * @param ?string                                    $keyType PHP type of the key of a group
-     *
-     * @return list<mixed>
-     */
-    private function materialize(iterable $rows, array $plan, array $slots, ?string $keyType = null): array
-    {
-        $out = [];
-        foreach ($rows as $row) {
-            $values = [];
-            foreach ($plan['args'] as $key => $arg) {
-                if ('k' === $arg[0]) {
-                    $values[$key] = null === $keyType ? $row[0] : Converter::fromDb($row[0], $keyType);
-                    continue;
-                }
-                if ('v' === $arg[0]) {
-                    $values[$key] = $slots[$arg[1]];
-                    continue;
-                }
-                $value = $row[$arg[1]];
-                // a property selected as is keeps its PHP type, a computed column stays as the database returns it
-                $values[$key] = null === $arg[2] ? $value : Converter::fromDb($value, $arg[2]);
-            }
-            $out[] = match ($plan['shape']) {
-                'new' => new ($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))(...$values),
-                'array' => $values,
-                default => $values[0],
-            };
-        }
-
-        return $out;
     }
 }

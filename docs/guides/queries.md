@@ -22,6 +22,13 @@ $db->from(User::class)
     ->where(fn(User $u) => str_ends_with($u->email, '@example.com'));
 ```
 
+For `OR`, write `||` in one closure. What does not depend on the entity is decided by PHP, which makes a filter optional: without a search, the second line filters nothing.
+
+```php
+->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
+->where(fn(User $u) => $search === null || str_contains($u->email, $search))
+```
+
 Variables used by the closure are read when the query runs, and sent as SQL parameters: they are never concatenated into the SQL.
 
 ## Sorting
@@ -105,7 +112,35 @@ $totals = $db->from(Order::class)->groupBy(
 | `array_sum(array_map(fn($o) => ..., $rows))` | `SUM(...)` |
 | `min(...)`, `max(...)` of `array_column()` or `array_map()` | `MIN(...)`, `MAX(...)` |
 
-The result closure keeps its meaning in PHP: given the same groups in memory, it returns the same results. The groups are ordered by key, and `orderBy()` cannot be combined with `groupBy()` yet.
+The result closure keeps its meaning in PHP: given the same groups in memory, it returns the same results.
+
+### Filtering and ordering groups
+
+After `groupBy()`, the operators apply to the groups: `where()`, `orderBy()`, `take()`, `skip()` and `count()`, whose closures receive the result of each group. A `where()` before `groupBy()` filters the rows.
+
+```php
+$bestSellers = $db->from(OrderLine::class)
+    ->where(fn(OrderLine $l) => $l->order->placedAt >= $start)
+    ->groupBy(
+        fn(OrderLine $l) => $l->product->name,
+        fn(string $product, array $lines) => new Sales($product, array_sum(array_column($lines, 'quantity'))),
+    )
+    ->where(fn(Sales $s) => $s->quantity > 100)
+    ->orderByDescending(fn(Sales $s) => $s->quantity)
+    ->take(10)
+    ->toList();
+```
+
+A closure reads the keys of an array, the promoted parameters of a constructor, or the parameter itself for a single value. Without `orderBy()`, and for equal results, the groups are ordered by key.
+
+Dates are grouped by the text of `format()`, in the time zone of PHP:
+
+```php
+$byMonth = $db->from(Order::class)->groupBy(
+    fn(Order $o) => $o->placedAt->format('Y-m'),
+    fn(string $month, array $orders) => ['month' => $month, 'total' => array_sum(array_column($orders, 'amount'))],
+)->toList();
+```
 
 ## Filtering and sorting at run time
 

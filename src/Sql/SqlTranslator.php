@@ -13,8 +13,10 @@ namespace Eyrie\Sql;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression as E;
 use Eyrie\Expression\Op;
+use Eyrie\Mapping\Column;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Schema\ColumnType;
 
 /**
  * Expression tree -> SQL fragments (PostgreSQL).
@@ -37,7 +39,7 @@ use Eyrie\Mapping\Metadata;
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}|array{0: 'truth', 1: Parts, 2: bool}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -53,18 +55,55 @@ final class SqlTranslator
     ];
 
     private const array FUNCTIONS = [
-        'lower' => 'LOWER', 'upper' => 'UPPER', 'trim' => 'TRIM', 'abs' => 'ABS',
+        'lower' => 'LOWER', 'upper' => 'UPPER', 'abs' => 'ABS', 'sqrt' => 'SQRT',
         'length' => 'CHAR_LENGTH', 'byteLength' => 'OCTET_LENGTH',
     ];
+
+    private const array TRIM = ['trim' => 'BTRIM', 'ltrim' => 'LTRIM', 'rtrim' => 'RTRIM'];
 
     private const array LIKE = ['startsWith' => 'prefix', 'endsWith' => 'suffix', 'contains' => 'contains'];
 
     /** @var list<Scope> */
     private array $scopes;
 
-    public function __construct(Metadata $meta)
+    /** @param Metadata|array<int|string, array{sql: string, type: ?string}> $root the entity received by the closure, or the results() of groupBy() */
+    public function __construct(Metadata|array $root)
     {
-        $this->scopes = [new Scope($meta, 't0')];
+        $this->scopes = [$root instanceof Metadata ? new Scope($root, 't0') : new Scope(null, 'g', null, $root)];
+    }
+
+    /**
+     * What the closures after groupBy() can read: the columns `c0` (the key), `c1`... by property or key of the result.
+     *
+     * @param Plan $plan
+     *
+     * @return array<int|string, array{sql: string, type: ?string}>
+     */
+    public static function results(array $plan, ?string $keyType): array
+    {
+        $names = null;
+        if ('new' === $plan['shape']) {
+            // an argument is read back from the property that the constructor promotes
+            $names = [];
+            foreach (new \ReflectionClass($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
+                if ($parameter->isPromoted()) {
+                    $names[$i] = $names[$parameter->name] = $parameter->name;
+                }
+            }
+        }
+        $columns = [];
+        foreach ($plan['args'] as $key => $argument) {
+            $name = match (true) {
+                'scalar' === $plan['shape'] => '',
+                null === $names => $key,
+                default => $names[$key] ?? null,
+            };
+            if (null !== $name && 'v' !== $argument[0]) {
+                $columns[$name] = 'k' === $argument[0] ? ['sql' => 'g.c0', 'type' => $keyType] : ['sql' => 'g.c'.$argument[1], 'type' => $argument[2]];
+            }
+        }
+
+        return $columns;
     }
 
     /** @return list<string> the LEFT JOINs needed by the translated closures, to add to the query */
@@ -146,6 +185,7 @@ final class SqlTranslator
             }],
             $n instanceof E\Captured => [['p', $n->slot, null]],
             $n instanceof E\Binary => $this->binary($n),
+            $n instanceof E\Conditional && $n->condition instanceof E\Captured => [['choose', $n->condition->slot, $this->expression($n->then), $this->expression($n->else)]],
             $n instanceof E\Conditional => self::merge('CASE WHEN ', $this->predicate($n->condition), ' THEN ', $this->expression($n->then), ' ELSE ', $this->expression($n->else), ' END'),
             $n instanceof E\Call => $this->call($n),
             $n instanceof E\Aggregate => match ($n->function) {
@@ -209,7 +249,7 @@ final class SqlTranslator
         if (!$n instanceof E\ArrayLiteral || [] === $n->items) {
             throw new UntranslatableExpression("update() expects an array of new values by property, such as fn(User \$u) => ['age' => \$u->age + 1]");
         }
-        $meta = $this->scopes[0]->meta;
+        $meta = $this->scopes[0]->meta();
         $parts = [];
         foreach ($n->items as $property => $value) {
             if (!\is_string($property)) {
@@ -246,6 +286,13 @@ final class SqlTranslator
             return self::merge('(CAST(', $this->expression($n->left), ' AS DOUBLE PRECISION) / ', $this->expression($n->right), ')');
         }
         if (Op::And === $n->op || Op::Or === $n->op) {
+            foreach ([[$n->left, $n->right], [$n->right, $n->left]] as [$local, $other]) {
+                if ($local instanceof E\Captured) {
+                    // `$search === null || ...`: decided in PHP, where the other side is not evaluated either
+                    return [Op::Or === $n->op ? ['choose', $local->slot, ['TRUE'], $this->predicate($other)] : ['choose', $local->slot, $this->predicate($other), ['FALSE']]];
+                }
+            }
+
             return self::merge('(', $this->predicate($n->left), self::OPERATORS[$n->op->name], $this->predicate($n->right), ')');
         }
         if (Op::Eq !== $n->op && Op::Neq !== $n->op) {
@@ -292,7 +339,7 @@ final class SqlTranslator
     private function resolve(E\Member $m): array
     {
         $scope = $this->scopes[$m->scope];
-        [$meta, $alias] = [$scope->meta, $scope->alias];
+        [$meta, $alias] = [$scope->meta(), $scope->alias];
         $nullable = false;
         $last = \count($m->path) - 1;
         $scope->linked = $scope->linked && $m->path === [$meta->id];
@@ -308,7 +355,7 @@ final class SqlTranslator
             $meta = $target;
         }
 
-        return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last] ?? throw new \LogicException('A member has a path'), 'nullable' => $nullable, 'column' => null];
+        return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last] ?? throw new UntranslatableExpression('An entity cannot be used as a value: use one of its properties'), 'nullable' => $nullable, 'column' => null];
     }
 
     /** @return array{column: string, type: string, nullable: bool}|null the mapped field of a member, null for a relation */
@@ -330,7 +377,9 @@ final class SqlTranslator
     private function type(E\Node $n): ?string
     {
         if ($n instanceof E\Member) {
-            return $this->field($n)['type'] ?? null;
+            $columns = $this->scopes[$n->scope]->columns;
+
+            return null === $columns ? $this->field($n)['type'] ?? null : Scope::value($columns, $n->path)['type'];
         }
         if ($n instanceof E\Literal) {
             return \is_int($n->value) ? 'int' : (\is_float($n->value) ? 'float' : null);
@@ -339,6 +388,21 @@ final class SqlTranslator
             $type = null === $n->value ? 'int' : $this->type($n->value);
 
             return 'sum' === $n->function && 'int' !== $type && 'float' !== $type ? Converter::NUMBER : $type;
+        }
+        if ($n instanceof E\Call) {
+            return match ($n->function) {
+                'length', 'byteLength', 'count', 'days' => 'int',
+                'sqrt' => 'float',
+                'abs' => $this->type($n->args[0]),
+                'position' => Converter::POSITION,
+                'modify', 'setTimezone' => \DateTimeImmutable::class,
+                default => null,
+            };
+        }
+        if ($n instanceof E\Conditional) {
+            $type = $this->type($n->then);
+
+            return $type === $this->type($n->else) ? $type : null;
         }
         if ($n instanceof E\Binary && \in_array($n->op, [Op::Add, Op::Sub, Op::Mul, Op::Mod, Op::Coalesce], true)) {
             $types = [$this->type($n->left), $this->type($n->right)];
@@ -355,8 +419,11 @@ final class SqlTranslator
 
     private function column(E\Member $m): string
     {
-        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'column' => $column] = $this->resolve($m);
         $scope = $this->scopes[$m->scope];
+        if (null !== $scope->columns) {
+            return Scope::value($scope->columns, $m->path)['sql'];
+        }
+        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'column' => $column] = $this->resolve($m);
         if (null !== $scope->key && $m->path === [$meta->id]) {
             return $scope->key;
         }
@@ -453,9 +520,104 @@ final class SqlTranslator
                 default => self::merge('(POSITION(', $text, ' IN ', $subject, ') > 0)'),
             };
         }
+        if (isset(self::TRIM[$n->function])) {
+            $characters = $n->args[1] ?? null;
+
+            // SQL removes the spaces only, PHP the tabs and line breaks too
+            return self::merge(self::TRIM[$n->function].'(', $this->expression($n->args[0]), ', ', $characters instanceof E\Captured ? [['p', $characters->slot, 'characters']] : "E' \\n\\r\\t\\x0B'", ')');
+        }
+        if ('substring' === $n->function) {
+            $argument = static fn (?E\Node $node): ?array => match (true) {
+                $node instanceof E\Captured => ['literal' => null, 'slot' => $node->slot],
+                $node instanceof E\Literal && \is_int($node->value) => ['literal' => $node->value, 'slot' => null],
+                null === $node, $node instanceof E\Literal && null === $node->value => null,
+                default => throw new UntranslatableExpression('mb_substr() expects integers'),
+            };
+
+            return [['substring', $this->expression($n->args[0]), $argument($n->args[1] ?? null) ?? ['literal' => 0, 'slot' => null], $argument($n->args[2] ?? null)]];
+        }
+        if ('position' === $n->function) {
+            $offset = $n->args[2] ?? null;
+            $offset = $offset instanceof E\Literal && \is_int($offset->value) ? $offset->value : 0;
+            $subject = $this->expression($n->args[0]);
+
+            return self::merge('(NULLIF(POSITION(', $this->expression($n->args[1]), ' IN ', 0 === $offset ? $subject : self::merge('SUBSTRING(', $subject, ' FROM '.($offset + 1).')'), '), 0) - 1', 0 === $offset ? '' : ' + '.$offset, ')');
+        }
+        if (\in_array($n->function, ['modify', 'setTimezone', 'format', 'days'], true)) {
+            return $this->date($n);
+        }
         $sql = self::FUNCTIONS[$n->function] ?? throw new UntranslatableExpression("Unknown function: {$n->function}");
 
         return self::merge($sql.'(', $this->expression($n->args[0]), ')');
+    }
+
+    /** @return Parts */
+    private function date(E\Call $n): array
+    {
+        $format = $n->args[1] ?? null;
+
+        return match ($n->function) {
+            'format' => self::merge('TO_CHAR(', $this->local($n->args[0])[0], ', \''.str_replace("'", "''", DateFormat::toChar($format instanceof E\Literal && \is_string($format->value) ? $format->value : throw new UntranslatableExpression('The pattern of format() must be a literal'))).'\')'),
+            // whole days of the local time, as PHP: 23 or 25 hours count for one day when the time changes
+            'days' => self::merge('CAST(ABS(EXTRACT(DAY FROM (', $this->local($n->args[0])[0], ' - ', $this->local($n->args[1])[0], '))) AS INTEGER)'),
+            default => $this->instant($n),
+        };
+    }
+
+    /**
+     * The local time of a date, without time zone, and its time zone: the one of PHP, unless setTimezone() gives another.
+     *
+     * @return array{Parts, Parts}
+     */
+    private function local(E\Node $n): array
+    {
+        $argument = $n instanceof E\Call ? $n->args[1] ?? null : null;
+        if ($n instanceof E\Call && 'modify' === $n->function && $argument instanceof E\Captured) {
+            [$local, $zone] = $this->local($n->args[0]);
+
+            return [[['shift', $argument->slot, $local]], $zone];
+        }
+        $zone = [['zone', $n instanceof E\Call && 'setTimezone' === $n->function && $argument instanceof E\Captured ? $argument->slot : null]];
+
+        return [
+            $n instanceof E\Member && $this->isLocal($n) ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMP)') : self::merge('(', $this->instant($n), ' AT TIME ZONE ', $zone, ')'),
+            $zone,
+        ];
+    }
+
+    /**
+     * A date as an instant, whatever its time zone.
+     *
+     * @return Parts
+     */
+    private function instant(E\Node $n): array
+    {
+        if ($n instanceof E\Call && 'setTimezone' === $n->function) {
+            return $this->instant($n->args[0]);
+        }
+        if ($n instanceof E\Call && 'modify' === $n->function || $n instanceof E\Member && $this->isLocal($n)) {
+            [$local, $zone] = $this->local($n);
+
+            return self::merge('(', $local, ' AT TIME ZONE ', $zone, ')');
+        }
+        $type = $this->type($n);
+        if (null !== $type && \DateTimeImmutable::class !== $type && \DateTimeInterface::class !== $type) {
+            throw new UntranslatableExpression('modify(), setTimezone(), format() and diff() are the ones of a date');
+        }
+
+        return $n instanceof E\Captured ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMPTZ)') : $this->expression($n);
+    }
+
+    /** Whether the column of a date has no time zone: it then holds the local time of PHP. Its type must be declared. */
+    private function isLocal(E\Member $n): bool
+    {
+        if (null !== $this->scopes[$n->scope]->columns) {
+            return false;
+        }
+        ['meta' => $meta, 'property' => $property] = $this->resolve($n);
+        $type = isset($meta->fields[$property]) ? (new \ReflectionProperty($meta->class, $property)->getAttributes(Column::class)[0] ?? null)?->newInstance()->type : null;
+
+        return null !== $type && \in_array(ColumnType::base(ColumnType::normalize($type)), ['timestamp without time zone', 'date'], true);
     }
 
     private static function isCondition(E\Node $n): bool
@@ -502,7 +664,12 @@ final class SqlTranslator
                 ? ($n->left instanceof E\Captured || $this->nullable($n->left)) && ($n->right instanceof E\Captured || $this->nullable($n->right))
                 : $this->nullable($n->left) || $this->nullable($n->right),
             $n instanceof E\Conditional => $n->then instanceof E\Captured || $n->else instanceof E\Captured || $this->nullable($n->then) || $this->nullable($n->else),
-            $n instanceof E\Call => 'count' !== $n->function && $this->nullable($n->args[0]),
+            $n instanceof E\Call => match ($n->function) {
+                'count' => false,
+                'position' => true,
+                'days' => $this->nullable($n->args[0]) || $this->nullable($n->args[1]),
+                default => $this->nullable($n->args[0]),
+            },
             $n instanceof E\Aggregate => null !== $n->value && $this->nullable($n->value),
             default => false,
         };
@@ -510,6 +677,9 @@ final class SqlTranslator
 
     private function nullableMember(E\Member $n): bool
     {
+        if (null !== $this->scopes[$n->scope]->columns) {
+            return true; // unknown: the SQL is right in both cases
+        }
         $field = $this->field($n);
         if (null !== $field) {
             return $field['nullable'];

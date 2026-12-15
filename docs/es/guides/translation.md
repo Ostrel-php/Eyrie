@@ -1,7 +1,7 @@
 ---
 title: Reglas de traducción
 description: Lo que puede contener una closure y cómo Eyrie la traduce a SQL.
-source_blob: 54545c576d99
+source_blob: e477bf20b865
 ---
 
 Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llama. Esta página enumera lo que se puede escribir en ella.
@@ -32,8 +32,10 @@ Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llam
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
 | `mb_strlen` | `CHAR_LENGTH` |
-| `trim` | `TRIM` |
-| `abs` | `ABS` |
+| `trim`, `ltrim`, `rtrim` | `BTRIM`, `LTRIM`, `RTRIM`, con los caracteres que elimina PHP |
+| `mb_substr($u->email, 0, 3)` | `SUBSTRING(email FROM 1 FOR 3)` |
+| `mb_strpos($u->email, '@')` | `POSITION('@' IN email) - 1`, `false` si no se encuentra el texto, como en PHP |
+| `abs`, `sqrt` | `ABS`, `SQRT` |
 
 Los caracteres `%` y `_` de un valor `LIKE` se escapan: `str_contains($u->email, '_')` busca un guion bajo, no cualquier carácter. Una lista vacía en `in_array()` no coincide con ninguna fila.
 
@@ -42,6 +44,23 @@ Un texto que depende de la entidad se compara sin `LIKE`: `str_contains($u->emai
 La lista pasada a `in_array()` no debe depender de la entidad.
 
 `array_any()`, `array_all()` y `count()` leen las relaciones de tipo colección, y `->` sigue las relaciones many-to-one: consulta [Relaciones](relations.md).
+
+`substr()` y `strpos()` cuentan bytes, mientras que la base de datos cuenta caracteres: se rechazan, usa su versión `mb_`.
+
+## Fechas
+
+Los métodos de `DateTimeImmutable` se pueden llamar sobre una fecha:
+
+| PHP | Significado |
+|---|---|
+| `$o->placedAt->modify('+1 month')` | Desplaza una fecha: números con `second`, `minute`, `hour`, `day`, `week`, `month` o `year` |
+| `$o->placedAt->diff($date)->days` | Número de días completos entre dos fechas |
+| `$o->placedAt->format('Y-m')` | Texto de una fecha. El patrón debe ser un literal |
+| `$o->placedAt->setTimezone($zone)` | Cambia la zona horaria de las llamadas siguientes |
+
+Dan el resultado de PHP, en su zona horaria por defecto, sea cual sea la de la base de datos: un mes después del 31 de enero es el 3 de marzo. Las fechas de las entidades también están en esa zona horaria.
+
+Una columna sin zona horaria (`TIMESTAMP`, `DATE`) debe indicarlo, con `#[Column(type: 'TIMESTAMP')]`. En `where()`, prefiere un intervalo como `$o->placedAt >= $start && $o->placedAt < $end` a un `format()`: puede usar un índice.
 
 ## Valores calculados en PHP
 

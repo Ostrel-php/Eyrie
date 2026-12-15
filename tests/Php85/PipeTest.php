@@ -15,7 +15,7 @@ final class PipeTest extends QueryTestCase
     {
         $suffix = '.org';
         self::assertWhere(
-            '((LOWER(TRIM(t0."email")) = ?) AND (t0."email" LIKE ?))',
+            '((LOWER(BTRIM(t0."email", E\' \n\r\t\x0B\')) = ?) AND (t0."email" LIKE ?))',
             ['a@b.c', '%.org'],
             $this->users()->where(fn(User $u) => ($u->email |> trim(...) |> strtolower(...)) === 'a@b.c'
                 && ($u->email |> (fn(string $e) => str_ends_with($e, $suffix)))),

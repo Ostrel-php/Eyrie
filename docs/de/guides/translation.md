@@ -1,7 +1,7 @@
 ---
 title: Übersetzungsregeln
 description: Was eine Closure enthalten darf und wie Eyrie sie in SQL übersetzt.
-source_blob: 54545c576d99
+source_blob: e477bf20b865
 ---
 
 Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird nie aufgerufen. Diese Seite listet auf, was darin geschrieben werden kann.
@@ -32,8 +32,10 @@ Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird n
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
 | `mb_strlen` | `CHAR_LENGTH` |
-| `trim` | `TRIM` |
-| `abs` | `ABS` |
+| `trim`, `ltrim`, `rtrim` | `BTRIM`, `LTRIM`, `RTRIM`, mit den Zeichen, die PHP entfernt |
+| `mb_substr($u->email, 0, 3)` | `SUBSTRING(email FROM 1 FOR 3)` |
+| `mb_strpos($u->email, '@')` | `POSITION('@' IN email) - 1`, `false`, wenn der Text nicht gefunden wird, wie in PHP |
+| `abs`, `sqrt` | `ABS`, `SQRT` |
 
 Die Zeichen `%` und `_` in einem `LIKE`-Wert werden maskiert: `str_contains($u->email, '_')` sucht nach einem Unterstrich, nicht nach einem beliebigen Zeichen. Eine leere `in_array()`-Liste trifft auf keine Zeile zu.
 
@@ -42,6 +44,23 @@ Ein Text, der von der Entität abhängt, wird ohne `LIKE` verglichen: `str_conta
 Die an `in_array()` übergebene Liste darf nicht von der Entität abhängen.
 
 `array_any()`, `array_all()` und `count()` lesen Collection-Relationen, und `->` folgt Many-to-One-Relationen: siehe [Relationen](relations.md).
+
+`substr()` und `strpos()` zählen Bytes, die Datenbank dagegen Zeichen: Sie werden abgelehnt, verwende ihre `mb_`-Version.
+
+## Datumswerte
+
+Die Methoden von `DateTimeImmutable` können auf einem Datum aufgerufen werden:
+
+| PHP | Bedeutung |
+|---|---|
+| `$o->placedAt->modify('+1 month')` | Verschiebt ein Datum: Zahlen mit `second`, `minute`, `hour`, `day`, `week`, `month` oder `year` |
+| `$o->placedAt->diff($date)->days` | Anzahl der vollen Tage zwischen zwei Datumswerten |
+| `$o->placedAt->format('Y-m')` | Text eines Datums. Das Muster muss ein Literal sein |
+| `$o->placedAt->setTimezone($zone)` | Ändert die Zeitzone der folgenden Aufrufe |
+
+Sie liefern das Ergebnis von PHP in dessen Standardzeitzone, unabhängig von der Zeitzone der Datenbank: Einen Monat nach dem 31. Januar ist der 3. März. Auch die Datumswerte der Entitäten sind in dieser Zeitzone.
+
+Eine Spalte ohne Zeitzone (`TIMESTAMP`, `DATE`) muss das mit `#[Column(type: 'TIMESTAMP')]` angeben. Verwende in `where()` lieber einen Bereich wie `$o->placedAt >= $start && $o->placedAt < $end` als ein `format()`: Er kann einen Index nutzen.
 
 ## In PHP berechnete Werte
 

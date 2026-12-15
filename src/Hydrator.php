@@ -12,8 +12,13 @@ namespace Eyrie;
 
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Sql\SqlTranslator;
 
-/** @internal */
+/**
+ * @phpstan-import-type Plan from SqlTranslator
+ *
+ * @internal
+ */
 final class Hydrator
 {
     /** @var array<class-string, \Closure(list<int|float|string|bool|null>): object> bounded by the number of entities */
@@ -74,6 +79,44 @@ final class Hydrator
         }
 
         return self::$accessors[$class];
+    }
+
+    /**
+     * The results of a projection: objects, arrays or values.
+     *
+     * @param iterable<list<int|float|string|bool|null>> $rows
+     * @param Plan                                       $plan
+     * @param list<mixed>                                $slots
+     * @param ?string                                    $keyType PHP type of the key of a group
+     *
+     * @return list<mixed>
+     */
+    public static function project(iterable $rows, array $plan, array $slots, ?string $keyType = null): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            $values = [];
+            foreach ($plan['args'] as $key => $arg) {
+                if ('k' === $arg[0]) {
+                    $values[$key] = null === $keyType ? $row[0] : Converter::fromDb($row[0], $keyType);
+                    continue;
+                }
+                if ('v' === $arg[0]) {
+                    $values[$key] = $slots[$arg[1]];
+                    continue;
+                }
+                $value = $row[$arg[1]];
+                // a property selected as is keeps its PHP type, a computed column stays as the database returns it
+                $values[$key] = null === $arg[2] ? $value : Converter::fromDb($value, $arg[2]);
+            }
+            $out[] = match ($plan['shape']) {
+                'new' => new ($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))(...$values),
+                'array' => $values,
+                default => $values[0],
+            };
+        }
+
+        return $out;
     }
 
     private static function build(Metadata $meta): \Closure

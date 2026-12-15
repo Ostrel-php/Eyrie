@@ -19,22 +19,34 @@ final class Converter
 {
     /** A computed number: int or float, depending on its value. */
     public const string NUMBER = 'number';
+    /** The result of mb_strpos(): an int, or false when the text is not found, which is null in SQL. */
+    public const string POSITION = 'position';
+
+    private static ?\DateTimeZone $zone = null;
 
     public static function fromDb(int|float|string|bool|null $value, string $type): mixed
     {
         if (null === $value) {
-            return null;
+            return self::POSITION === $type ? false : null;
         }
 
         return match ($type) {
-            'int' => (int) $value,
+            'int', self::POSITION => (int) $value,
             'float' => (float) $value,
             'bool' => \is_bool($value) ? $value : \in_array($value, ['t', '1', 1, 'true'], true),
             'string' => (string) $value,
             self::NUMBER => self::number($value),
-            \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value),
+            \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value)->setTimezone(self::zone()),
             default => is_subclass_of($type, \BackedEnum::class) ? $type::from(\is_int($value) ? $value : (string) $value) : $value,
         };
+    }
+
+    /** The time zone of PHP, the one of the dates in queries too: the one of the database session does not matter. */
+    public static function zone(): \DateTimeZone
+    {
+        $name = date_default_timezone_get();
+
+        return null !== self::$zone && self::$zone->getName() === $name ? self::$zone : self::$zone = new \DateTimeZone($name);
     }
 
     /** PostgreSQL returns NUMERIC values, such as averages, as strings. */

@@ -56,9 +56,9 @@ final readonly class Warmer
         $errors = [];
         foreach ($paths as $path) {
             foreach (self::files($path) as $file) {
-                foreach ($this->lambdas($file) as [$source, $purpose, $class]) {
+                foreach ($this->lambdas($file) as [$source, $purpose, $class, $grouping]) {
                     try {
-                        $this->compiler->warm($source, $purpose, $class);
+                        $this->compiler->warm($source, $purpose, $class, $grouping);
                         ++$compiled;
                     } catch (UntranslatableExpression|MappingException $e) {
                         $errors[] = $e->getMessage();
@@ -87,9 +87,9 @@ final readonly class Warmer
     }
 
     /**
-     * The query closures of a file, with their purpose and entity.
+     * The query closures of a file, with their purpose and entity, and for the ones after a groupBy(), its closures.
      *
-     * @return iterable<array{LambdaSource, 'where'|'order'|'select'|'include'|'update'|'group', class-string}>
+     * @return iterable<array{LambdaSource, 'where'|'order'|'select'|'include'|'update'|'group', class-string, array{LambdaSource, LambdaSource}|null}>
      */
     private function lambdas(string $file): iterable
     {
@@ -112,19 +112,38 @@ final readonly class Warmer
             $position = array_search($arg, $call->args, true);
             $purpose = 'groupBy' === $operator && 1 === $position ? 'group' : self::OPERATORS[$operator];
             // the entity is the type of the parameter, or for the result of groupBy(), of the key closure parameter
-            $first = $call->args[0] ?? null;
-            $typed = 'group' === $purpose ? ($first instanceof Node\Arg ? $first->value : null) : $lambda;
-            $type = $typed instanceof Expr\ArrowFunction || $typed instanceof Expr\Closure ? ($typed->params[0] ?? null)?->type : null;
+            $groupBy = 'group' === $purpose ? $call : (\in_array($purpose, ['where', 'order'], true) ? self::groupBy($call->var) : null);
+            $grouping = null === $groupBy ? [] : array_values(array_filter(array_map(static fn ($arg) => $arg instanceof Node\Arg ? $arg->value : null, $groupBy->args), static fn ($value) => $value instanceof Expr\ArrowFunction || $value instanceof Expr\Closure));
+            if (null !== $groupBy && 2 !== \count($grouping)) {
+                continue;
+            }
+            $type = (($grouping[0] ?? $lambda)->params[0] ?? null)?->type;
             $class = $type instanceof Node\Name ? $type->toString() : null;
             if (null === $class || !class_exists($class) || [] === new \ReflectionClass($class)->getAttributes(Entity::class)) {
                 continue;
             }
-            $params = [];
-            foreach ($lambda->params as $param) {
-                $params[] = $param->var instanceof Expr\Variable && \is_string($param->var->name) ? $param->var->name : '';
-            }
+            $source = static fn (Expr\ArrowFunction|Expr\Closure $closure) => new LambdaSource(
+                $file,
+                $closure->getStartLine(),
+                $closure->getEndLine(),
+                array_map(static fn (Node\Param $param) => $param->var instanceof Expr\Variable && \is_string($param->var->name) ? $param->var->name : '', array_values($closure->params)),
+                $parser->usedVariables($closure),
+            );
 
-            yield [new LambdaSource($file, $lambda->getStartLine(), $lambda->getEndLine(), $params, $parser->usedVariables($lambda)), $purpose, $class];
+            yield [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])]];
         }
+    }
+
+    /** The groupBy() called before an operator: `->groupBy(...)->where(...)`. */
+    private static function groupBy(Expr $query): ?Expr\MethodCall
+    {
+        while ($query instanceof Expr\MethodCall) {
+            if ($query->name instanceof Node\Identifier && 'groupBy' === $query->name->toString()) {
+                return $query;
+            }
+            $query = $query->var;
+        }
+
+        return null;
     }
 }

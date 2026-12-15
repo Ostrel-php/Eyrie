@@ -14,6 +14,9 @@ return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
 
+    // Keep the connection of a php-fpm process for its next requests: PostgreSQL then holds one for each process.
+    'persistent' => env('EYRIE_PERSISTENT', false),
+
     // Directories or files holding the entities, and the queries translated into the cache by php artisan eyrie:warm (and optimize).
     'paths' => [app_path()],
 

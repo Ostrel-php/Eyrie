@@ -93,6 +93,21 @@ final class TranslationTest extends QueryTestCase
         self::assertWhere('(RIGHT(t0."email", CHAR_LENGTH(t0."first_name")) = t0."first_name")', [], $this->users()->where(static fn (User $u) => str_ends_with($u->email, $u->firstName)));
     }
 
+    public function testAConditionOfPhpIsDecidedInPhp(): void
+    {
+        $matching = fn (?string $search) => $this->users()->where(static fn (User $u) => null === $search || str_contains($u->email, $search));
+        self::assertWhere('TRUE', [], $matching(null));
+        self::assertWhere('(t0."email" LIKE ?)', ['%a%'], $matching('a'));
+
+        $adults = fn (bool $only) => $this->users()->where(static fn (User $u) => !($only && $u->age >= 18));
+        self::assertWhere('NOT (FALSE)', [], $adults(false));
+        self::assertWhere('NOT ((t0."age" >= 18))', [], $adults(true));
+
+        $sorted = fn (?int $max) => $this->users()->where(static fn (User $u) => null === $max ? $u->age > 18 : $u->age < $max);
+        self::assertWhere('(t0."age" > 18)', [], $sorted(null));
+        self::assertWhere('(t0."age" < ?)', [30], $sorted(30));
+    }
+
     public function testClassicClosureWithUse(): void
     {
         $min = 21;
@@ -130,7 +145,7 @@ final class TranslationTest extends QueryTestCase
     public function testStringFunctions(): void
     {
         self::assertWhere(
-            '((LOWER(t0."email") = ?) AND (CHAR_LENGTH(TRIM(t0."last_name")) > OCTET_LENGTH(t0."first_name")))',
+            '((LOWER(t0."email") = ?) AND (CHAR_LENGTH(BTRIM(t0."last_name", E\' \n\r\t\x0B\')) > OCTET_LENGTH(t0."first_name")))',
             ['x'],
             $this->users()->where(static fn (User $u) => 'x' === strtolower($u->email) && mb_strlen(trim($u->lastName)) > \strlen($u->firstName)),
         );

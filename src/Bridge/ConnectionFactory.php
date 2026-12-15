@@ -16,8 +16,12 @@ namespace Eyrie\Bridge;
  */
 final class ConnectionFactory
 {
-    /** `postgresql://user:password@host:5432/database?...`; the query string, such as serverVersion, is ignored. */
-    public static function fromUrl(string $url): \PDO
+    /**
+     * `postgresql://user:password@host:5432/database?...`; the query string, such as serverVersion, is ignored.
+     *
+     * @param bool $persistent keeps the connection of a php-fpm process for its next requests
+     */
+    public static function fromUrl(string $url, bool $persistent = false): \PDO
     {
         $parts = parse_url($url);
         if (false === $parts || !\in_array($parts['scheme'] ?? null, ['postgresql', 'postgres', 'pgsql'], true)) {
@@ -30,14 +34,14 @@ final class ConnectionFactory
             'database' => ltrim(rawurldecode($parts['path'] ?? ''), '/'),
             'username' => isset($parts['user']) ? rawurldecode($parts['user']) : null,
             'password' => isset($parts['pass']) ? rawurldecode($parts['pass']) : null,
-        ]);
+        ], $persistent);
     }
 
     /** @param array{host?: string, port?: int|string, database: string, username?: ?string, password?: ?string} $parameters */
-    public static function fromParameters(array $parameters): \PDO
+    public static function fromParameters(array $parameters, bool $persistent = false): \PDO
     {
         $dsn = \sprintf('pgsql:host=%s;port=%s;dbname=%s', $parameters['host'] ?? 'localhost', $parameters['port'] ?? 5432, $parameters['database']);
 
-        return new \PDO($dsn, $parameters['username'] ?? null, $parameters['password'] ?? null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        return new \PDO($dsn, $parameters['username'] ?? null, $parameters['password'] ?? null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_PERSISTENT => $persistent]);
     }
 }
