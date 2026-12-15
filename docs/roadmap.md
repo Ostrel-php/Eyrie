@@ -53,6 +53,7 @@
 ## Next
 
 - [x] Backward compatibility check in CI, against the last tag
+- [x] Negations and `null`, text functions between two columns, lists of any size, lost connections of workers
 - [ ] Schema management: an ADR to choose between Doctrine Migrations, migrations generated from the entities, or database-first
 - [ ] Ostrel cursor pagination, nested filter objects
 - [ ] Symfony Flex recipe

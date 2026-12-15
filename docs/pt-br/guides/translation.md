@@ -1,7 +1,7 @@
 ---
 title: Regras de tradução
 description: O que uma closure pode conter e como o Eyrie a traduz para SQL.
-source_blob: 41e0893c7830
+source_blob: 54545c576d99
 ---
 
 O Eyrie lê o código de uma closure e o traduz para SQL. A closure nunca é chamada. Esta página lista o que pode ser escrito nela.
@@ -27,7 +27,7 @@ O Eyrie lê o código de uma closure e o traduz para SQL. A closure nunca é cha
 | `str_starts_with($u->email, $x)` | `email LIKE 'x%'` |
 | `str_ends_with($u->email, $x)` | `email LIKE '%x'` |
 | `str_contains($u->email, $x)` | `email LIKE '%x%'` |
-| `in_array($u->id, $ids)` | `id IN (...)` |
+| `in_array($u->id, $ids)` | `id = ANY(...)` |
 | `strtolower`, `mb_strtolower` | `LOWER` |
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
@@ -37,7 +37,9 @@ O Eyrie lê o código de uma closure e o traduz para SQL. A closure nunca é cha
 
 Os caracteres `%` e `_` de um valor `LIKE` são escapados: `str_contains($u->email, '_')` procura um sublinhado, e não qualquer caractere. Uma lista vazia em `in_array()` não corresponde a nenhuma linha.
 
-O segundo argumento de `str_*()` e de `in_array()` não pode depender da entidade.
+Um texto que depende da entidade é comparado sem `LIKE`: `str_contains($u->email, $u->firstName)` vira `POSITION(first_name IN email) > 0`.
+
+A lista passada para `in_array()` não deve depender da entidade.
 
 `array_any()`, `array_all()` e `count()` leem relações de coleção, e `->` segue relações many-to-one: veja [Relações](relations.md).
 
@@ -61,6 +63,10 @@ O Eyrie mantém o comportamento do PHP para `null`, que o SQL não segue por pad
 - `$u->nickname === null` vira `IS NULL`.
 - `$u->nickname === $nickname` vira `IS NULL` quando `$nickname` é `null` em tempo de execução.
 - `$u->nickname !== 'ada'` também corresponde às linhas em que `nickname` é `NULL`, como no PHP.
+- Uma negação é o oposto exato da sua condição: `!($u->nickname === 'ada')` e `!in_array($u->nickname, ['ada'])` também incluem as linhas `NULL`. Um `null` na lista de `in_array()` também as inclui.
+- Duas colunas anuláveis são iguais quando ambas valem `NULL`.
+
+Uma exceção: `<`, `<=`, `>` e `>=` são falsos quando um dos lados é `NULL`, enquanto para o PHP `null < 5` é verdadeiro. Teste `null` explicitamente quando essas linhas importarem: `$u->age === null || $u->age < 18`.
 
 ## O operador pipe
 

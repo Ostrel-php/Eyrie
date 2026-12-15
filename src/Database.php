@@ -18,22 +18,38 @@ use Eyrie\Closure\Warmer;
  */
 final class Database
 {
+    /** Seconds without a statement after which the connection is checked before it is used again. */
+    private const float IDLE = 1.0;
+
+    public private(set) \PDO $pdo;
+    /** @var (\Closure(): \PDO)|null */
+    private readonly ?\Closure $connect;
+    private float $lastUsed;
+    /** A statement failed: the connection may be lost. */
+    private bool $suspect = false;
     public readonly LambdaCompiler $compiler;
     private readonly Persister $persister;
-    private int $savepoints = 0;
+    /** Depth of the running transaction() calls. */
+    private int $depth = 0;
     /** @var array<int, bool> options of every statement */
     private readonly array $statementOptions;
 
+    /**
+     * @param \PDO|(\Closure(): \PDO) $pdo a closure creating the connection lets a worker open it again when it is lost
+     */
     public function __construct(
-        public readonly \PDO $pdo,
+        \PDO|\Closure $pdo,
         string $cacheDir,
         bool $autoReload = true,
         private readonly ?QueryLogger $logger = null,
     ) {
+        $this->connect = $pdo instanceof \Closure ? $pdo : null;
+        $this->pdo = $pdo instanceof \Closure ? $pdo() : $pdo;
+        $this->lastUsed = microtime(true);
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload);
         $this->persister = new Persister($this);
         // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
-        $this->statementOptions = 'pgsql' === $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
+        $this->statementOptions = 'pgsql' === $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
     }
 
     /**
@@ -106,31 +122,24 @@ final class Database
      */
     public function transaction(\Closure $work): mixed
     {
-        if (!$this->pdo->inTransaction()) {
-            $this->pdo->beginTransaction();
-            try {
-                $result = $work($this);
-                $this->pdo->commit();
-
-                return $result;
-            } catch (\Throwable $e) {
-                $this->pdo->rollBack();
-                throw $e;
-            }
-        }
-
-        $savepoint = 'eyrie_'.++$this->savepoints;
-        $this->pdo->exec("SAVEPOINT $savepoint");
+        $pdo = $this->connection();
+        $savepoint = $pdo->inTransaction() ? 'eyrie_'.$this->depth : null;
+        ++$this->depth;
         try {
+            null === $savepoint ? $pdo->beginTransaction() : $pdo->exec("SAVEPOINT $savepoint");
             $result = $work($this);
-            $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
+            null === $savepoint ? $pdo->commit() : $pdo->exec("RELEASE SAVEPOINT $savepoint");
 
             return $result;
         } catch (\Throwable $e) {
-            $this->pdo->exec("ROLLBACK TO SAVEPOINT $savepoint");
+            try {
+                null === $savepoint ? $pdo->rollBack() : $pdo->exec("ROLLBACK TO SAVEPOINT $savepoint");
+            } catch (\PDOException) {
+                $this->suspect = true; // lost connection: the server rolled back, and $e tells why
+            }
             throw $e;
         } finally {
-            --$this->savepoints;
+            --$this->depth;
         }
     }
 
@@ -179,7 +188,7 @@ final class Database
     /** @param list<mixed> $params */
     private function run(string $sql, array $params): \PDOStatement
     {
-        $statement = $this->pdo->prepare($sql, $this->statementOptions);
+        $statement = $this->connection()->prepare($sql, $this->statementOptions);
         foreach ($params as $i => $value) {
             $statement->bindValue($i + 1, $value, match (true) {
                 \is_int($value) => \PDO::PARAM_INT,
@@ -188,15 +197,38 @@ final class Database
                 default => \PDO::PARAM_STR,
             });
         }
-        if (null === $this->logger) {
-            $statement->execute();
-
-            return $statement;
-        }
         $start = hrtime(true);
-        $statement->execute();
-        $this->logger->log($sql, $params, (hrtime(true) - $start) / 1e6);
+        try {
+            $statement->execute();
+        } catch (\PDOException $e) {
+            $this->suspect = true;
+            throw $e;
+        }
+        $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);
 
         return $statement;
+    }
+
+    /**
+     * The connection, opened again when it was lost since the last statement: a worker outlives the restarts and the
+     * timeouts of the database. No statement is run twice, and a transaction never continues on another connection.
+     */
+    private function connection(): \PDO
+    {
+        // inTransaction() is also true once PDO knows that the connection is lost: hence $suspect first
+        if (null !== $this->connect && 0 === $this->depth
+            && ($this->suspect || (microtime(true) - $this->lastUsed > self::IDLE && !$this->pdo->inTransaction()))) {
+            try {
+                $this->pdo->query('SELECT 1');
+            } catch (\PDOException $e) {
+                if ('25P02' !== $e->getCode()) { // in_failed_sql_transaction: the connection is alive
+                    $this->pdo = ($this->connect)();
+                }
+            }
+            $this->suspect = false;
+        }
+        $this->lastUsed = microtime(true);
+
+        return $this->pdo;
     }
 }

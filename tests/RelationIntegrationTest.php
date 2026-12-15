@@ -91,6 +91,12 @@ final class RelationIntegrationTest extends TestCase
         yield 'correlated' => [static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount > $u->age)];
         yield 'nullsafe navigation' => [static fn (User $u) => 'GB' === $u->country?->code];
         yield 'not equal through a nullable relation' => [static fn (User $u) => 'GB' !== $u->country?->code];
+        yield 'two nullable columns, both null' => [static fn (User $u) => $u->nickname === $u->country?->code];
+        yield 'two nullable columns, not equal' => [static fn (User $u) => $u->nickname !== $u->country?->code];
+        yield 'two nullable columns, negated' => [static fn (User $u) => !($u->nickname === $u->country?->code)];
+        yield 'nullable column on the right' => [static fn (User $u) => $u->firstName !== $u->nickname];
+        yield 'not, through a nullable relation' => [static fn (User $u) => !('GB' === $u->country?->code)];
+        yield 'array_all on a nullable column' => [static fn (User $u) => array_all($u->orders, static fn (Order $o) => !('ada' === $u->nickname))];
         yield 'null relation' => [static fn (User $u) => null === $u->country];
     }
 

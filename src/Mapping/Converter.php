@@ -41,4 +41,20 @@ final class Converter
             default => $value,
         };
     }
+
+    /**
+     * A PostgreSQL array, sent as a single parameter: `{1,2}`, `{"active","pending"}`.
+     *
+     * @param array<mixed> $values values without null, already converted by toDb()
+     */
+    public static function toArray(array $values): string
+    {
+        return '{'.implode(',', array_map(static fn (mixed $v): string => match (true) {
+            \is_int($v) => (string) $v,
+            \is_float($v) => var_export($v, true), // a cast to string would lose digits
+            \is_bool($v) => $v ? 't' : 'f',
+            \is_string($v), $v instanceof \Stringable => '"'.addcslashes((string) $v, '"\\').'"',
+            default => throw new \InvalidArgumentException(\sprintf('A list can only hold scalars, enums and dates, %s given', get_debug_type($v))),
+        }, $values)).'}';
+    }
 }

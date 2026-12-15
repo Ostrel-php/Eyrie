@@ -1,7 +1,7 @@
 ---
 title: Cache und Laufzeitumgebungen
 description: Wie Eyrie seine Abfragen unter php-fpm und FrankenPHP zwischenspeichert, einschließlich Worker-Modus.
-source_blob: 91e088972efb
+source_blob: fc76c7404ce9
 ---
 
 Eyrie läuft mit php-fpm hinter nginx, mit [FrankenPHP][frankenphp] im klassischen Modus und mit FrankenPHP im Worker-Modus. Jede Laufzeitumgebung wurde mit PHP 8.4, 8.5 und 8.6 geprüft.
@@ -42,7 +42,7 @@ $db = new Database($pdo, $cacheDirectory, autoReload: false);
 Erstelle im Worker-Modus das `Database`-Objekt einmal, vor der Anfrageschleife:
 
 ```php
-$db = new Database($pdo, $cacheDirectory);
+$db = new Database(static fn() => new \PDO($dsn, $user, $password), $cacheDirectory);
 
 while (frankenphp_handle_request(static fn() => handle($db))) {
     gc_collect_cycles();
@@ -50,5 +50,9 @@ while (frankenphp_handle_request(static fn() => handle($db))) {
 ```
 
 Eyrie behält nichts, was an eine Anfrage gebunden ist: Sein Speicher-Cache enthält nur übersetzte Closures, deren Anzahl durch deinen Quellcode begrenzt ist, sodass der Speicherverbrauch von einer Anfrage zur nächsten stabil bleibt.
+
+Die Datenbank kann die Verbindung eines Workers schließen: durch einen Neustart, ein Timeout oder einen Proxy. Mit einer Closure, die die Verbindung erstellt, wie oben, prüft Eyrie sie vor einer Anweisung, die auf eine Sekunde Inaktivität oder einen Fehler folgt, und öffnet sie erneut, wenn sie verloren ist. Keine Anweisung wird zweimal ausgeführt, und eine Transaktion wird nie auf einer anderen Verbindung fortgesetzt: Die Anweisung, die ihre Verbindung verliert, wirft ihre `PDOException`. Ein `PDO`-Objekt, das anstelle der Closure übergeben wird, wird nie ersetzt.
+
+Das Symfony-Bundle und der Laravel-Service-Provider übergeben eine solche Closure. Öffnen Sie Ihre Transaktionen mit `$db->transaction()` und nicht auf dem `PDO`-Objekt, damit Eyrie davon weiß.
 
 [frankenphp]: https://frankenphp.dev/

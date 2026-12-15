@@ -1,7 +1,7 @@
 ---
 title: Ostrel
 description: Paginer, filtrer et trier les listes d'une API Ostrel avec des requêtes Eyrie.
-source_blob: b1fc87f7dc12
+source_blob: dffc18d25b20
 ---
 
 [Ostrel](https://github.com/Ostrel-php/ostrel) est un framework d'API construit sur Symfony. Ses listes reçoivent une `Pagination`, un `Sort` et un DTO de filtre, et retournent une `Page`. Eyrie fournit pour ses requêtes les mêmes services que le bridge Doctrine d'Ostrel pour un `QueryBuilder`.
@@ -37,7 +37,7 @@ Enregistrez les deux classes comme services : `QueryPaginator` prend l'`ObjectMa
 
 ## Filtrer
 
-`QueryFilter::apply()` prend les mêmes DTO de filtre que le bridge Doctrine d'Ostrel, avec `#[FilterBy]`, et retourne la requête filtrée. Une propriété sans valeur est ignorée, une liste devient `IN (...)`, et les opérateurs de texte ignorent la casse. Le `field` de `#[FilterBy]` est un chemin de propriétés, comme `author.name`.
+`QueryFilter::apply()` prend les mêmes DTO de filtre que le bridge Doctrine d'Ostrel, avec `#[FilterBy]`, et retourne la requête filtrée. Une propriété sans valeur est ignorée, une liste devient `= ANY(...)`, et les opérateurs de texte ignorent la casse. Le `field` de `#[FilterBy]` est un chemin de propriétés, comme `author.name`.
 
 ```php
 use Ostrel\Bridge\Doctrine\FilterBy;

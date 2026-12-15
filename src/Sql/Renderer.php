@@ -34,6 +34,19 @@ final class Renderer
                 $sql .= $part;
                 continue;
             }
+            if ('truth' === $part[0]) {
+                // a comparison with a null value is unknown in SQL: neither true nor false
+                $condition = '';
+                $values = [];
+                self::render($part[1], $slots, $condition, $values);
+                $sql .= match (true) {
+                    \in_array(null, $values, true) => '('.$condition.($part[2] ? ' IS NOT TRUE)' : ' IS TRUE)'),
+                    $part[2] => 'NOT ('.$condition.')',
+                    default => $condition,
+                };
+                array_push($params, ...$values);
+                continue;
+            }
             $value = Converter::toDb($slots[$part[1]]);
             switch ($part[0]) {
                 case 'p':
@@ -63,15 +76,19 @@ final class Renderer
                     $sql .= ')';
                     break;
                 case 'in':
-                    $values = array_values(array_map(Converter::toDb(...), (array) $slots[$part[1]]));
-                    if ([] === $values) {
-                        $sql .= '1 = 0'; // `x IN ()` is invalid; NOT(1 = 0) stays correct for !in_array
-                        break;
-                    }
+                    // one array parameter: no limit on the size of the list, and the same SQL for every size
+                    $values = array_map(Converter::toDb(...), (array) $slots[$part[1]]);
+                    $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
                     self::render($part[2], $slots, $sql, $params);
-                    $sql .= ' IN ('.implode(', ', array_fill(0, \count($values), '?')).'))';
-                    array_push($params, ...$values);
+                    $sql .= ' = ANY(?)';
+                    $params[] = Converter::toArray($list);
+                    if (\count($list) < \count($values)) {
+                        $sql .= ' OR ';
+                        self::render($part[2], $slots, $sql, $params);
+                        $sql .= ' IS NULL';
+                    }
+                    $sql .= ')';
                     break;
             }
         }

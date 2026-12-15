@@ -26,7 +26,7 @@ Eyrie reads the code of a closure and translates it to SQL. The closure is never
 | `str_starts_with($u->email, $x)` | `email LIKE 'x%'` |
 | `str_ends_with($u->email, $x)` | `email LIKE '%x'` |
 | `str_contains($u->email, $x)` | `email LIKE '%x%'` |
-| `in_array($u->id, $ids)` | `id IN (...)` |
+| `in_array($u->id, $ids)` | `id = ANY(...)` |
 | `strtolower`, `mb_strtolower` | `LOWER` |
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
@@ -36,7 +36,9 @@ Eyrie reads the code of a closure and translates it to SQL. The closure is never
 
 The `%` and `_` characters of a `LIKE` value are escaped: `str_contains($u->email, '_')` looks for an underscore, not for any character. An empty `in_array()` list matches no row.
 
-The second argument of `str_*()` and `in_array()` must not depend on the entity.
+A text that depends on the entity is compared without `LIKE`: `str_contains($u->email, $u->firstName)` becomes `POSITION(first_name IN email) > 0`.
+
+The list given to `in_array()` must not depend on the entity.
 
 `array_any()`, `array_all()` and `count()` read collection relations, and `->` follows many-to-one relations: see [Relations](relations.md).
 
@@ -60,6 +62,10 @@ Eyrie keeps the PHP behavior of `null`, which SQL does not follow by default:
 - `$u->nickname === null` becomes `IS NULL`.
 - `$u->nickname === $nickname` becomes `IS NULL` when `$nickname` is `null` at run time.
 - `$u->nickname !== 'ada'` also matches the rows where `nickname` is `NULL`, as in PHP.
+- A negation is the exact opposite of its condition: `!($u->nickname === 'ada')` and `!in_array($u->nickname, ['ada'])` also match the `NULL` rows. A `null` in the list of `in_array()` matches them too.
+- Two nullable columns that are both `NULL` are equal.
+
+One exception: `<`, `<=`, `>` and `>=` are false when a side is `NULL`, while PHP says that `null < 5` is true. Test `null` explicitly when these rows matter: `$u->age === null || $u->age < 18`.
 
 ## The pipe operator
 

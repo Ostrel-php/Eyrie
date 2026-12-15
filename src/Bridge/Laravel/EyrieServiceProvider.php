@@ -31,7 +31,7 @@ final class EyrieServiceProvider extends ServiceProvider
         $this->app->singleton(Database::class, static function (Application $app): Database {
             $config = $app->make(Repository::class);
 
-            return new Database(self::connection($config), self::string($config, 'eyrie.cache_path'), (bool) $config->get('app.debug'));
+            return new Database(static fn () => self::connection($config), self::string($config, 'eyrie.cache_path'), (bool) $config->get('app.debug'));
         });
         $this->app->alias(Database::class, 'eyrie');
     }

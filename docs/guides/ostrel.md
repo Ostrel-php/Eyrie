@@ -36,7 +36,7 @@ Register both classes as services: `QueryPaginator` takes the `ObjectMapperInter
 
 ## Filtering
 
-`QueryFilter::apply()` takes the same filter DTOs as the Doctrine bridge of Ostrel, with `#[FilterBy]`, and returns the filtered query. A property without a value is ignored, a list becomes `IN (...)`, and the text operators ignore the case. The `field` of `#[FilterBy]` is a path of properties, such as `author.name`.
+`QueryFilter::apply()` takes the same filter DTOs as the Doctrine bridge of Ostrel, with `#[FilterBy]`, and returns the filtered query. A property without a value is ignored, a list becomes `= ANY(...)`, and the text operators ignore the case. The `field` of `#[FilterBy]` is a path of properties, such as `author.name`.
 
 ```php
 use Ostrel\Bridge\Doctrine\FilterBy;

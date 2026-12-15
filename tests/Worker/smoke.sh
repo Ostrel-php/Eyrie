@@ -51,4 +51,14 @@ if [ "$(field "$first" memory)" -ne "$(field "$last" memory)" ]; then
     echo "Memory changed between requests: $(field "$first" memory) then $(field "$last" memory) bytes" >&2
     exit 1
 fi
-echo "Worker mode: $served requests without state leak, memory stable at $(field "$last" memory) bytes"
+
+# The database closes the connection of the worker, as a restart does: the same worker opens it again
+docker compose exec -T db psql --quiet --username=eyrie --dbname=eyrie --output=/dev/null \
+    --command="SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = 'eyrie' AND pid <> pg_backend_pid()"
+sleep 2
+after=$(curl --fail --silent --show-error "$url?min=0")
+if [ "$(field "$after" requests)" -ne $(($(field "$last" requests) + 1)) ]; then
+    echo "The worker did not survive the loss of its connection: $after" >&2
+    exit 1
+fi
+echo "Worker mode: $served requests without state leak, memory stable at $(field "$last" memory) bytes, connection opened again when lost"

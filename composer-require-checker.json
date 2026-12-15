@@ -19,6 +19,7 @@
         "Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\ContainerConfigurator",
         "Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\param",
         "Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service",
+        "Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service_closure",
         "Symfony\\Component\\HttpFoundation\\Request",
         "Symfony\\Component\\HttpFoundation\\Response",
         "Symfony\\Component\\HttpKernel\\Bundle\\AbstractBundle",

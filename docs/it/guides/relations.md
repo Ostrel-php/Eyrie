@@ -1,7 +1,7 @@
 ---
 title: Relazioni
 description: Mappa le relazioni tra entità, navigale nelle query e caricale.
-source_blob: 96e5f1ec1ec2
+source_blob: 34fbd74b643c
 ---
 
 Eyrie mappa le relazioni many-to-one e one-to-many. Le query le navigano con semplice PHP, e `include()` le carica.
@@ -84,7 +84,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Una collezione viene caricata da una seconda query, `WHERE user_id IN (...)`, ordinata per chiave primaria, qualunque sia il numero di utenti. Una relazione many-to-one mancante vale `null`.
+Una collezione viene caricata da una seconda query, `WHERE user_id = ANY(...)`, ordinata per chiave primaria, qualunque sia il numero di utenti. Una relazione many-to-one mancante vale `null`.
 
 `include()` viene ignorato da `select()`, che legge solo le colonne che le servono.
 

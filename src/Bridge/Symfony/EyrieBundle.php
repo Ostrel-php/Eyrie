@@ -23,6 +23,7 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 /**
  * Registers Eyrie in a Symfony application: the Database service, the warm-up of the query cache,
@@ -55,11 +56,12 @@ final class EyrieBundle extends AbstractBundle
 
         $services->set('eyrie.connection', \PDO::class)
             ->factory([ConnectionFactory::class, 'fromUrl'])
-            ->args([$config['url']]);
+            ->args([$config['url']])
+            ->share(false); // created again when the connection is lost
 
         $services->set(Database::class)
             ->public()
-            ->args([service('eyrie.connection'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
+            ->args([service_closure('eyrie.connection'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
         $services->alias('eyrie', Database::class)->public();
 
         $services->set(QueryCacheWarmer::class)

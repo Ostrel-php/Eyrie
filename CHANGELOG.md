@@ -2,6 +2,26 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- `Database` accepts a closure creating the `PDO` connection: a worker whose connection is lost opens a new one (ADR 0005). The Symfony bundle and the Laravel service provider use it.
+- `str_contains()`, `str_starts_with()` and `str_ends_with()` accept a text that depends on the entity: `str_contains($u->email, $u->firstName)`.
+
+### Changed
+
+- `in_array()` sends its list as a single array parameter, `= ANY(?)` instead of `IN (?, ?, ...)`: the SQL is the same for every size.
+
+### Fixed
+
+- The negation of a condition on a nullable column left out the `NULL` rows: `!($u->nickname === 'ada')`, `!in_array($u->nickname, $names)` (ADR 0006).
+- `!in_array()` matched no row when the list contained `null`, and `in_array()` did not match the `NULL` rows.
+- Two nullable columns that are both `NULL` were not equal, and `!==` left out the rows where only the right column is `NULL`.
+- A condition selected or assigned from a nullable column was `null` instead of `false`.
+- A list of more than 65,535 values, in `in_array()` or in the parents of an included collection, failed.
+- The cause of a failed transaction was hidden when its rollback failed too.
+
 ## [0.1.0] - 2026-12-14
 
 First version.

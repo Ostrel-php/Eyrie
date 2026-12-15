@@ -55,6 +55,22 @@ final class IntegrationTest extends TestCase
         yield 'ternary' => [static fn (User $u) => ($u->age > 60 ? 'senior' : 'junior') === 'junior'];
         yield 'division as in PHP' => [static fn (User $u) => $u->age / 2 > 20.25];
         yield 'modulo' => [static fn (User $u) => 1 === $u->age % 2];
+        yield 'not equal, nullable column' => [static fn (User $u) => !('ada' === $u->nickname)];
+        yield 'not of a conjunction' => [static fn (User $u) => !('ada' === $u->nickname && $u->age > 18)];
+        yield 'double negation' => [static fn (User $u) => !(!('ada' === $u->nickname) && $u->age > 30)];
+        yield 'not a condition compared with false' => [static fn (User $u) => ('ada' === $u->nickname) === false];
+        yield 'not through a function' => [static fn (User $u) => !('ADA' === strtoupper($u->nickname ?? ''))];
+        yield '!== on a coalesce that may be null' => [static fn (User $u) => ($u->nickname ?? $nick) !== 'ada'];
+        yield 'not in list, nullable column' => [static fn (User $u) => !\in_array($u->nickname, ['ada', 'ken'], true)];
+        yield 'in list with null' => [static fn (User $u) => \in_array($u->nickname, ['ada', null], true)];
+        yield 'not in list with null' => [static fn (User $u) => !\in_array($u->nickname, ['ada', null], true)];
+        yield 'not in list with null, other column' => [static fn (User $u) => !\in_array($u->firstName, ['Ada', null], true)];
+        yield 'list needing quotes' => [static fn (User $u) => \in_array($u->email, ['ken%_@example.org', 'a"b\\c', '', 'NULL', '{,}'], true)];
+        yield 'contains a column' => [static fn (User $u) => str_contains($u->email, strtolower($u->firstName))];
+        yield 'contains a column, not' => [static fn (User $u) => !str_contains($u->email, $u->nickname ?? 'x')];
+        yield 'starts with a column' => [static fn (User $u) => str_starts_with($u->email, strtolower($u->firstName).'@')];
+        yield 'ends with a column' => [static fn (User $u) => str_ends_with('I am '.$u->firstName, $u->firstName)];
+        yield 'value starting with a column' => [static fn (User $u) => str_starts_with('Ada Lovelace', $u->firstName)];
         yield 'or / not' => [static fn (User $u) => !($u->age < 30) || null === $u->nickname];
     }
 
@@ -67,6 +83,18 @@ final class IntegrationTest extends TestCase
 
         sort($expected);
         self::assertSame($expected, $actual);
+    }
+
+    public function testConditionsAreSelectedAsBooleans(): void
+    {
+        $conditions = $this->database->from(User::class)->orderBy(static fn (User $u) => $u->id)->select(static fn (User $u) => 'ada' === $u->nickname)->toList();
+        self::assertSame([true, false, false, false, false], $conditions);
+    }
+
+    public function testListLargerThanTheParametersOfPostgresql(): void
+    {
+        $ids = range(2, 70_000);
+        self::assertSame(4, $this->database->from(User::class)->where(static fn (User $u) => \in_array($u->id, $ids, true))->count());
     }
 
     public function testHydratesTypedEntity(): void

@@ -435,7 +435,7 @@ final class Query
     private function expression(E\Node $node, array $values): array
     {
         $translator = new SqlTranslator(Metadata::for($this->class));
-        $parts = $translator->expression($node);
+        $parts = $translator->predicate($node);
 
         return [['parts' => $parts, 'joins' => $translator->joins()], $values];
     }
@@ -561,15 +561,14 @@ final class Query
             $id = Hydrator::read($parent, $owner->id);
             $ids[\is_int($id) || \is_string($id) ? $id : throw new \LogicException('Only int and string primary keys are supported')] = true;
         }
-        // shortcut: one IN list, limited to 65535 parameters by PostgreSQL; split it when larger pages are needed.
         $sql = \sprintf(
-            'SELECT %s, t0."%s" FROM "%s" t0 WHERE t0."%s" IN (%s) ORDER BY t0."%s"',
-            self::columns('t0', $target), $back['column'], $target->table, $back['column'], implode(', ', array_fill(0, \count($ids), '?')), $target->idColumn(),
+            'SELECT %s, t0."%s" FROM "%s" t0 WHERE t0."%s" = ANY(?) ORDER BY t0."%s"',
+            self::columns('t0', $target), $back['column'], $target->table, $back['column'], $target->idColumn(),
         );
         $hydrate = Hydrator::for($target->class);
         $count = \count($target->fields);
         $children = [];
-        foreach ($this->db->fetchAll($sql, array_keys($ids)) as $row) {
+        foreach ($this->db->fetchAll($sql, [Converter::toArray(array_keys($ids))]) as $row) {
             $children[(string) $row[$count]][] = $hydrate(\array_slice($row, 0, $count));
         }
         foreach ($parents as $parent) {

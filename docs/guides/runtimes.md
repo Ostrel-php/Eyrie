@@ -41,7 +41,7 @@ $db = new Database($pdo, $cacheDirectory, autoReload: false);
 In worker mode, create the `Database` object once, before the request loop:
 
 ```php
-$db = new Database($pdo, $cacheDirectory);
+$db = new Database(static fn() => new \PDO($dsn, $user, $password), $cacheDirectory);
 
 while (frankenphp_handle_request(static fn() => handle($db))) {
     gc_collect_cycles();
@@ -49,5 +49,9 @@ while (frankenphp_handle_request(static fn() => handle($db))) {
 ```
 
 Eyrie keeps nothing tied to a request: its memory cache only holds translated closures, and their number is bounded by your source code, so memory stays stable from one request to the next.
+
+The database may close the connection of a worker: a restart, a timeout, a proxy. Given a closure that creates the connection, as above, Eyrie checks it before a statement that follows a second of inactivity or an error, and opens it again when it is lost. No statement is run twice, and a transaction never continues on another connection: the statement that loses its connection throws its `PDOException`. A `PDO` object given instead of the closure is never replaced.
+
+The Symfony bundle and the Laravel service provider give such a closure. Open your transactions with `$db->transaction()`, not on the `PDO` object, so that Eyrie knows about them.
 
 [frankenphp]: https://frankenphp.dev/

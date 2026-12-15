@@ -1,7 +1,7 @@
 ---
 title: Regole di traduzione
 description: Cosa può contenere una closure, e come Eyrie la traduce in SQL.
-source_blob: 41e0893c7830
+source_blob: 54545c576d99
 ---
 
 Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene mai chiamata. Questa pagina elenca cosa si può scrivere al suo interno.
@@ -27,7 +27,7 @@ Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene m
 | `str_starts_with($u->email, $x)` | `email LIKE 'x%'` |
 | `str_ends_with($u->email, $x)` | `email LIKE '%x'` |
 | `str_contains($u->email, $x)` | `email LIKE '%x%'` |
-| `in_array($u->id, $ids)` | `id IN (...)` |
+| `in_array($u->id, $ids)` | `id = ANY(...)` |
 | `strtolower`, `mb_strtolower` | `LOWER` |
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
@@ -37,7 +37,9 @@ Eyrie legge il codice di una closure e lo traduce in SQL. La closure non viene m
 
 I caratteri `%` e `_` di un valore `LIKE` vengono sottoposti a escape: `str_contains($u->email, '_')` cerca un underscore, non un carattere qualsiasi. Una lista `in_array()` vuota non trova alcuna riga.
 
-Il secondo argomento di `str_*()` e `in_array()` non deve dipendere dall'entità.
+Un testo che dipende dall'entità viene confrontato senza `LIKE`: `str_contains($u->email, $u->firstName)` diventa `POSITION(first_name IN email) > 0`.
+
+La lista passata a `in_array()` non deve dipendere dall'entità.
 
 `array_any()`, `array_all()` e `count()` leggono le relazioni di tipo collezione, e `->` segue le relazioni many-to-one: vedi [Relazioni](relations.md).
 
@@ -61,6 +63,10 @@ Eyrie mantiene il comportamento di PHP per `null`, che SQL non segue per imposta
 - `$u->nickname === null` diventa `IS NULL`.
 - `$u->nickname === $nickname` diventa `IS NULL` quando `$nickname` vale `null` al momento dell'esecuzione.
 - `$u->nickname !== 'ada'` trova anche le righe in cui `nickname` è `NULL`, come in PHP.
+- Una negazione è l'esatto opposto della sua condizione: `!($u->nickname === 'ada')` e `!in_array($u->nickname, ['ada'])` includono anche le righe `NULL`. Anche un `null` nella lista di `in_array()` le include.
+- Due colonne nullable che valgono entrambe `NULL` sono uguali.
+
+Un'eccezione: `<`, `<=`, `>` e `>=` sono falsi quando uno dei lati è `NULL`, mentre per PHP `null < 5` è vero. Verificate `null` esplicitamente quando queste righe contano: `$u->age === null || $u->age < 18`.
 
 ## L'operatore pipe
 

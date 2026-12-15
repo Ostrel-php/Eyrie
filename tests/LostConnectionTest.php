@@ -1,0 +1,131 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Eyrie\Tests;
+
+use App\Country;
+use App\User;
+use Eyrie\Database;
+
+/** A worker keeps its connection for hours: PostgreSQL may close it in the meantime. */
+final class LostConnectionTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        if (false === getenv('DB_DSN')) {
+            self::markTestSkipped('DB_DSN missing: run with make test');
+        }
+    }
+
+    public function testIdleConnectionIsOpenedAgain(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        self::terminate($database);
+        usleep(1_100_000);
+
+        self::assertSame(5, $database->from(User::class)->count());
+    }
+
+    public function testTransactionStartsOnANewConnection(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        self::terminate($database);
+        usleep(1_100_000);
+
+        self::assertSame(5, $database->transaction(static fn (Database $db) => $db->from(User::class)->count()));
+        self::assertFalse($database->pdo->inTransaction());
+    }
+
+    public function testConnectionIsOpenedAgainAfterAFailure(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        self::terminate($database);
+
+        self::assertFails($database);
+        self::assertSame(5, $database->from(User::class)->count());
+    }
+
+    public function testTransactionNeverContinuesOnANewConnection(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        try {
+            $database->transaction(static function (Database $db): void {
+                $db->insert(new Country('FR', 'France'));
+                self::terminate($db);
+                self::assertFails($db);
+                $db->insert(new Country('IT', 'Italy')); // would be committed alone on a new connection
+            });
+            self::fail('The transaction is lost with its connection');
+        } catch (\PDOException $e) {
+            self::assertStringContainsString('connection', $e->getMessage(), 'the cause, not the failure of the rollback');
+        }
+
+        self::assertSame(3, $database->from(Country::class)->count());
+    }
+
+    public function testTransactionOpenedOnThePdoIsNotReplaced(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        $database->pdo->beginTransaction();
+        self::terminate($database);
+        usleep(1_100_000);
+
+        self::assertFails($database);
+    }
+
+    public function testAbortedTransactionKeepsItsConnection(): void
+    {
+        $database = new Database(self::connect(...), self::cacheDir());
+        $pdo = $database->pdo;
+        $pdo->beginTransaction();
+        foreach (['SELECT unknown_column', 'SELECT 1'] as $sql) {
+            try {
+                $database->fetchAll($sql, []);
+                self::fail('PostgreSQL rejects every statement after an error in a transaction');
+            } catch (\PDOException) {
+                self::assertSame($pdo, $database->pdo);
+            }
+        }
+        $pdo->rollBack();
+
+        self::assertSame(5, $database->from(User::class)->count());
+        self::assertSame($pdo, $database->pdo);
+    }
+
+    public function testGivenPdoIsNeverReplaced(): void
+    {
+        $database = self::db(self::connect());
+        self::terminate($database);
+
+        self::assertFails($database);
+        self::assertFails($database);
+    }
+
+    private static function assertFails(Database $database): void
+    {
+        try {
+            $database->from(User::class)->count();
+            self::fail('The connection should be lost');
+        } catch (\PDOException $e) {
+            self::assertStringContainsString('connection', $e->getMessage());
+        }
+    }
+
+    private static function terminate(Database $database): void
+    {
+        $pid = $database->fetchAll('SELECT pg_backend_pid()', [])[0][0] ?? null;
+        self::connect()->prepare('SELECT pg_terminate_backend(?, 5000)')->execute([$pid]);
+    }
+
+    private static function connect(): \PDO
+    {
+        return new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD'));
+    }
+}

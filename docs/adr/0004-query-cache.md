@@ -10,7 +10,7 @@ Translating a closure parses its source file: about 5 ms. A request builds queri
 ## Decision
 
 1. **Key:** the location of the closure (file, lines, parameters, names of captured variables), the purpose (`where`, `order`, `select`) and the entity. Nothing is parsed to compute it.
-2. **Compiled artifact:** the SQL fragment as "parts" (static SQL, or instructions rendered at run time from a captured value, such as `= ?` or `IS NULL`, and `IN` lists of any size), the projection plan, and the extractor of captured values.
+2. **Compiled artifact:** the SQL fragment as "parts" (static SQL, or instructions rendered at run time from a captured value, such as `= ?` or `IS NULL`, and `= ANY(?)` for the lists), the projection plan, and the extractor of captured values.
 3. **Two levels:**
    - memory, for the life of the process: across requests in worker mode. Bounded by the number of closures in the source code, so it cannot grow without limit;
    - a PHP file per closure in the cache directory, shared by every process and kept in shared memory by opcache.

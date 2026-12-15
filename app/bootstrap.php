@@ -15,7 +15,7 @@ require dirname(__DIR__).'/vendor/autoload.php';
 
 // Boot: once per request on FPM / FrankenPHP classic mode, once per worker otherwise.
 $db = new Database(
-    new PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')),
+    static fn () => new PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')), // a closure: a worker reconnects
     sys_get_temp_dir().'/eyrie-cache', // per container: each runtime runs as a different user
 );
 

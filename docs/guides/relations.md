@@ -83,7 +83,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-A collection is loaded by a second query, `WHERE user_id IN (...)`, ordered by primary key, whatever the number of users. A missing many-to-one relation is `null`.
+A collection is loaded by a second query, `WHERE user_id = ANY(...)`, ordered by primary key, whatever the number of users. A missing many-to-one relation is `null`.
 
 `include()` is ignored by `select()`, which only reads the columns it needs.
 

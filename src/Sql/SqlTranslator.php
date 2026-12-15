@@ -20,7 +20,11 @@ use Eyrie\Mapping\Metadata;
  *
  * A fragment is a list of "parts": static SQL (string) or an instruction rendered at run time
  * from the captured value (Renderer). This lets the SQL be cached while still handling
- * `= NULL` -> `IS NULL` and IN lists of variable size.
+ * `= NULL` -> `IS NULL` and the conditions made unknown by a null value.
+ *
+ * SQL conditions have three values, PHP ones two. A condition is translated so that it is true exactly when PHP
+ * says true: unknown counts as false in a filter (predicate()), and is turned into false or true where the
+ * difference matters, in a value (expression()) and in a negation.
  *
  * Each lambda parameter is a scope: the query closure reads the root table (`t0`), a closure nested in
  * `array_any()` reads a correlated subquery (`s1`, `s2`...). A many-to-one navigation adds a LEFT JOIN
@@ -29,7 +33,7 @@ use Eyrie\Mapping\Metadata;
  * @phpstan-import-type Relation from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}|array{0: 'truth', 1: Parts, 2: bool}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -80,10 +84,31 @@ final class SqlTranslator
         return [$joined, \sprintf('LEFT JOIN "%s" %s ON %s."%s" = %s."%s"', $target->table, $joined, $joined, $target->idColumn(), $alias, $relation['column'])];
     }
 
-    /** @return Parts */
+    /**
+     * A filter: the rows where it is unknown (NULL) are left out, as those where it is false.
+     *
+     * @return Parts
+     */
+    public function predicate(E\Node $n): array
+    {
+        return match (true) {
+            !self::isCondition($n) => $this->expression($n),
+            $n instanceof E\Binary => $this->binary($n),
+            $n instanceof E\Not => self::truth($this->predicate($n->operand), $this->unknown($n->operand), true),
+            $n instanceof E\Call => $this->call($n),
+            default => throw new \LogicException('Not a condition: '.$n::class),
+        };
+    }
+
+    /**
+     * A value: a condition used as a value is true or false, never NULL.
+     *
+     * @return Parts
+     */
     public function expression(E\Node $n): array
     {
         return match (true) {
+            self::isCondition($n) => self::truth($this->predicate($n), $this->unknown($n), false),
             $n instanceof E\Member => [$this->column($n)],
             $n instanceof E\Literal => [match (true) {
                 null === $n->value => 'NULL',
@@ -92,8 +117,7 @@ final class SqlTranslator
             }],
             $n instanceof E\Captured => [['p', $n->slot, null]],
             $n instanceof E\Binary => $this->binary($n),
-            $n instanceof E\Not => self::merge('NOT (', $this->expression($n->operand), ')'),
-            $n instanceof E\Conditional => self::merge('CASE WHEN ', $this->expression($n->condition), ' THEN ', $this->expression($n->then), ' ELSE ', $this->expression($n->else), ' END'),
+            $n instanceof E\Conditional => self::merge('CASE WHEN ', $this->predicate($n->condition), ' THEN ', $this->expression($n->then), ' ELSE ', $this->expression($n->else), ' END'),
             $n instanceof E\Call => $this->call($n),
             $n instanceof E\Aggregate => match ($n->function) {
                 'count' => ['COUNT(*)'],
@@ -185,26 +209,42 @@ final class SqlTranslator
             // PHP: 7 / 2 is 3.5; SQL: integer division, 3. Divide as floating point numbers, as PHP does.
             return self::merge('(CAST(', $this->expression($n->left), ' AS DOUBLE PRECISION) / ', $this->expression($n->right), ')');
         }
+        if (Op::And === $n->op || Op::Or === $n->op) {
+            return self::merge('(', $this->predicate($n->left), self::OPERATORS[$n->op->name], $this->predicate($n->right), ')');
+        }
         if (Op::Eq !== $n->op && Op::Neq !== $n->op) {
             return self::merge('(', $this->expression($n->left), self::OPERATORS[$n->op->name], $this->expression($n->right), ')');
         }
 
-        [$left, $right] = [$n->left, $n->right];
-        if (self::isNull($left) || ($left instanceof E\Captured && !$right instanceof E\Captured)) {
-            [$left, $right] = [$right, $left];
-        }
+        [$left, $right] = self::operands($n);
         $negated = Op::Neq === $n->op;
         if (self::isNull($right)) {
             return self::merge('(', $this->expression($left), $negated ? ' IS NOT NULL)' : ' IS NULL)');
         }
-        // PHP: null !== 'x' is true; SQL: NULL <> 'x' is unknown. Compensate to keep PHP semantics.
-        $compensate = $negated && $this->nullable($left) && !$this->nullable($right);
+        // PHP: null !== 'x' is true and null === null too; SQL: both are unknown
         if ($right instanceof E\Captured) {
-            return [['eq', $right->slot, $this->expression($left), $negated, $compensate]];
+            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left)]];
         }
-        $sql = self::merge('(', $this->expression($left), self::OPERATORS[$n->op->name], $this->expression($right), ')');
+        [$l, $r] = [$this->nullable($left), $this->nullable($right)];
+        $operator = match (true) {
+            $negated && ($l || $r) => ' IS DISTINCT FROM ',
+            $l && $r => ' IS NOT DISTINCT FROM ',
+            default => self::OPERATORS[$n->op->name],
+        };
 
-        return $compensate ? self::merge('(', $sql, ' OR ', $this->expression($left), ' IS NULL)') : $sql;
+        return self::merge('(', $this->expression($left), $operator, $this->expression($right), ')');
+    }
+
+    /**
+     * The operands of an equality: a null literal or a captured value goes to the right.
+     *
+     * @return array{E\Node, E\Node}
+     */
+    private static function operands(E\Binary $n): array
+    {
+        return self::isNull($n->left) || ($n->left instanceof E\Captured && !$n->right instanceof E\Captured)
+            ? [$n->right, $n->left]
+            : [$n->left, $n->right];
     }
 
     /**
@@ -289,7 +329,7 @@ final class SqlTranslator
 
         $alias = 's'.\count($this->scopes);
         $this->scopes[] = ['meta' => $target, 'alias' => $alias, 'joins' => []];
-        $predicate = null === $lambda ? [] : $this->expression($lambda->body);
+        $predicate = null === $lambda ? [] : $this->predicate($lambda->body);
         $joins = (array_pop($this->scopes) ?? throw new \LogicException('The subquery scope was pushed above'))['joins'];
 
         $from = \sprintf('FROM "%s" %s%s WHERE %s."%s" = %s."%s"', $target->table, $alias, implode('', array_map(static fn (string $join) => ' '.$join, $joins)), $alias, $back['column'], $owner, $meta->idColumn());
@@ -310,33 +350,106 @@ final class SqlTranslator
         }
         if (isset(self::LIKE[$n->function]) || 'in' === $n->function) {
             $value = $n->args[1] ?? null;
-            if (!$value instanceof E\Captured) {
-                // shortcut: a pattern depending on a column (str_contains($u->a, $u->b)) is not supported, add it with POSITION() when needed.
-                throw new UntranslatableExpression("The second argument of {$n->function}() must not depend on the entity");
+            $subject = $this->expression($n->args[0]);
+            if ($value instanceof E\Captured) {
+                return 'in' === $n->function
+                    ? [['in', $value->slot, $subject]]
+                    : self::merge('(', $subject, ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
             }
+            if ('in' === $n->function || null === $value) {
+                throw new UntranslatableExpression('The list of in_array() must not depend on the entity');
+            }
+            // a text computed by the database may hold wildcards: compare it without LIKE
+            $text = $this->expression($value);
 
-            return 'in' === $n->function
-                ? [['in', $value->slot, $this->expression($n->args[0])]]
-                : self::merge('(', $this->expression($n->args[0]), ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
+            return match ($n->function) {
+                'startsWith' => self::merge('(LEFT(', $subject, ', CHAR_LENGTH(', $text, ')) = ', $text, ')'),
+                'endsWith' => self::merge('(RIGHT(', $subject, ', CHAR_LENGTH(', $text, ')) = ', $text, ')'),
+                default => self::merge('(POSITION(', $text, ' IN ', $subject, ') > 0)'),
+            };
         }
         $sql = self::FUNCTIONS[$n->function] ?? throw new UntranslatableExpression("Unknown function: {$n->function}");
 
         return self::merge($sql.'(', $this->expression($n->args[0]), ')');
     }
 
+    private static function isCondition(E\Node $n): bool
+    {
+        return match (true) {
+            $n instanceof E\Not => true,
+            $n instanceof E\Binary => \in_array($n->op, [Op::Eq, Op::Neq, Op::Lt, Op::Lte, Op::Gt, Op::Gte, Op::And, Op::Or], true),
+            $n instanceof E\Call => isset(self::LIKE[$n->function]) || \in_array($n->function, ['in', 'any', 'all'], true),
+            default => false,
+        };
+    }
+
+    /** Whether the SQL of a condition can be unknown (NULL), as `NULL = 'ada'`, because of a column. */
+    private function unknown(E\Node $n): bool
+    {
+        if (!self::isCondition($n)) {
+            return $this->nullable($n);
+        }
+        if ($n instanceof E\Binary) {
+            if (Op::And === $n->op || Op::Or === $n->op) {
+                return $this->unknown($n->left) || $this->unknown($n->right);
+            }
+            if (Op::Eq !== $n->op && Op::Neq !== $n->op) {
+                return $this->nullable($n->left) || $this->nullable($n->right);
+            }
+            [$left, $right] = self::operands($n);
+
+            // `!==`, `=== null` and the comparison of two nullable columns are translated to conditions that are never unknown
+            return Op::Eq === $n->op && !self::isNull($right) && $this->nullable($left) !== $this->nullable($right);
+        }
+
+        return $n instanceof E\Call && !\in_array($n->function, ['any', 'all'], true)
+            && ($this->nullable($n->args[0]) || (isset($n->args[1]) && $this->nullable($n->args[1])));
+    }
+
+    /** Whether the SQL of a value can be NULL because of a column. The captured values are checked by Renderer. */
     private function nullable(E\Node $n): bool
     {
-        if (!$n instanceof E\Member) {
-            return false;
-        }
+        return match (true) {
+            self::isCondition($n) => false,
+            $n instanceof E\Literal => null === $n->value,
+            $n instanceof E\Member => $this->nullableMember($n),
+            $n instanceof E\Binary => Op::Coalesce === $n->op
+                ? ($n->left instanceof E\Captured || $this->nullable($n->left)) && ($n->right instanceof E\Captured || $this->nullable($n->right))
+                : $this->nullable($n->left) || $this->nullable($n->right),
+            $n instanceof E\Conditional => $n->then instanceof E\Captured || $n->else instanceof E\Captured || $this->nullable($n->then) || $this->nullable($n->else),
+            $n instanceof E\Call => 'count' !== $n->function && $this->nullable($n->args[0]),
+            $n instanceof E\Aggregate => null !== $n->value && $this->nullable($n->value),
+            default => false,
+        };
+    }
+
+    private function nullableMember(E\Member $n): bool
+    {
         $field = $this->field($n);
         if (null !== $field) {
             return $field['nullable'];
         }
-        ['meta' => $meta, 'property' => $property] = $this->resolve($n);
+        ['meta' => $meta, 'property' => $property, 'nullable' => $nullable] = $this->resolve($n);
         $relation = $meta->relation($property);
 
-        return 'many-to-one' === $relation['kind'] && $relation['nullable'];
+        return 'many-to-one' === $relation['kind'] && ($nullable || $relation['nullable']);
+    }
+
+    /**
+     * A condition as true or false, or its negation. `IS TRUE` is only used when the condition can be unknown:
+     * PostgreSQL cannot serve it from an index.
+     *
+     * @param Parts $condition
+     *
+     * @return Parts
+     */
+    private static function truth(array $condition, bool $unknown, bool $negated): array
+    {
+        return match (true) {
+            $unknown => self::merge('(', $condition, $negated ? ' IS NOT TRUE)' : ' IS TRUE)'),
+            [] !== array_filter($condition, \is_array(...)) => [['truth', $condition, $negated]], // depends on the captured values
+            default => $negated ? self::merge('NOT (', $condition, ')') : $condition,
+        };
     }
 
     private static function isNull(E\Node $n): bool

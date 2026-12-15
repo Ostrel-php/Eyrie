@@ -68,6 +68,31 @@ final class TranslationTest extends QueryTestCase
         );
     }
 
+    public function testNegationOfAnUnknownConditionIsTrue(): void
+    {
+        self::assertWhere('((t0."nickname" = ?) IS NOT TRUE)', ['ada'], $this->users()->where(static fn (User $u) => !('ada' === $u->nickname)));
+
+        // a non-nullable column keeps a NOT that an index can serve, unless the captured value is null
+        $olderThan = fn (?int $age) => $this->users()->where(static fn (User $u) => !($u->age > $age));
+        self::assertWhere('NOT ((t0."age" > ?))', [18], $olderThan(18));
+        self::assertWhere('((t0."age" > ?) IS NOT TRUE)', [null], $olderThan(null));
+    }
+
+    public function testConditionUsedAsAValueIsNeverNull(): void
+    {
+        self::assertSame(
+            'SELECT ((t0."nickname" = ?) IS TRUE), (t0."age" > 18) FROM "users" t0',
+            $this->users()->select(static fn (User $u) => ['ada' => 'ada' === $u->nickname, 'adult' => $u->age > 18])->toSql()[0],
+        );
+    }
+
+    public function testTextFunctionsWithAColumnDoNotUseLike(): void
+    {
+        self::assertWhere('(POSITION(t0."first_name" IN t0."email") > 0)', [], $this->users()->where(static fn (User $u) => str_contains($u->email, $u->firstName)));
+        self::assertWhere('(LEFT(t0."email", CHAR_LENGTH(t0."first_name")) = t0."first_name")', [], $this->users()->where(static fn (User $u) => str_starts_with($u->email, $u->firstName)));
+        self::assertWhere('(RIGHT(t0."email", CHAR_LENGTH(t0."first_name")) = t0."first_name")', [], $this->users()->where(static fn (User $u) => str_ends_with($u->email, $u->firstName)));
+    }
+
     public function testClassicClosureWithUse(): void
     {
         $min = 21;
@@ -84,20 +109,22 @@ final class TranslationTest extends QueryTestCase
         self::assertWhere('(t0."email" LIKE ?)', ['%min%'], $this->users()->where(static fn (User $u) => str_contains($u->email, 'min')));
     }
 
-    public function testInArrayExpandsAndHandlesEmptyList(): void
+    public function testInArrayIsOneArrayParameter(): void
     {
         $ids = [3, 1, 2];
-        self::assertWhere('(t0."id" IN (?, ?, ?))', [3, 1, 2], $this->users()->where(static fn (User $u) => \in_array($u->id, $ids, true)));
+        self::assertWhere('(t0."id" = ANY(?))', ['{3,1,2}'], $this->users()->where(static fn (User $u) => \in_array($u->id, $ids, true)));
 
         $none = [];
-        self::assertWhere('1 = 0', [], $this->users()->where(static fn (User $u) => \in_array($u->id, $none)));
-        self::assertWhere('NOT (1 = 0)', [], $this->users()->where(static fn (User $u) => !\in_array($u->id, $none)));
+        self::assertWhere('(t0."id" = ANY(?))', ['{}'], $this->users()->where(static fn (User $u) => \in_array($u->id, $none)));
+
+        $names = ['a"b', 'c\\d', 'e,f', null];
+        self::assertWhere('(t0."nickname" = ANY(?) OR t0."nickname" IS NULL)', ['{"a\"b","c\\\\d","e,f"}'], $this->users()->where(static fn (User $u) => \in_array($u->nickname, $names, true)));
     }
 
     public function testInArrayConvertsEnums(): void
     {
         $statuses = [UserStatus::Active, UserStatus::Pending];
-        self::assertWhere('(t0."status" IN (?, ?))', ['active', 'pending'], $this->users()->where(static fn (User $u) => \in_array($u->status, $statuses)));
+        self::assertWhere('(t0."status" = ANY(?))', ['{"active","pending"}'], $this->users()->where(static fn (User $u) => \in_array($u->status, $statuses)));
     }
 
     public function testStringFunctions(): void

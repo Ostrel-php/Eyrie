@@ -40,6 +40,15 @@ final class EyrieBundleTest extends TestCase
         self::assertInstanceOf(Database::class, $database);
         self::assertSame(5, $database->from(User::class)->count());
         self::assertSame($database, $kernel->getContainer()->get('eyrie'));
+
+        // the service opens a new connection when a worker loses its own
+        $lost = $database->pdo;
+        try {
+            $database->fetchAll('SELECT pg_terminate_backend(pg_backend_pid())', []);
+        } catch (\PDOException) {
+        }
+        self::assertSame(5, $database->from(User::class)->count());
+        self::assertNotSame($lost, $database->pdo);
     }
 
     public function testCacheWarmupTranslatesTheQueries(): void

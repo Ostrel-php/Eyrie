@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: 96e5f1ec1ec2
+source_blob: 34fbd74b643c
 ---
 
 Eyrie mappt Many-to-One- und One-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -84,7 +84,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Eine Collection wird unabhängig von der Anzahl der Benutzer durch eine zweite Abfrage geladen, `WHERE user_id IN (...)`, sortiert nach Primärschlüssel. Eine fehlende Many-to-One-Relation ist `null`.
+Eine Collection wird unabhängig von der Anzahl der Benutzer durch eine zweite Abfrage geladen, `WHERE user_id = ANY(...)`, sortiert nach Primärschlüssel. Eine fehlende Many-to-One-Relation ist `null`.
 
 `include()` wird von `select()` ignoriert, das nur die benötigten Spalten liest.
 

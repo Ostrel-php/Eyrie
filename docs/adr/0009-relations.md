@@ -57,7 +57,7 @@ Join aliases derive from the navigation path (`"t0.user.country"`): each closure
 1. **No lazy loading.** A relation that is not loaded stays an uninitialized property: reading it throws an `Error`. An N+1 query cannot happen silently.
 2. **`include()` loads a relation:**
    - a many-to-one path (`include(fn(Order $o) => $o->user->country)`) is joined and hydrated in the same query;
-   - a one-to-many relation (`include(fn(User $u) => $u->orders)`) is loaded by a second query, `WHERE user_id IN (...)`, ordered by primary key, then grouped by parent. This avoids the row explosion of a join and runs two queries whatever the number of parents.
+   - a one-to-many relation (`include(fn(User $u) => $u->orders)`) is loaded by a second query, `WHERE user_id = ANY(...)`, ordered by primary key, then grouped by parent. This avoids the row explosion of a join and runs two queries whatever the number of parents.
 3. Without an identity map, a related entity shared by several rows is hydrated once per row.
 
 ## Consequences

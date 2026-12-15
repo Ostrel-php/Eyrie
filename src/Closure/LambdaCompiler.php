@@ -35,7 +35,7 @@ use Eyrie\Sql\SqlTranslator;
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 6;
+    private const int FORMAT = 7;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -153,6 +153,7 @@ final class LambdaCompiler
             'select' => $translator->select($lambda->body),
             'group' => $translator->select($lambda->body, 1),
             'update' => ['parts' => $translator->assignments($lambda->body)],
+            'where' => ['parts' => $translator->predicate($lambda->body)],
             default => ['parts' => $translator->expression($lambda->body)],
         };
 
