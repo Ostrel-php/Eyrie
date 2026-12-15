@@ -1,0 +1,42 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+// The migration commands, without a framework: vendor/bin/eyrie migrations:run
+
+use Eyrie\Bridge\Console\CheckSchemaCommand;
+use Eyrie\Bridge\Console\GenerateMigrationCommand;
+use Eyrie\Bridge\Console\MigrationStatusCommand;
+use Eyrie\Bridge\Console\RunMigrationsCommand;
+use Eyrie\Schema\Migrations;
+use Symfony\Component\Console\Application;
+
+// set by Composer when Eyrie is installed as a dependency
+$autoload = $GLOBALS['_composer_autoload_path'] ?? null;
+require is_string($autoload) ? $autoload : dirname(__DIR__).'/vendor/autoload.php';
+
+if (!class_exists(Application::class)) {
+    fwrite(\STDERR, "The commands of Eyrie need the Symfony console: composer require symfony/console\n");
+    exit(1);
+}
+
+$config = getcwd().'/eyrie.php';
+$migrations = is_file($config) ? require $config : null;
+if (!$migrations instanceof Migrations) {
+    fwrite(\STDERR, "$config must return the migrations: return new Eyrie\\Schema\\Migrations(\$database, __DIR__.'/migrations', [__DIR__.'/src']);\n");
+    exit(1);
+}
+
+$application = new Application('Eyrie');
+foreach ([new GenerateMigrationCommand($migrations), new RunMigrationsCommand($migrations), new MigrationStatusCommand($migrations), new CheckSchemaCommand($migrations)] as $command) {
+    $command->setName(str_replace('eyrie:', '', (string) $command->getName()));
+    $application->addCommands([$command]);
+}
+$application->run();
