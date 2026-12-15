@@ -194,6 +194,7 @@ final class SqlTranslator
                 'sum' => null !== $n->value && $this->nullable($n->value) ? self::merge('COALESCE(SUM(', $this->expression($n->value), '), 0)') : self::merge('SUM(', $this->expression($n->value ?? throw new UntranslatableExpression('A sum needs a value')), ')'),
                 default => self::merge(strtoupper($n->function).'(', $this->expression($n->value ?? throw new UntranslatableExpression('An aggregate needs a value')), ')'),
             },
+            $n instanceof E\DatabaseFunction => $this->databaseFunction($n),
             $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
@@ -254,6 +255,9 @@ final class SqlTranslator
         foreach ($n->items as $property => $value) {
             if (!\is_string($property)) {
                 throw new UntranslatableExpression('update() expects property names as keys');
+            }
+            if (\in_array($property, $meta->generated, true)) {
+                throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is computed by the database");
             }
             if (isset($meta->fields[$property])) {
                 $column = $meta->fields[$property]['column'];
@@ -398,6 +402,9 @@ final class SqlTranslator
                 'modify', 'setTimezone' => \DateTimeImmutable::class,
                 default => null,
             };
+        }
+        if ($n instanceof E\DatabaseFunction) {
+            return $n->type;
         }
         if ($n instanceof E\Conditional) {
             $type = $this->type($n->then);
@@ -552,6 +559,17 @@ final class SqlTranslator
     }
 
     /** @return Parts */
+    private function databaseFunction(E\DatabaseFunction $n): array
+    {
+        $parts = [];
+        foreach (preg_split('/\{(\d+)\}/', $n->template, -1, \PREG_SPLIT_DELIM_CAPTURE) ?: [] as $i => $text) {
+            $parts = self::merge($parts, 0 === $i % 2 ? $text : $this->expression($n->args[(int) $text]));
+        }
+
+        return $parts;
+    }
+
+    /** @return Parts */
     private function date(E\Call $n): array
     {
         $format = $n->args[1] ?? null;
@@ -671,6 +689,8 @@ final class SqlTranslator
                 default => $this->nullable($n->args[0]),
             },
             $n instanceof E\Aggregate => null !== $n->value && $this->nullable($n->value),
+            // most functions of PostgreSQL return NULL for a NULL argument
+            $n instanceof E\DatabaseFunction => $n->nullable || array_any($n->args, $this->nullable(...)),
             default => false,
         };
     }

@@ -2,6 +2,15 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Triggers** declared on an entity with `#[Trigger]`, and **functions and procedures** in `.sql` files: the migrations create them and follow their changes, body included, and `eyrie:schema:check` compares them in CI. The `functions` and `ignored_functions` options are new (ADR 0017).
+- **Values computed by the database:** a property with `#[Generated]` is never written, and read back after each write. With an expression, `#[Generated('unit_price * quantity')]`, the migrations create a computed column.
+- **Functions of the database in closures**, with `#[SqlFunction]` on a PHP function or static method, for operators too.
+- **Procedures** with `$db->call('close_month', 2026, 3)`, and functions returning rows with `$db->from(Customer::class, function: 'inactive_customers', arguments: [$since])`.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

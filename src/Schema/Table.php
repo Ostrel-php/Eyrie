@@ -21,6 +21,8 @@ final class Table
     public array $indexes = [];
     /** @var array<string, array{table: string, column: string, cascade: bool}> by column; cascade deletes the rows with their target */
     public array $foreignKeys = [];
+    /** @var array<string, string> CREATE TRIGGER statements, by name */
+    public array $triggers = [];
 
     public function __construct(public readonly string $name)
     {

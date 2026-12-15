@@ -31,4 +31,8 @@ return [
 
     // Columns left alone in the same way: 'table.column', or patterns such as '*.legacy_*'.
     'ignored_columns' => [],
+
+    // Functions and procedures of the database, one for each .sql file, and the ones whose removal is never proposed.
+    'functions' => database_path('functions'),
+    'ignored_functions' => [],
 ];

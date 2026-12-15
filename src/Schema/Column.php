@@ -15,6 +15,7 @@ final readonly class Column
 {
     /**
      * @param string       $type       normalized by ColumnType, such as `bigint`
+     * @param string|null  $generated  the expression of a column computed from its row
      * @param list<string> $compatible base types already in a database that hold the same PHP values
      */
     public function __construct(
@@ -24,6 +25,12 @@ final readonly class Column
         public ?string $default = null,
         public bool $identity = false,
         public array $compatible = [],
+        public ?string $generated = null,
     ) {
+    }
+
+    public function computedBy(?string $expression): self
+    {
+        return new self($this->name, $this->type, $this->nullable, $this->default, $this->identity, $this->compatible, $expression);
     }
 }

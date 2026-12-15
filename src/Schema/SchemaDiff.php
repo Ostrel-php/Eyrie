@@ -26,6 +26,8 @@ final class SchemaDiff
     private array $leftovers = [];
     /** @var list<string> tables without an entity */
     private array $removed = [];
+    /** @var list<string> the new tables and columns alone */
+    private array $structure = [];
 
     /**
      * @param array<string, Table> $actual   the tables of the entities, and the ones that may have lost theirs
@@ -54,16 +56,22 @@ final class SchemaDiff
         return [...$this->statements, ...$this->deferred];
     }
 
+    /** @return list<string> the new tables and columns, that new functions and triggers may use */
+    public function structure(): array
+    {
+        return $this->structure;
+    }
+
+    /** @return list<string> the columns without a property, as comments */
+    public function leftovers(): array
+    {
+        return $this->leftovers;
+    }
+
     /** @return list<string> the tables without an entity, as comments */
     public function removedTables(): array
     {
         return $this->removed;
-    }
-
-    /** @return list<string> */
-    public function all(): array
-    {
-        return [...$this->required(), ...$this->leftovers, ...$this->removed];
     }
 
     /**
@@ -105,7 +113,7 @@ final class SchemaDiff
                 $lines[] = 'UNIQUE ('.self::columns($index['columns']).')';
             }
         }
-        $this->statements[] = \sprintf("CREATE TABLE \"%s\" (\n    %s\n);", $table->name, implode(",\n    ", $lines));
+        $this->statements[] = $this->structure[] = \sprintf("CREATE TABLE \"%s\" (\n    %s\n);", $table->name, implode(",\n    ", $lines));
         foreach ($table->indexes as $index) {
             if (!$index['unique']) {
                 $this->statements[] = self::index($table, $index['columns']);
@@ -117,8 +125,8 @@ final class SchemaDiff
     {
         $added = array_diff_key($table->columns, $actual->columns);
         foreach ($added as $column) {
-            $statement = \sprintf('ALTER TABLE "%s" ADD COLUMN %s;', $table->name, $this->definition($table, $column));
-            if (!$column->nullable && null === $column->default && !$column->identity) {
+            $statement = $this->structure[] = \sprintf('ALTER TABLE "%s" ADD COLUMN %s;', $table->name, $this->definition($table, $column));
+            if (!$column->nullable && null === $column->default && !$column->identity && null === $column->generated) {
                 $statement = \sprintf("-- Fails if \"%s\" has rows: give them a value with a DEFAULT, or add the column without NOT NULL, then UPDATE and SET NOT NULL.\n", $table->name).$statement;
             }
             $this->statements[] = $statement;
@@ -149,6 +157,12 @@ final class SchemaDiff
     private function change(Table $table, Column $actual, Column $column): void
     {
         $alter = \sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" ', $table->name, $column->name);
+        if ($column->generated !== $actual->generated) {
+            $this->changeExpression($table, $actual, $column, $alter);
+            if (null !== $column->generated) {
+                return;
+            }
+        }
         if (!ColumnType::accepts($column, $actual->type)) {
             $type = self::type($column->type);
             $statement = \sprintf('%sTYPE %s USING "%s"::%2$s;', $alter, $type, $column->name);
@@ -164,6 +178,28 @@ final class SchemaDiff
                 ? $alter.'DROP NOT NULL;'
                 : \sprintf("-- Fails if a row has no value: UPDATE \"%s\" first.\n", $table->name).$alter.'SET NOT NULL;';
         }
+    }
+
+    private function changeExpression(Table $table, Column $actual, Column $column, string $alter): void
+    {
+        if (null === $column->generated) {
+            $this->statements[] = $alter.'DROP EXPRESSION;';
+
+            return;
+        }
+        $statements = [
+            \sprintf('ALTER TABLE "%s" DROP COLUMN "%s";', $table->name, $column->name),
+            \sprintf('ALTER TABLE "%s" ADD COLUMN %s;', $table->name, $this->definition($table, $column)),
+        ];
+        foreach ($table->indexes as $index) {
+            // dropped with the column; the unique constraint of a single column is in its definition
+            if (\in_array($column->name, $index['columns'], true) && !($index['unique'] && 1 === \count($index['columns']))) {
+                $statements[] = $index['unique'] ? \sprintf('ALTER TABLE "%s" ADD UNIQUE (%s);', $table->name, self::columns($index['columns'])) : self::index($table, $index['columns']);
+            }
+        }
+        $this->statements[] = null !== $actual->generated
+            ? implode("\n", $statements) // computed again from the other columns: nothing is lost
+            : \sprintf("-- \"%s\".\"%s\" becomes a computed column: this loses its current values.\n-- ", $table->name, $column->name).implode("\n-- ", $statements);
     }
 
     /** @param array<string, Column> $added */
@@ -216,6 +252,9 @@ final class SchemaDiff
         }
         if (null !== $column->default) {
             $sql .= ' DEFAULT '.$column->default;
+        }
+        if (null !== $column->generated) {
+            $sql .= " GENERATED ALWAYS AS ({$column->generated}) STORED";
         }
         if (\in_array(['columns' => [$column->name], 'unique' => true], $table->indexes, true)) {
             $sql .= ' UNIQUE';

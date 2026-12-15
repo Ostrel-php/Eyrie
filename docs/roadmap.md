@@ -82,17 +82,17 @@ See [ADR 0016](adr/0016-functions-dates-and-groups.md):
 | `TRIM` | Done: `trim()`, `ltrim()`, `rtrim()`, with or without a list of characters |
 | `SUBSTRING`, `LOCATE`, `SQRT` | Done: `mb_substr()`, `mb_strpos()`, `sqrt()` |
 | `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | Done: `->modify()`, `->diff()->days` |
-| Functions added by the application | 0.4.0 |
+| Functions added by the application | Done: `#[SqlFunction]` on a PHP function |
 | Subqueries on another entity, `ALL`, `ANY` | Later |
 
 ## Version 0.4.0: functions, procedures and triggers of the database
 
 See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 
-- [ ] Functions and procedures in `.sql` files, followed by the migrations, with their changes detected
-- [ ] Triggers declared on the entities
-- [ ] Values computed by the database read back into the entities
-- [ ] Functions of the database in closures, procedures, and functions returning rows
+- [x] Functions and procedures in `.sql` files, followed by the migrations, with their changes detected
+- [x] Triggers declared on the entities
+- [x] Values computed by the database read back into the entities
+- [x] Functions of the database in closures, procedures, and functions returning rows
 
 ## To plan
 

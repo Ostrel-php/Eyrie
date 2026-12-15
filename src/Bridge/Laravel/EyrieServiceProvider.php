@@ -49,6 +49,8 @@ final class EyrieServiceProvider extends ServiceProvider
                 self::strings($config, 'eyrie.paths'),
                 self::strings($config, 'eyrie.ignored_tables'),
                 self::strings($config, 'eyrie.ignored_columns'),
+                \is_string($config->get('eyrie.functions')) ? $config->get('eyrie.functions') : null,
+                self::strings($config, 'eyrie.ignored_functions'),
             );
         });
     }

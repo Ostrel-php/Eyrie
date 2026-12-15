@@ -1,7 +1,7 @@
 ---
 title: Migraciones
 description: Generar migraciones SQL a partir de las entidades, ejecutarlas y comprobar la base de datos en CI.
-source_blob: a71fb1453c57
+source_blob: 28f1e79045c5
 ---
 
 Eyrie compara las entidades con la base de datos y escribe la diferencia como una migración SQL. Las entidades son la única descripción del esquema.
@@ -78,6 +78,8 @@ CREATE INDEX ON "products" ("name", "price");
 
 Ejecuta las migraciones pendientes antes de generar otra. `eyrie:migrations:status` las enumera.
 
+Las funciones, los procedimientos y los triggers también forman parte de las migraciones: consulta [Funciones y triggers](database.md).
+
 ## Eliminar o renombrar una entidad
 
 Cuando ninguna entidad usa ya una tabla creada por una migración generada, la siguiente propone eliminarla, o renombrarla si una tabla nueva se le parece. Renombrar una clase renombra su tabla, salvo que `#[Entity]` defina su nombre.
@@ -121,6 +123,7 @@ return new Migrations(
     [__DIR__.'/src'],
     ignoredTables: ['sessions'],
     ignoredColumns: ['users.legacy_code'],
+    functions: __DIR__.'/database',
 );
 ```
 

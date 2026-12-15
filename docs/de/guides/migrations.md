@@ -1,7 +1,7 @@
 ---
 title: Migrationen
 description: SQL-Migrationen aus den Entitäten generieren, ausführen und die Datenbank in der CI prüfen.
-source_blob: a71fb1453c57
+source_blob: 28f1e79045c5
 ---
 
 Eyrie vergleicht die Entitäten mit der Datenbank und schreibt den Unterschied als SQL-Migration. Die Entitäten sind die einzige Beschreibung des Schemas.
@@ -78,6 +78,8 @@ CREATE INDEX ON "products" ("name", "price");
 
 Führe die ausstehenden Migrationen aus, bevor du eine weitere generierst. `eyrie:migrations:status` listet sie auf.
 
+Auch Funktionen, Prozeduren und Trigger gehören zu den Migrationen: siehe [Funktionen und Trigger](database.md).
+
 ## Eine Entität entfernen oder umbenennen
 
 Wenn keine Entität mehr eine Tabelle verwendet, die eine generierte Migration erstellt hat, schlägt die nächste vor, sie zu löschen oder umzubenennen, falls eine neue Tabelle ihr ähnelt. Wird eine Klasse umbenannt, ändert sich auch der Name ihrer Tabelle, es sei denn, `#[Entity]` legt ihn fest.
@@ -121,6 +123,7 @@ return new Migrations(
     [__DIR__.'/src'],
     ignoredTables: ['sessions'],
     ignoredColumns: ['users.legacy_code'],
+    functions: __DIR__.'/database',
 );
 ```
 

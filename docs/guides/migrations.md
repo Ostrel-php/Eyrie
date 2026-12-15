@@ -77,6 +77,8 @@ CREATE INDEX ON "products" ("name", "price");
 
 Run the pending migrations before generating another one. `eyrie:migrations:status` lists them.
 
+Functions, procedures and triggers are part of the migrations too: see [Functions and triggers](database.md).
+
 ## Removing or renaming an entity
 
 When no entity uses a table that a generated migration created, the next one proposes to drop it, or to rename it when a new table looks like it. Renaming a class renames its table, unless `#[Entity]` sets its name.
@@ -120,6 +122,7 @@ return new Migrations(
     [__DIR__.'/src'],
     ignoredTables: ['sessions'],
     ignoredColumns: ['users.legacy_code'],
+    functions: __DIR__.'/database',
 );
 ```
 

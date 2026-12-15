@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Usa Eyrie en una aplicación Symfony, con el precalentamiento de la caché, un comando de lint y un panel en el profiler.
-source_blob: ac4f442aa689
+source_blob: 928c46d8b9ab
 ---
 
 Eyrie incluye un bundle de Symfony, para Symfony 8.2 y versiones posteriores.
@@ -55,6 +55,8 @@ eyrie:
     migrations: '%kernel.project_dir%/migrations'
     ignored_tables: ['messenger_*']
     ignored_columns: ['users.legacy_code']
+    functions: '%kernel.project_dir%/database'
+    ignored_functions: []
 ```
 
 ## Usar la base de datos

@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Use o Eyrie em uma aplicação Laravel, incluindo o Octane, com o aquecimento do cache no php artisan optimize.
-source_blob: 569f07ff612e
+source_blob: f24e3555afad
 ---
 
 O Eyrie traz um service provider para o Laravel 13. O Laravel o descobre quando o pacote é instalado.
@@ -27,6 +27,8 @@ return [
     'migrations' => database_path('eyrie'),
     'ignored_tables' => ['telescope_*'],
     'ignored_columns' => ['users.legacy_code'],
+    'functions' => database_path('functions'),
+    'ignored_functions' => [],
 ];
 ```
 

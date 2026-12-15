@@ -51,13 +51,13 @@ final readonly class DatabaseSchema
     {
         $tables = [];
         foreach ($this->read(
-            'SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity
+            'SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated
             FROM pg_class c
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-            WHERE '.self::TABLES.' ORDER BY c.relname, a.attnum', $names) as [$table, $column, $type, $notNull, $default, $identity]) {
+            WHERE '.self::TABLES.' ORDER BY c.relname, a.attnum', $names) as [$table, $column, $type, $notNull, $default, $identity, $generated]) {
             $tables[$table] ??= new Table($table);
-            $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default ? null : $default, '' !== $identity);
+            $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default || '' !== $generated ? null : $default, '' !== $identity, generated: '' === $generated ? null : $default);
         }
         foreach ($this->read(
             "SELECT c.relname, i.indisprimary, i.indisunique, array_to_string(ARRAY(
@@ -86,6 +86,22 @@ final readonly class DatabaseSchema
         }
 
         return $tables;
+    }
+
+    /** An expression as PostgreSQL writes it, to compare it with the one of a column. */
+    public function expression(string $table, Column $column): string
+    {
+        $expression = '';
+        try {
+            $this->db->transaction(static function (Database $db) use ($table, $column, &$expression): void {
+                $db->pdo->exec(\sprintf('CREATE TEMP TABLE eyrie_expression (LIKE "%s"); ALTER TABLE eyrie_expression ADD COLUMN eyrie_generated %s GENERATED ALWAYS AS (%s) STORED', $table, $column->type, $column->generated));
+                $expression = (string) $db->fetchAll("SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE a.attrelid = 'eyrie_expression'::regclass AND a.attname = 'eyrie_generated'", [])[0][0];
+                throw new Rollback();
+            });
+        } catch (Rollback) {
+        }
+
+        return $expression;
     }
 
     /**

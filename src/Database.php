@@ -13,6 +13,7 @@ namespace Eyrie;
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 
 /**
@@ -66,13 +67,15 @@ final class Database
      * @template T of object
      *
      * @param class-string<T> $class
+     * @param string|null     $function  a function of the database returning rows of the table, read instead of the table
+     * @param list<mixed>     $arguments of the function
      *
      * @return Query<T, T>
      */
-    public function from(string $class): Query
+    public function from(string $class, ?string $function = null, array $arguments = []): Query
     {
         /** @var Query<T, T> $query without select(), the results are the entities */
-        $query = new Query($this, $class);
+        $query = new Query($this, $class, $function, $arguments);
 
         return $query;
     }
@@ -166,6 +169,34 @@ final class Database
         $tracker->track(...$entities);
 
         return $tracker;
+    }
+
+    /**
+     * Calls a stored procedure: `call('close_month', 2026, 3)`, or with the names of its parameters `call('close_month', year: 2026)`.
+     *
+     * @return array<string, mixed> its OUT and INOUT parameters by name, as the database returns them
+     */
+    public function call(string $procedure, mixed ...$arguments): array
+    {
+        $list = [];
+        foreach (array_keys($arguments) as $name) {
+            $list[] = \is_int($name) ? '?' : self::identifier($name).' => ?';
+        }
+        $statement = $this->run('CALL '.self::identifier($procedure).'('.implode(', ', $list).')', array_values(array_map(Converter::toDb(...), $arguments)));
+        /** @var array<string, mixed>|false $result */
+        $result = 0 === $statement->columnCount() ? [] : $statement->fetch(\PDO::FETCH_ASSOC);
+
+        return false === $result ? [] : $result;
+    }
+
+    /**
+     * The name of a function or procedure, with its schema if any, checked as it cannot be a parameter.
+     *
+     * @internal
+     */
+    public static function identifier(string $name): string
+    {
+        return 1 === preg_match('/^[a-z_][\w$]*(\.[a-z_][\w$]*)?$/i', $name) ? $name : throw new \InvalidArgumentException("\"$name\" is not the name of a function or procedure");
     }
 
     /**

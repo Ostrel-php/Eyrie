@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Eyrie in einer Symfony-Anwendung verwenden, mit dem Aufwärmen des Caches, einem Lint-Befehl und einem Profiler-Panel.
-source_blob: ac4f442aa689
+source_blob: 928c46d8b9ab
 ---
 
 Eyrie liefert ein Symfony-Bundle für Symfony 8.2 und höher.
@@ -55,6 +55,8 @@ eyrie:
     migrations: '%kernel.project_dir%/migrations'
     ignored_tables: ['messenger_*']
     ignored_columns: ['users.legacy_code']
+    functions: '%kernel.project_dir%/database'
+    ignored_functions: []
 ```
 
 ## Die Datenbank verwenden

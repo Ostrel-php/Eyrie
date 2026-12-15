@@ -33,6 +33,7 @@ final class Metadata
      * @param array<string, Relation> $relations
      * @param string                  $id        property of the primary key
      * @param string|null             $version   property of the version, checked on write
+     * @param list<string>            $generated properties computed by the database
      */
     private function __construct(
         public readonly string $class,
@@ -41,6 +42,7 @@ final class Metadata
         public readonly array $relations,
         public readonly string $id,
         public readonly ?string $version,
+        public readonly array $generated,
     ) {
     }
 
@@ -82,7 +84,7 @@ final class Metadata
         $entity = ($r->getAttributes(Entity::class)[0] ?? null)?->newInstance()
             ?? throw new MappingException("$class has no #[Entity] attribute");
 
-        $fields = $relations = [];
+        $fields = $relations = $generated = [];
         $id = $version = null;
         foreach ($r->getProperties() as $p) {
             if ($p->isStatic()) {
@@ -125,6 +127,9 @@ final class Metadata
                     'type' => $typeName,
                     'nullable' => $type->allowsNull(),
                 ];
+                if ([] !== $p->getAttributes(Generated::class)) {
+                    $generated[] = $p->name;
+                }
                 if ([] !== $p->getAttributes(PrimaryKey::class)) {
                     $id = $p->name;
                 }
@@ -135,7 +140,7 @@ final class Metadata
         }
         $id ??= isset($fields['id']) ? 'id' : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[PrimaryKey]");
 
-        return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $relations, $id, $version);
+        return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $relations, $id, $version, $generated);
     }
 
     /** @phpstan-assert-if-true class-string $class */

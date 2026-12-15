@@ -42,10 +42,16 @@ final class Query
     private ?int $limit = null;
     private int $offset = 0;
 
-    /** @param class-string<E> $class */
+    /**
+     * @param class-string<E> $class
+     * @param string|null     $function  read instead of the table: see Database::from()
+     * @param list<mixed>     $arguments
+     */
     public function __construct(
         private readonly Database $db,
         private readonly string $class,
+        private readonly ?string $function = null,
+        private readonly array $arguments = [],
     ) {
     }
 
@@ -229,7 +235,7 @@ final class Query
         $query = null === $predicate ? $this : $this->where($predicate);
         $meta = Metadata::for($this->class);
         $c = $query->clauses();
-        $value = $this->db->fetchAll('SELECT EXISTS (SELECT 1 FROM "'.$meta->table.'" t0'.$query->tail($c).')', $c['params'])[0][0] ?? false;
+        $value = $this->db->fetchAll('SELECT EXISTS (SELECT 1 FROM '.$this->source($meta).$query->tail($c).')', $c['params'])[0][0] ?? false;
 
         return true === Converter::fromDb($value, 'bool');
     }
@@ -350,12 +356,12 @@ final class Query
         $meta = Metadata::for($this->class);
         $table = '"'.$meta->table.'" AS t0';
         $c = $this->clauses();
-        if ([] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset) {
+        if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset) {
             return [$table, $c['where'], $c['params']];
         }
         $id = 't0."'.$meta->idColumn().'"';
 
-        return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM "'.$meta->table.'" t0'.$this->tail($c).')', $c['params']];
+        return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
     }
 
     /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>} */
@@ -378,7 +384,7 @@ final class Query
         }
         $c = $this->clauses($joins);
 
-        return ['SELECT '.$select.' FROM "'.$meta->table.'" t0'.$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads];
+        return ['SELECT '.$select.' FROM '.$this->source($meta).$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads];
     }
 
     /**
@@ -402,12 +408,18 @@ final class Query
         $c = $this->clauses($joins + array_fill_keys($artifact['joins'], true));
 
         return [
-            'SELECT '.$select.' FROM "'.Metadata::for($this->class)->table.'" t0'.$this->tail($c).' GROUP BY 1',
+            'SELECT '.$select.' FROM '.$this->source(Metadata::for($this->class)).$this->tail($c).' GROUP BY 1',
             [...$params, ...$c['params']],
             $artifact['plan'] ?? throw new \LogicException('A projection has a plan'),
             $slots,
             $keyType,
         ];
+    }
+
+    /** The table, or the function that returns its rows: its arguments come first in the parameters of clauses(). */
+    private function source(Metadata $meta): string
+    {
+        return null === $this->function ? "\"{$meta->table}\" t0" : Database::identifier($this->function).'('.implode(', ', array_fill(0, \count($this->arguments), '?')).') t0';
     }
 
     /**
@@ -435,7 +447,7 @@ final class Query
             $joins += array_fill_keys($artifact['joins'], true);
         }
 
-        return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...$whereParams, ...$orderParams]];
+        return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...array_map(Converter::toDb(...), $this->arguments), ...$whereParams, ...$orderParams]];
     }
 
     /**
@@ -656,7 +668,7 @@ final class Query
             $joins = array_fill_keys($artifact['joins'], true);
         }
         $c = $this->clauses($joins);
-        $sql = 'SELECT '.$function.' FROM (SELECT '.$select.' AS v FROM "'.$meta->table.'" t0'.$this->tail($c).') s';
+        $sql = 'SELECT '.$function.' FROM (SELECT '.$select.' AS v FROM '.$this->source($meta).$this->tail($c).') s';
 
         return [$this->db->fetchAll($sql, [...$params, ...$c['params']])[0][0] ?? null, $type];
     }

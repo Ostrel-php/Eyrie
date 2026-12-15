@@ -26,6 +26,8 @@ return [
     'migrations' => database_path('eyrie'),
     'ignored_tables' => ['telescope_*'],
     'ignored_columns' => ['users.legacy_code'],
+    'functions' => database_path('functions'),
+    'ignored_functions' => [],
 ];
 ```
 

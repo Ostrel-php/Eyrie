@@ -70,17 +70,18 @@ final readonly class Persister
     {
         $values = '('.self::placeholders(\count($columns)).')';
         $sql = [] === $columns
-            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES RETURNING "%s"', $meta->table, $meta->idColumn())
-            : \sprintf('INSERT INTO "%s" ("%s") VALUES %s RETURNING "%s"', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)), $meta->idColumn());
+            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES RETURNING %s', $meta->table, self::returning([$meta->id, ...$meta->generated], $meta))
+            : \sprintf('INSERT INTO "%s" ("%s") VALUES %s RETURNING %s', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)), self::returning([$meta->id, ...$meta->generated], $meta));
         $params = [];
         foreach ($batch as [, $row]) {
             array_push($params, ...array_values($row));
         }
         // PostgreSQL returns the rows of INSERT ... VALUES in the order of the values
-        $ids = $this->db->fetchAll($sql, $params);
+        $rows = $this->db->fetchAll($sql, $params);
         foreach (array_values($batch) as $i => [$entity]) {
+            self::assign($entity, $meta, \array_slice($rows[$i] ?? [], 1));
             if (!\array_key_exists($meta->id, Hydrator::values($entity))) {
-                Hydrator::assign($entity, $meta->id, Converter::fromDb($ids[$i][0] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key"), $meta->fields[$meta->id]['type']));
+                Hydrator::assign($entity, $meta->id, Converter::fromDb($rows[$i][0] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key"), $meta->fields[$meta->id]['type']));
             }
         }
     }
@@ -127,7 +128,15 @@ final readonly class Persister
         }
         $set = implode(', ', array_map(static fn (string $column) => "\"$column\" = ?", array_keys($row)));
         [$where, $params] = self::identity($entity, $meta, $version);
-        $updated = $this->db->execute(\sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where), [...array_values($row), ...$params]);
+        $sql = \sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where);
+        $params = [...array_values($row), ...$params];
+        if ([] === $meta->generated) {
+            $updated = $this->db->execute($sql, $params);
+        } else {
+            $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($meta->generated, $meta), $params);
+            $updated = \count($rows);
+            self::assign($entity, $meta, $rows[0] ?? []);
+        }
         if (null !== $version) {
             if (0 === $updated) {
                 throw new StaleEntityException($entity, self::id($entity));
@@ -240,7 +249,7 @@ final readonly class Persister
         $values = Hydrator::values($entity);
         $row = [];
         foreach ($meta->fields as $property => $field) {
-            if (\array_key_exists($property, $values)) {
+            if (\array_key_exists($property, $values) && !\in_array($property, $meta->generated, true)) {
                 $row[$field['column']] = Converter::toDb($values[$property]);
             }
         }
@@ -260,6 +269,25 @@ final readonly class Persister
         $id = Hydrator::values($entity)[$meta->id] ?? null;
 
         return \is_int($id) || \is_string($id) ? $id : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
+    }
+
+    /** @param list<string> $properties */
+    private static function returning(array $properties, Metadata $meta): string
+    {
+        return implode(', ', array_map(static fn (string $property) => '"'.$meta->fields[$property]['column'].'"', $properties));
+    }
+
+    /**
+     * Gives an entity the values that the database computed.
+     *
+     * @param list<int|float|string|bool|null> $values in the order of Metadata::$generated
+     */
+    private static function assign(object $entity, Metadata $meta, array $values): void
+    {
+        foreach ($values as $i => $value) {
+            $property = $meta->generated[$i];
+            Hydrator::assign($entity, $property, Converter::fromDb($value, $meta->fields[$property]['type']));
+        }
     }
 
     private static function placeholders(int $count): string

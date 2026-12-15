@@ -13,6 +13,7 @@ namespace Eyrie\Closure;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression;
 use Eyrie\Expression\Op;
+use Eyrie\Mapping\SqlFunction;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp;
@@ -274,6 +275,10 @@ final class LambdaParser
 
     private function convert(Expr $e): Expression\Node
     {
+        $function = $e instanceof Expr\StaticCall || $e instanceof Expr\FuncCall ? $this->databaseFunction($e) : null;
+        if (null !== $function) {
+            return $function; // even without the entity: its PHP body may do nothing
+        }
         if (!$this->dependsOnParam($e)) {
             return $this->local($e);
         }
@@ -347,6 +352,82 @@ final class LambdaParser
         }
 
         return new Expression\Member($scope, $path);
+    }
+
+    /** A function of the application with #[SqlFunction], null for any other one. */
+    private function databaseFunction(Expr\StaticCall|Expr\FuncCall $e): ?Expression\DatabaseFunction
+    {
+        $reflection = $e instanceof Expr\StaticCall ? $this->staticMethod($e) : $this->userFunction($e);
+        $attribute = ($reflection?->getAttributes(SqlFunction::class)[0] ?? null)?->newInstance();
+        if (null === $reflection || null === $attribute) {
+            return null;
+        }
+        $positions = array_flip(array_map(static fn (\ReflectionParameter $parameter) => $parameter->name, $reflection->getParameters()));
+        $args = [];
+        foreach ($e->getRawArgs() as $i => $arg) {
+            if (!$arg instanceof Node\Arg || $arg->unpack) {
+                throw $this->untranslatable('Spread and placeholder arguments are not supported', $e);
+            }
+            $args[null === $arg->name ? $i : $positions[$arg->name->toString()] ?? throw $this->untranslatable("Unknown argument {$arg->name}", $e)] = $this->convert($arg->value);
+        }
+        ksort($args);
+        if (!array_is_list($args)) {
+            throw $this->untranslatable('An argument is missing before another one', $e);
+        }
+
+        if (null !== $attribute->name) {
+            if (1 !== preg_match('/^[a-z_][\w$]*(\.[a-z_][\w$]*)?$/i', $attribute->name)) {
+                throw $this->untranslatable("\"{$attribute->name}\" is not the name of a function", $e);
+            }
+            $template = $attribute->name.'('.implode(', ', array_map(static fn (int $i) => '{'.$i.'}', array_keys($args))).')';
+        } else {
+            $template = "({$attribute->expression})";
+        }
+        preg_match_all('/\{(\d+)\}/', $template, $used);
+        if (array_any($used[1], static fn (string $i) => !isset($args[(int) $i]))) {
+            throw $this->untranslatable('The expression of #[SqlFunction] uses an argument that is not given', $e);
+        }
+        $type = $reflection->getReturnType();
+
+        return new Expression\DatabaseFunction(
+            $template,
+            $type instanceof \ReflectionNamedType && !\in_array($type->getName(), ['mixed', 'array', 'object', 'iterable'], true) ? $type->getName() : null,
+            null === $type || $type->allowsNull(),
+            $args,
+        );
+    }
+
+    private function staticMethod(Expr\StaticCall $e): ?\ReflectionMethod
+    {
+        if (!$e->class instanceof Node\Name || !$e->name instanceof Node\Identifier) {
+            return null;
+        }
+        $class = $e->class->toString();
+        if (\in_array(strtolower($class), ['self', 'static'], true)) {
+            $node = $e;
+            do {
+                $node = $node->getAttribute('parent');
+            } while ($node instanceof Node && !$node instanceof Node\Stmt\ClassLike);
+            $class = $node instanceof Node\Stmt\ClassLike ? (string) $node->namespacedName : '';
+        }
+
+        return method_exists($class, $e->name->toString()) ? new \ReflectionMethod($class, $e->name->toString()) : null;
+    }
+
+    private function userFunction(Expr\FuncCall $e): ?\ReflectionFunction
+    {
+        if (!$e->name instanceof Node\Name) {
+            return null;
+        }
+        // an unqualified name is first the one of the namespace
+        $local = $e->name->getAttribute('namespacedName');
+        foreach ([$local instanceof Node\Name ? $local->toString() : '', $e->name->toString()] as $name) {
+            if (\function_exists($name)) {
+                return new \ReflectionFunction($name);
+            }
+        }
+
+        return null;
     }
 
     /** A result of groupBy() that is not an object: `$row['total']` of an array, or the parameter itself of a single value. */

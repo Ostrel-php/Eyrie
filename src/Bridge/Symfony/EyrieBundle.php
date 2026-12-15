@@ -63,6 +63,14 @@ final class EyrieBundle extends AbstractBundle
                     ->info('Tables left alone by the migrations and the schema check: names or patterns, such as "messenger_*".')
                     ->scalarPrototype()->end()
                 ->end()
+                ->scalarNode('functions')
+                    ->info('Directory of the functions and procedures of the database, one for each .sql file.')
+                    ->defaultValue('%kernel.project_dir%/database')
+                ->end()
+                ->arrayNode('ignored_functions')
+                    ->info('Functions and triggers whose removal is never proposed: names or patterns.')
+                    ->scalarPrototype()->end()
+                ->end()
                 ->arrayNode('ignored_columns')
                     ->info('Columns left alone by the migrations and the schema check: "table.column", or patterns such as "*.legacy_*".')
                     ->scalarPrototype()->end()
@@ -70,7 +78,7 @@ final class EyrieBundle extends AbstractBundle
             ->end();
     }
 
-    /** @param array{url: string, persistent: bool, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>} $config */
+    /** @param array{url: string, persistent: bool, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>, functions: string|null, ignored_functions: list<string>} $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $services = $container->services();
@@ -94,7 +102,7 @@ final class EyrieBundle extends AbstractBundle
             ->args([$config['paths']])
             ->tag('console.command');
 
-        $services->set(Migrations::class)->args([service(Database::class), $config['migrations'], $config['paths'], $config['ignored_tables'], $config['ignored_columns']]);
+        $services->set(Migrations::class)->args([service(Database::class), $config['migrations'], $config['paths'], $config['ignored_tables'], $config['ignored_columns'], $config['functions'], $config['ignored_functions']]);
         foreach ([GenerateMigrationCommand::class, RunMigrationsCommand::class, MigrationStatusCommand::class, CheckSchemaCommand::class] as $command) {
             $services->set($command)->args([service(Migrations::class)])->tag('console.command');
         }

@@ -14,8 +14,10 @@ use Eyrie\Closure\Warmer;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Column as ColumnAttribute;
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Generated;
 use Eyrie\Mapping\Index;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Mapping\Trigger;
 use Eyrie\Mapping\Unique;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
@@ -121,7 +123,8 @@ final class EntitySchema
             if (isset($meta->fields[$name])) {
                 $field = $meta->fields[$name];
                 $columns[$name] = $field['column'];
-                $table->columns[$field['column']] = self::column($meta, $name, $field['column'], $field['nullable'], $attribute);
+                $expression = ($property->getAttributes(Generated::class)[0] ?? null)?->newInstance()->expression;
+                $table->columns[$field['column']] = self::column($meta, $name, $field['column'], $field['nullable'], $attribute)->computedBy($expression);
             } elseif ('many-to-one' === ($relation['kind'] ?? null)) {
                 $target = Metadata::for($relation['target']);
                 $columns[$name] = $relation['column'];
@@ -143,6 +146,22 @@ final class EntitySchema
                     $attribute->newInstance()->properties,
                 ), $unique);
             }
+        }
+        foreach ($class->getAttributes(Trigger::class) as $attribute) {
+            $trigger = $attribute->newInstance();
+            if (isset($table->triggers[$trigger->name])) {
+                throw new MappingException("{$meta->class} has two triggers named {$trigger->name}: give them a name");
+            }
+            $table->triggers[$trigger->name] = \sprintf(
+                "CREATE OR REPLACE TRIGGER \"%s\" %s %s ON \"%s\"\n    FOR EACH %s%s EXECUTE FUNCTION %s();",
+                $trigger->name,
+                [] === $trigger->before ? 'AFTER' : 'BEFORE',
+                strtoupper(implode(' OR ', [...$trigger->before, ...$trigger->after])),
+                $meta->table,
+                strtoupper($trigger->each),
+                null === $trigger->when ? '' : " WHEN ({$trigger->when})",
+                $trigger->function,
+            );
         }
         foreach (array_keys($table->foreignKeys) as $column) {
             $table->addIndex([$column], false); // PostgreSQL does not index the foreign keys by itself

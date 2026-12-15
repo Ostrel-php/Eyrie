@@ -14,7 +14,7 @@ The [Trigger Mapping Bundle][article] answers a part of it for Doctrine: an attr
 
 ### The SQL is in files
 
-Functions and procedures are written in `.sql` files, in a `database/` directory next to the migrations, one `CREATE OR REPLACE` statement for each:
+Functions and procedures are written in `.sql` files, in a `database/` directory (`functions` in the configuration), one `CREATE OR REPLACE` statement for each:
 
 ```sql
 -- database/set_line_total.sql
@@ -44,7 +44,7 @@ Eyrie writes the `CREATE TRIGGER`: the options are `before` or `after` with the 
 
 ### A change is detected by PostgreSQL itself
 
-`eyrie:migrations:generate` and `eyrie:schema:check` run the files and the triggers in a transaction that is always rolled back, and compare `pg_get_functiondef()` and `pg_get_triggerdef()` before and after. Nothing has to parse SQL, and everything counts: the body, the type of the arguments, the options.
+`eyrie:migrations:generate` and `eyrie:schema:check` run the files and the triggers in a transaction that is always rolled back, and compare `pg_get_functiondef()` and `pg_get_triggerdef()` before and after. Nothing has to parse SQL, and everything counts: the body, the type of the arguments, the options. The files that fail are tried again after the others: one can use a function of another, whatever their names. What still fails is reported with the error of PostgreSQL.
 
 What changed is copied into the next migration, after the tables that it may use. An object that was created by a generated migration and has no file any more is proposed for removal, as a comment, like a table without an entity. `ignored_tables` does not apply to them; a new `ignored_functions` does.
 
@@ -92,6 +92,8 @@ $inactive = $db->from(Customer::class, function: 'inactive_customers', arguments
 
 ## Consequences
 
+- Triggers need PostgreSQL 14, the first version with `CREATE OR REPLACE TRIGGER`.
+- The new tables and columns are created in the cancelled transaction, for the functions that use them, but not the indexes nor the changes of type, which may take long on a large table.
 - The attributes `#[Trigger]`, `#[Generated]` and `#[SqlFunction]`, and the `database/` directory, enter the public API ([ADR 0014](0014-public-api-and-compatibility.md)).
 - The check needs the right to create functions and triggers, and locks the tables of the triggers for the time of its transaction: it is meant for development and CI, not for production under load.
 - PostgreSQL refuses to change the return type of a function with `CREATE OR REPLACE`: the migration then needs a `DROP FUNCTION`, left to the developer.
