@@ -16,6 +16,14 @@ Like Ostrel ([Ostrel ADR 0004][ostrel-adr]), Eyrie must run on php-fpm and on Fr
 
 Running the failed statement again, as Laravel does, was rejected: a write whose answer was lost may have been committed. A check costs one round trip after an idle second, nothing on a busy worker, and is the same for reads, writes and transactions.
 
+### Persistent connections on php-fpm (0.3.0)
+
+On php-fpm, each request opens its connection: 5 ms measured in the trial application, more than the work of the ORM on most pages. With `persistent: true` in the configuration of the bridges, or `PDO::ATTR_PERSISTENT` in the closure given to `Database`, a process keeps its connection for the next request.
+
+PDO rolls back an open transaction between two requests, but keeps everything else, such as a `SET`, and does not notice that the server closed the connection. Eyrie sends `DISCARD ALL` when it takes a persistent connection: one round trip, 0.2 ms, both resets the session and checks the connection, which is opened again when it is lost. Both were checked on php 8.5.
+
+It stays an option, off by default: PostgreSQL then keeps one connection for each php-fpm process, which its `max_connections` must allow.
+
 ## Consequences
 
 - A cache that could grow with the requests (for example, keyed by values) is not allowed.

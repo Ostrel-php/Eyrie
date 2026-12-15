@@ -64,38 +64,42 @@
 - [x] Fixes found by the trial: typed sums in `groupBy()`, link tables and foreign keys read without a useless join
 - [x] Release 0.2.2
 
-## Next
+## Version 0.3.0: functions, dates and groups
 
-What the trial showed to be missing:
+See [ADR 0016](adr/0016-functions-dates-and-groups.md):
 
-- [ ] Persistent connections, for php-fpm: opening one for each request costs more than the ORM
-- [ ] Order and filter groups by their result, such as the ten best sellers (`HAVING`, `ORDER BY SUM(...)`)
-- [ ] Group by month or by day
-- [ ] Refer to an entity by its primary key without loading it
-- [ ] Two closures with the same parameters and variables on the same line
-
-Functions and operators, at least those of [DQL][dql], written with their PHP equivalent:
+- [ ] Persistent connections, for php-fpm ([ADR 0005](adr/0005-runtimes.md))
+- [ ] The missing functions of [DQL][dql], with their PHP equivalent (table below), and `trim()` as in PHP
+- [ ] Group by month or by day, in the time zone of PHP
+- [ ] Order and filter groups by their result, such as the ten best sellers
 
 | DQL | Eyrie |
 |---|---|
 | `ABS`, `CONCAT`, `LENGTH`, `LOWER`, `UPPER`, `MOD`, `SIZE`, `IDENTITY` | Done: `abs()`, `.`, `mb_strlen()`, `strtolower()`, `strtoupper()`, `%`, `count()`, `$o->customer->id` |
 | `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `EXISTS` on a relation | Done: `>= && <=`, `in_array()`, `str_contains()` and others, `=== null`, `array_any()` |
-| `COUNT`, `SUM`, `MIN`, `MAX`, `AVG` | Done, except the average of a group |
-| `TRIM` | Partial: `trim()` only removes spaces, where PHP also removes tabs and line breaks; no `ltrim()`, `rtrim()` nor list of characters |
-| `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP` | Computed by PHP: `new \DateTimeImmutable()` |
-| `SUBSTRING`, `LOCATE`, `SQRT` | Missing: `mb_substr()`, `mb_strpos()`, `sqrt()` |
-| `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | Missing on a column: `->modify()`, `->diff()` |
-| Subqueries on another entity, `ALL`, `ANY` | Missing |
-| Functions added by the application | Missing |
+| `COUNT`, `SUM`, `MIN`, `MAX`, `AVG` | Done; the average of a group is `array_sum(...) / count(...)` |
+| `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP` | Done: `new \DateTimeImmutable()`, computed by PHP |
+| `TRIM` | 0.3.0: `trim()` only removes spaces for now; `ltrim()`, `rtrim()` and lists of characters |
+| `SUBSTRING`, `LOCATE`, `SQRT` | 0.3.0: `mb_substr()`, `mb_strpos()`, `sqrt()` |
+| `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | 0.3.0: `->modify()`, `->diff()->days` |
+| Functions added by the application | 0.4.0 |
+| Subqueries on another entity, `ALL`, `ANY` | Later |
 
-To design, each with its ADR:
+## Version 0.4.0: functions, procedures and triggers of the database
 
-- [ ] Functions of the database callable in closures, stored procedures, and their SQL in the migrations
-- [ ] Triggers: declared with the entities, kept in the migrations, with their changes detected, and the values they compute read back into the entities
+See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 
-Ostrel:
+- [ ] Functions and procedures in `.sql` files, followed by the migrations, with their changes detected
+- [ ] Triggers declared on the entities
+- [ ] Values computed by the database read back into the entities
+- [ ] Functions of the database in closures, procedures, and functions returning rows
 
-- [ ] Cursor pagination, nested filter objects
+## To plan
+
+- [ ] Refer to an entity by its primary key without loading it
+- [ ] Two closures with the same parameters and variables on the same line
+- [ ] Subqueries on an entity without a relation: `ALL`, `ANY`, `IN (SELECT ...)`
+- [ ] Ostrel: cursor pagination, nested filter objects
 
 ## Known limits
 
