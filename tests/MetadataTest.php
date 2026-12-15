@@ -17,8 +17,10 @@ use Eyrie\Mapping\Index;
 use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Mapping\ReferencedBy;
+use Eyrie\Mapping\ValueObject;
 use Eyrie\Mapping\Version;
 use Eyrie\Tests\Fixtures\Category;
+use Eyrie\Tests\Fixtures\Email;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class MetadataTest extends TestCase
@@ -39,13 +41,14 @@ final class MetadataTest extends TestCase
     {
         $entity = new #[Entity] class {
             public int $id = 1;
-            public ?\stdClass $tags = null;
+            /** @var list<string>|null */
+            public ?array $tags = null;
         };
         self::assertNull(Hydrator::for($entity::class)([1, null])->tags);
 
         $this->expectException(MappingException::class);
-        $this->expectExceptionMessageMatches('/::\$tags: a column cannot be read into the type stdClass/');
-        Hydrator::for($entity::class)([1, '{}']);
+        $this->expectExceptionMessageMatches('/::\$tags: the column does not hold JSON/');
+        Hydrator::for($entity::class)([1, '{a,b}']);
     }
 
     /** @return iterable<string, array{object, string}> */
@@ -67,6 +70,31 @@ final class MetadataTest extends TestCase
             #[LinkedBy(Category::class, table: 'links', column: 'category_id')]
             public array $categories;
         }, 'set column and targetColumn'];
+        yield 'object that is not a value' => [new #[Entity] class {
+            public int $id;
+            public \stdClass $data;
+        }, '$data: a stdClass cannot be stored in a column. Add #[ValueObject]'];
+        yield 'enum without values' => [new #[Entity] class {
+            public int $id;
+            public \Random\IntervalBoundary $boundary;
+        }, 'cannot be stored in a column'];
+        yield 'value object without its method' => [new #[Entity] class {
+            public int $id;
+            #[ValueObject(from: 'of')]
+            public \stdClass $data;
+        }, 'needs of() and __toString'];
+        yield 'value object that is not a class' => [new #[Entity] class {
+            public int $id;
+            #[ValueObject(from: 'of')]
+            public string $data;
+        }, 'is for a property typed with a class, not string'];
+        yield 'two conversions of a class' => [new #[Entity] class {
+            public int $id;
+            #[ValueObject(from: '__construct', to: 'value')]
+            public Email $first;
+            #[ValueObject(from: '__construct', to: 'domain')]
+            public Email $second;
+        }, 'two different #[ValueObject]'];
         yield 'version that is not an int' => [new #[Entity] class {
             public int $id;
             #[Version]

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo dados
 description: Insira, atualize e exclua entidades, altere muitas linhas de uma vez, rastreie alterações e use transações.
-source_blob: 83ea974cd6b9
+source_blob: 9f42722db83e
 ---
 
 O Eyrie grava apenas o que você pede, quando você pede: não há nenhuma unit of work fazendo o flush de todas as entidades carregadas.
@@ -39,6 +39,18 @@ final class Country
     }
 }
 ```
+
+## Referenciando uma entidade sem carregá-la
+
+`reference()` fornece uma entidade da qual só se conhece a chave primária, para gravar uma relação ou excluir uma linha:
+
+```php
+$customer = $db->reference(Customer::class, 5);   // no query
+$db->insert(new Order($customer, amount: 120));
+$db->delete($db->reference(Order::class, 42));
+```
+
+Ler outra propriedade de uma referência, ou atualizá-la, lança uma exceção: nada é carregado sem você saber. Uma chave que não existe é recusada pela chave estrangeira do banco de dados.
 
 ## Ligando entidades
 

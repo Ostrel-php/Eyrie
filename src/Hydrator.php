@@ -39,12 +39,35 @@ final class Hydrator
         return self::$hydrators[$class] ??= self::build(Metadata::for($class));
     }
 
+    /**
+     * An entity of which only the primary key is known: reading another property throws.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return T
+     */
+    public static function reference(string $class, int|string|object $id): object
+    {
+        $meta = Metadata::for($class);
+        $type = $meta->fields[$meta->id]['type'];
+        if (!\is_object($id)) {
+            $id = Converter::fromDb($id, $type);
+        }
+        $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new \LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
+        new \ReflectionProperty($class, $meta->id)->setRawValueWithoutLazyInitialization($reference, $id);
+
+        return $reference;
+    }
+
     /** Sets a property, including a private or readonly one: used to attach the loaded relations. */
     public static function assign(object $entity, string $property, mixed $value): void
     {
         self::accessors($entity::class)[0]($entity, $property, $value);
     }
 
+    /** The value of a property, null when it is not initialized. */
     public static function read(object $entity, string $property): mixed
     {
         return self::accessors($entity::class)[1]($entity, $property);
@@ -75,7 +98,7 @@ final class Hydrator
                 \Closure::bind(static function (object $entity, string $property, mixed $value) use ($hooked): void {
                     isset($hooked[$property]) ? $hooked[$property]->setRawValue($entity, $value) : $entity->$property = $value;
                 }, null, $class),
-                \Closure::bind(static fn (object $entity, string $property): mixed => isset($hooked[$property]) ? $hooked[$property]->getRawValue($entity) : $entity->$property, null, $class),
+                \Closure::bind(static fn (object $entity, string $property): mixed => isset($hooked[$property]) ? ($hooked[$property]->isInitialized($entity) ? $hooked[$property]->getRawValue($entity) : null) : $entity->$property ?? null, null, $class),
                 [] === $hooked ? $values : self::rawValues(...),
             ];
         }

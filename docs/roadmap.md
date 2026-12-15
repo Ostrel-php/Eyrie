@@ -106,11 +106,13 @@ See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 
 ## Version 0.5.0: types and references
 
-- [ ] JSON columns: an `array` property stored as `jsonb`
-- [ ] Value objects as properties, such as `Uuid` or `Money`, with a converter
-- [ ] Refer to an entity by its primary key without loading it, to write a relation
-- [ ] Compare a relation with an entity: `$o->customer === $customer`, `in_array($o->customer, $customers, true)`
-- [ ] `array_any()` and `array_all()` on a list of values, for a number of conditions known at run time: `array_any($words, fn($w) => str_contains($p->name, $w))`
+See [ADR 0018](adr/0018-property-types-and-references.md):
+
+- [x] JSON columns: an `array` property stored as `jsonb`
+- [x] Value objects as properties, such as `Uuid` or `Money`, with a converter
+- [x] Refer to an entity by its primary key without loading it, to write a relation
+- [x] Compare a relation with an entity: `$o->customer === $customer`, `in_array($o->customer, $customers, true)`
+- [x] `array_any()` and `array_all()` on a list of values, for a number of conditions known at run time: `array_any($words, fn($w) => str_contains($p->name, $w))`
 
 ## Version 0.6.0: queries
 

@@ -121,6 +121,9 @@ final class Metadata
                 }
                 $relations[$p->name] = ['kind' => 'many-to-one', 'target' => $typeName, 'column' => $foreignKey->column ?? self::snake($p->name).'_id', 'nullable' => $type->allowsNull()];
             } else {
+                if (!Converter::supports($typeName, ($p->getAttributes(ValueObject::class)[0] ?? null)?->newInstance())) {
+                    throw new MappingException("{$class}::\${$p->name}: a $typeName cannot be stored in a column. Add #[ValueObject] to the property, or to its class");
+                }
                 $column = ($p->getAttributes(Column::class)[0] ?? null)?->newInstance();
                 $fields[$p->name] = [
                     'column' => $column->name ?? self::snake($p->name),

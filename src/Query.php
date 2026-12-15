@@ -602,11 +602,9 @@ final class Query
         if ([] === $parents) {
             return;
         }
-        $key = Metadata::for($load['owner'])->id;
         $ids = [];
         foreach ($parents as $parent) {
-            $id = Hydrator::read($parent, $key);
-            $ids[] = \is_int($id) || \is_string($id) ? $id : throw new \LogicException('Only int and string primary keys are supported');
+            $ids[] = Persister::id($parent);
         }
         $query = new self($this->db, $load['relation']['target']);
         $query->includes = $load['includes'];

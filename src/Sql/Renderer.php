@@ -65,7 +65,26 @@ final class Renderer
                 self::substring($part[1], $part[2], $part[3], $slots, $sql, $params);
                 continue;
             }
-            $value = Converter::toDb($slots[$part[1]]);
+            if ('each' === $part[0]) {
+                /** @var list<list<mixed>> $elements the values captured by the condition, for each element of the list */
+                $elements = $slots[$part[1]];
+                foreach ($elements as $i => $values) {
+                    $sql .= 0 === $i ? '(' : ('any' === $part[2] ? ' OR ' : ' AND ');
+                    self::render($part[3], $values, $sql, $params);
+                }
+                $sql .= [] === $elements ? ('any' === $part[2] ? 'FALSE' : 'TRUE') : ')';
+                continue;
+            }
+            if ('key' === $part[0]) {
+                $sql .= '?';
+                $params[] = Converter::key($slots[$part[1]], $part[2]);
+                continue;
+            }
+            $value = match (true) {
+                'in' === $part[0] => null, // a list: converted below, element by element
+                'eq' === $part[0] && isset($part[5]) => Converter::key($slots[$part[1]], $part[5]),
+                default => Converter::toDb($slots[$part[1]]),
+            };
             switch ($part[0]) {
                 case 'p':
                     $sql .= '?';
@@ -96,7 +115,8 @@ final class Renderer
                     break;
                 case 'in':
                     // one array parameter: no limit on the size of the list, and the same SQL for every size
-                    $values = array_map(Converter::toDb(...), (array) $slots[$part[1]]);
+                    $entity = $part[3] ?? null;
+                    $values = array_map(null === $entity ? Converter::toDb(...) : static fn (mixed $v) => Converter::key($v, $entity), (array) $slots[$part[1]]);
                     $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
                     self::render($part[2], $slots, $sql, $params);

@@ -1,7 +1,7 @@
 ---
 title: Relaciones
 description: Mapea las relaciones entre entidades, navega por ellas en las consultas y cárgalas.
-source_blob: be24b3b9f85e
+source_blob: b0c276b29b88
 ---
 
 Eyrie mapea las relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas navegan por ellas con PHP simple, e `include()` las carga.
@@ -87,6 +87,13 @@ Las relaciones también se pueden usar en `orderBy()` y `select()`:
 
 ```php
 $db->from(User::class)->select(fn(User $u) => ['email' => $u->email, 'orders' => count($u->orders)]);
+```
+
+Una relación se compara con una entidad, o con una referencia, por clave primaria:
+
+```php
+$db->from(Order::class)->where(fn(Order $o) => $o->user === $user);
+$db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true));
 ```
 
 ## Cargar relaciones

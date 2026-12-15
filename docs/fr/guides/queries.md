@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: afae5cc55233
+source_blob: 48897de04c67
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -28,6 +28,13 @@ Pour un `OR`, écrivez `||` dans une même closure. Ce qui ne dépend pas de l'e
 ```php
 ->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
 ->where(fn(User $u) => $search === null || str_contains($u->email, $search))
+```
+
+Quand le nombre de conditions n'est connu qu'à l'exécution, `array_any()` en répète une pour chaque élément d'une liste avec `OR`, et `array_all()` avec `AND` :
+
+```php
+->where(fn(Product $p) => array_any($words, fn(string $w) => str_contains($p->name, $w)))
+// WHERE (name LIKE ? OR name LIKE ?)
 ```
 
 Les variables utilisées par la closure sont lues à l'exécution de la requête et envoyées comme paramètres SQL : elles ne sont jamais concaténées dans le SQL.

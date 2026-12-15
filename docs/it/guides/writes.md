@@ -1,7 +1,7 @@
 ---
 title: Scrivere dati
 description: Inserisci, aggiorna ed elimina entità, modifica molte righe in una volta, traccia le modifiche e usa le transazioni.
-source_blob: 83ea974cd6b9
+source_blob: 9f42722db83e
 ---
 
 Eyrie scrive solo ciò che chiedi, quando lo chiedi: non esiste una unit of work che esegue il flush di ogni entità caricata.
@@ -39,6 +39,18 @@ final class Country
     }
 }
 ```
+
+## Fare riferimento a un'entità senza caricarla
+
+`reference()` fornisce un'entità di cui si conosce solo la chiave primaria, per scrivere una relazione o eliminare una riga:
+
+```php
+$customer = $db->reference(Customer::class, 5);   // no query
+$db->insert(new Order($customer, amount: 120));
+$db->delete($db->reference(Order::class, 42));
+```
+
+Leggere un'altra proprietà di un riferimento, o aggiornarlo, lancia un'eccezione: nulla viene caricato a tua insaputa. Una chiave che non esiste viene rifiutata dalla chiave esterna del database.
 
 ## Collegare le entità
 

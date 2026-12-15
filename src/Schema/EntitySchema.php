@@ -186,7 +186,12 @@ final class EntitySchema
     {
         $phpType = $meta->fields[$property]['type'];
         if (null !== $attribute?->type) {
-            return new Column($name, ColumnType::normalize($attribute->type), $nullable, $attribute->default);
+            $type = ColumnType::normalize($attribute->type);
+            if ('array' === $phpType && str_ends_with($type, '[]')) {
+                throw new MappingException("{$meta->class}::\${$property}: the arrays of PostgreSQL are not supported, use JSONB");
+            }
+
+            return new Column($name, $type, $nullable, $attribute->default);
         }
         [$type, $compatible] = ColumnType::of($phpType) ?? throw new MappingException("{$meta->class}::\${$property} needs the type of its column: #[Column(type: '...')]");
 

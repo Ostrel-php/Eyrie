@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 83ea974cd6b9
+source_blob: 9f42722db83e
 ---
 
 Eyrie schreibt nur, was du anforderst, und erst dann, wenn du es anforderst: Es gibt keine Unit of Work, die per Flush jede geladene Entität schreibt.
@@ -39,6 +39,18 @@ final class Country
     }
 }
 ```
+
+## Auf eine Entität verweisen, ohne sie zu laden
+
+`reference()` liefert eine Entität, von der nur der Primärschlüssel bekannt ist, um eine Relation zu schreiben oder eine Zeile zu löschen:
+
+```php
+$customer = $db->reference(Customer::class, 5);   // no query
+$db->insert(new Order($customer, amount: 120));
+$db->delete($db->reference(Order::class, 42));
+```
+
+Eine andere Eigenschaft einer Referenz zu lesen oder sie zu aktualisieren, löst eine Exception aus: Nichts wird unbemerkt geladen. Ein nicht vorhandener Schlüssel wird vom Fremdschlüssel der Datenbank abgelehnt.
 
 ## Entitäten verknüpfen
 

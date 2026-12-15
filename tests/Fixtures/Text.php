@@ -39,6 +39,15 @@ final class Text
         return (int) mb_strpos($text, $needle) + (str_contains($text, $needle) ? 1 : 0);
     }
 
+    /** @param array<string, mixed> $json */
+    #[SqlFunction(expression: '{0} ->> {1}')]
+    public static function json(array $json, string $key): ?string
+    {
+        $value = $json[$key] ?? null;
+
+        return null === $value || \is_scalar($value) ? (string) $value : null;
+    }
+
     /** A closure of the class itself. */
     public static function capitalized(): \Closure
     {

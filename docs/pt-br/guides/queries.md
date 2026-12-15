@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: afae5cc55233
+source_blob: 48897de04c67
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -28,6 +28,13 @@ Para um `OR`, escreva `||` em uma mesma closure. O que não depende da entidade 
 ```php
 ->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
 ->where(fn(User $u) => $search === null || str_contains($u->email, $search))
+```
+
+Quando o número de condições só é conhecido em tempo de execução, `array_any()` repete uma para cada elemento de uma lista com `OR`, e `array_all()` com `AND`:
+
+```php
+->where(fn(Product $p) => array_any($words, fn(string $w) => str_contains($p->name, $w)))
+// WHERE (name LIKE ? OR name LIKE ?)
 ```
 
 As variáveis usadas pela closure são lidas quando a consulta é executada e enviadas como parâmetros SQL: elas nunca são concatenadas ao SQL.

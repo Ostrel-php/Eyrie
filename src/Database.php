@@ -162,6 +162,21 @@ final class Database
         return 'many-to-many' === ($relation['kind'] ?? null) ? $relation : throw new \LogicException('Expected a many-to-many relation of the entity, such as fn(User $u) => $u->tags');
     }
 
+    /**
+     * An entity of which only the primary key is known, without a query: to write or compare a relation, such as
+     * `new Order($db->reference(Customer::class, 5))`, or to delete it. Reading another property throws.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return T
+     */
+    public function reference(string $class, int|string|object $id): object
+    {
+        return Hydrator::reference($class, $id);
+    }
+
     /** Takes a snapshot of the entities: save() on the result writes the columns changed since. */
     public function track(object ...$entities): Tracker
     {

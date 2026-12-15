@@ -595,6 +595,38 @@ final class LambdaParser
         }
     }
 
+    /**
+     * `array_any($words, fn(string $w) => str_contains($p->name, $w))`: the parameters of the closure are values of PHP.
+     * What its condition captures is computed for each element, in one slot.
+     *
+     * @param 'any'|'all' $function
+     */
+    private function each(string $function, Expr $list, Expr $closure): Expression\Each
+    {
+        if (!$closure instanceof Expr\ArrowFunction && !$closure instanceof Expr\Closure || !\in_array(\count($closure->params), [1, 2], true)) {
+            throw $this->untranslatable('Expected a closure receiving an element of the list', $closure);
+        }
+        $names = array_map(self::name(...), $closure->params);
+        if ([] !== array_intersect($names, $this->params)) {
+            throw $this->untranslatable('A parameter has the name of another one', $closure);
+        }
+        $slots = $this->slots;
+        $this->slots = [];
+        $condition = $this->convert($this->body($closure));
+        $captured = $this->slots;
+        $this->slots = $slots;
+        $slot = $this->slot($list)->slot;
+        $values = array_pop($this->slots);
+        $this->slots[] = \sprintf(
+            'array_map(fn ($__e, $__k) => (fn (array $__v): array => [%s])([%s] + $__v), $__l = (%s), array_keys($__l))',
+            implode(', ', $captured),
+            implode(', ', array_map(static fn (string $name, string $value) => var_export($name, true)." => $value", $names, \array_slice(['$__e', '$__k'], 0, \count($names)))),
+            $values,
+        );
+
+        return new Expression\Each($function, $slot, $condition);
+    }
+
     private function call(Expr\FuncCall $e): Expression\Node
     {
         $name = $e->name instanceof Node\Name ? ltrim($e->name->toLowerString(), '\\') : '';
@@ -608,6 +640,9 @@ final class LambdaParser
                 throw $this->untranslatable("Expected $name(\$entity->collection".('count' === $function ? ')' : ', fn(...) => ...)'), $e);
             }
             $collection = $args[0]->value;
+            if ('count' !== $function && !$this->dependsOnParam($collection)) {
+                return $this->each($function, $collection, ($args[1] ?? null) instanceof Node\Arg ? $args[1]->value : throw $this->untranslatable('Expected a closure', $e));
+            }
             if (!$collection instanceof Expr\PropertyFetch && !$collection instanceof Expr\NullsafePropertyFetch) {
                 throw $this->untranslatable("The first argument of $name() must be a collection relation", $e);
             }

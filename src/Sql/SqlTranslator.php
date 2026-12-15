@@ -39,7 +39,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'key', 1: int, 2: class-string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3?: class-string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -164,6 +164,7 @@ final class SqlTranslator
             $n instanceof E\Binary => $this->binary($n),
             $n instanceof E\Not => self::truth($this->predicate($n->operand), $this->unknown($n->operand), true),
             $n instanceof E\Call => $this->call($n),
+            $n instanceof E\Each => [['each', $n->slot, $n->function, $this->predicate($n->condition)]],
             default => throw new \LogicException('Not a condition: '.$n::class),
         };
     }
@@ -264,8 +265,9 @@ final class SqlTranslator
             } else {
                 $relation = $meta->relation($property);
                 $column = 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is not a column of the entity");
+                $value = $value instanceof E\Captured ? [['key', $value->slot, $relation['target']]] : $value;
             }
-            $parts = self::merge($parts, [] === $parts ? '' : ', ', '"'.$column.'" = ', $this->expression($value));
+            $parts = self::merge($parts, [] === $parts ? '' : ', ', '"'.$column.'" = ', $value instanceof E\Node ? $this->expression($value) : $value);
         }
         if ([] !== $this->scopes[0]->joins) {
             throw new UntranslatableExpression('update() can only compute new values from the columns of the entity itself');
@@ -310,7 +312,9 @@ final class SqlTranslator
         }
         // PHP: null !== 'x' is true and null === null too; SQL: both are unknown
         if ($right instanceof E\Captured) {
-            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left)]];
+            $entity = $this->related($left);
+
+            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left), ...(null === $entity ? [] : [$entity])]];
         }
         [$l, $r] = [$this->nullable($left), $this->nullable($right)];
         $operator = match (true) {
@@ -511,8 +515,10 @@ final class SqlTranslator
             $value = $n->args[1] ?? null;
             $subject = $this->expression($n->args[0]);
             if ($value instanceof E\Captured) {
+                $entity = $this->related($n->args[0]);
+
                 return 'in' === $n->function
-                    ? [['in', $value->slot, $subject]]
+                    ? [['in', $value->slot, $subject, ...(null === $entity ? [] : [$entity])]]
                     : self::merge('(', $subject, ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
             }
             if ('in' === $n->function || null === $value) {
@@ -619,7 +625,7 @@ final class SqlTranslator
             return self::merge('(', $local, ' AT TIME ZONE ', $zone, ')');
         }
         $type = $this->type($n);
-        if (null !== $type && \DateTimeImmutable::class !== $type && \DateTimeInterface::class !== $type) {
+        if (null !== $type && !is_a($type, \DateTimeInterface::class, true)) {
             throw new UntranslatableExpression('modify(), setTimezone(), format() and diff() are the ones of a date');
         }
 
@@ -638,10 +644,25 @@ final class SqlTranslator
         return null !== $type && \in_array(ColumnType::base(ColumnType::normalize($type)), ['timestamp without time zone', 'date'], true);
     }
 
+    /**
+     * The entity of a relation used as a value, `$o->customer`: it is compared with entities, by primary key.
+     *
+     * @return class-string|null
+     */
+    private function related(E\Node $n): ?string
+    {
+        if (!$n instanceof E\Member || null !== $this->scopes[$n->scope]->columns) {
+            return null;
+        }
+        ['meta' => $meta, 'property' => $property] = $this->resolve($n);
+
+        return isset($meta->fields[$property]) ? null : $meta->relation($property)['target'];
+    }
+
     private static function isCondition(E\Node $n): bool
     {
         return match (true) {
-            $n instanceof E\Not => true,
+            $n instanceof E\Not, $n instanceof E\Each => true,
             $n instanceof E\Binary => \in_array($n->op, [Op::Eq, Op::Neq, Op::Lt, Op::Lte, Op::Gt, Op::Gte, Op::And, Op::Or], true),
             $n instanceof E\Call => isset(self::LIKE[$n->function]) || \in_array($n->function, ['in', 'any', 'all'], true),
             default => false,
@@ -665,6 +686,9 @@ final class SqlTranslator
 
             // `!==`, `=== null` and the comparison of two nullable columns are translated to conditions that are never unknown
             return Op::Eq === $n->op && !self::isNull($right) && $this->nullable($left) !== $this->nullable($right);
+        }
+        if ($n instanceof E\Each) {
+            return $this->unknown($n->condition);
         }
 
         return $n instanceof E\Call && !\in_array($n->function, ['any', 'all'], true)

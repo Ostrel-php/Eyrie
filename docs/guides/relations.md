@@ -88,6 +88,13 @@ Relations can be used in `orderBy()` and `select()` too:
 $db->from(User::class)->select(fn(User $u) => ['email' => $u->email, 'orders' => count($u->orders)]);
 ```
 
+A relation is compared with an entity, or a reference, by primary key:
+
+```php
+$db->from(Order::class)->where(fn(Order $o) => $o->user === $user);
+$db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true));
+```
+
 ## Loading relations
 
 Eyrie never loads a relation by itself. A relation that is not loaded stays uninitialized, and reading it throws an `Error`: a hidden query per entity (the "N+1" problem) cannot happen.

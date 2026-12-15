@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Schema;
 
+use Eyrie\Mapping\Converter;
+
 /**
  * The PostgreSQL types: the one of a PHP type, and the names given by the catalog to the ones written by hand.
  *
@@ -35,6 +37,10 @@ final class ColumnType
     {
         if (is_subclass_of($phpType, \BackedEnum::class)) {
             $phpType = (string) new \ReflectionEnum($phpType)->getBackingType();
+        } elseif (is_a($phpType, \DateTimeInterface::class, true)) {
+            $phpType = \DateTimeInterface::class;
+        } elseif (class_exists($phpType) || interface_exists($phpType)) {
+            $phpType = Converter::valueType($phpType)->scalar ?? $phpType;
         }
 
         return match ($phpType) {
@@ -42,7 +48,8 @@ final class ColumnType
             'float' => ['double precision', ['real', 'numeric']],
             'bool' => ['boolean', []],
             'string' => ['text', ['character varying', 'character', 'citext', 'uuid', 'json', 'jsonb', 'xml', 'inet', 'numeric']],
-            \DateTimeImmutable::class, \DateTimeInterface::class => ['timestamp with time zone', ['timestamp without time zone', 'date']],
+            'array' => ['jsonb', ['json']],
+            \DateTimeInterface::class => ['timestamp with time zone', ['timestamp without time zone', 'date']],
             default => null,
         };
     }

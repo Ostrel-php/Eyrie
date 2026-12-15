@@ -39,6 +39,18 @@ final class Country
 }
 ```
 
+## Referring to an entity without loading it
+
+`reference()` gives an entity of which only the primary key is known, to write a relation or to delete a row:
+
+```php
+$customer = $db->reference(Customer::class, 5);   // no query
+$db->insert(new Order($customer, amount: 120));
+$db->delete($db->reference(Order::class, 42));
+```
+
+Reading another property of a reference, or updating it, throws: nothing is loaded behind your back. A key that does not exist is refused by the foreign key of the database.
+
 ## Linking entities
 
 The rows of the link table of a many-to-many relation are added with `link()` and removed with `unlink()`:

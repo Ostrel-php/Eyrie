@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 83ea974cd6b9
+source_blob: 9f42722db83e
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas.
@@ -39,6 +39,18 @@ final class Country
     }
 }
 ```
+
+## Hacer referencia a una entidad sin cargarla
+
+`reference()` da una entidad de la que solo se conoce la clave primaria, para escribir una relación o eliminar una fila:
+
+```php
+$customer = $db->reference(Customer::class, 5);   // no query
+$db->insert(new Order($customer, amount: 120));
+$db->delete($db->reference(Order::class, 42));
+```
+
+Leer otra propiedad de una referencia, o actualizarla, lanza una excepción: nada se carga sin que lo sepas. La clave foránea de la base de datos rechaza una clave que no existe.
 
 ## Enlazar entidades
 

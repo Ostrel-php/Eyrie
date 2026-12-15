@@ -266,7 +266,7 @@ final readonly class Persister
     public static function id(object $entity): int|string
     {
         $meta = Metadata::for($entity::class);
-        $id = Hydrator::values($entity)[$meta->id] ?? null;
+        $id = Converter::toDb(Hydrator::read($entity, $meta->id)); // the other properties of a reference cannot be read
 
         return \is_int($id) || \is_string($id) ? $id : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
     }

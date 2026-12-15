@@ -24,6 +24,7 @@
         "phpunit/phpunit": "^13.5",
         "symfony/framework-bundle": "^8.2",
         "symfony/twig-bundle": "^8.2",
+        "symfony/uid": "^8.2",
         "symfony/web-profiler-bundle": "^8.2",
         "symfony/yaml": "^8.2"
     },
@@ -34,7 +35,7 @@
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": {
-        "branch-alias": { "dev-main": "0.4.x-dev" },
+        "branch-alias": { "dev-main": "0.5.x-dev" },
         "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] }
     },
     "config": { "sort-packages": true, "platform": { "php": "8.4.28" } }

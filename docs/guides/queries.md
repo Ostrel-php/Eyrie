@@ -29,6 +29,13 @@ For `OR`, write `||` in one closure. What does not depend on the entity is decid
 ->where(fn(User $u) => $search === null || str_contains($u->email, $search))
 ```
 
+When the number of conditions is only known at run time, `array_any()` repeats one for each element of a list with `OR`, and `array_all()` with `AND`:
+
+```php
+->where(fn(Product $p) => array_any($words, fn(string $w) => str_contains($p->name, $w)))
+// WHERE (name LIKE ? OR name LIKE ?)
+```
+
 Variables used by the closure are read when the query runs, and sent as SQL parameters: they are never concatenated into the SQL.
 
 ## Sorting

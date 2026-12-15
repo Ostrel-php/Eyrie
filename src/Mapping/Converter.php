@@ -11,9 +11,10 @@ declare(strict_types=1);
 namespace Eyrie\Mapping;
 
 use Eyrie\Exception\MappingException;
+use Eyrie\Persister;
 
 /**
- * PHP <-> database conversions. shortcut: hard-coded types, replace with registrable types when real needs show up.
+ * PHP <-> database conversions, by the type of the property and by the class of the value.
  *
  * @internal
  */
@@ -25,6 +26,8 @@ final class Converter
     public const string POSITION = 'position';
 
     private static ?\DateTimeZone $zone = null;
+    /** @var array<string, ValueType> by class, bounded by the number of classes: safe in worker mode */
+    private static array $values = [];
 
     public static function fromDb(int|float|string|bool|null $value, string $type): mixed
     {
@@ -38,12 +41,76 @@ final class Converter
             'bool' => \is_bool($value) ? $value : \in_array($value, ['t', '1', 1, 'true'], true),
             'string' => (string) $value,
             self::NUMBER => self::number($value),
-            \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value)->setTimezone(self::zone()),
+            \DateTimeImmutable::class, \DateTimeInterface::class => self::date((string) $value),
+            'array' => self::json((string) $value),
             'mixed' => $value,
-            default => is_subclass_of($type, \BackedEnum::class)
-                ? $type::from(\is_int($value) ? $value : (string) $value)
-                : throw new MappingException("a column cannot be read into the type $type"),
+            default => match (true) {
+                is_subclass_of($type, \BackedEnum::class) => $type::from(\is_int($value) ? $value : (string) $value),
+                is_a($type, \DateTime::class, true), is_a($type, \DateTimeImmutable::class, true) => $type::createFromInterface(self::date((string) $value)),
+                default => (self::valueType($type) ?? throw new MappingException("a column cannot be read into the type $type"))->read($value),
+            },
         };
+    }
+
+    private static function date(string $value): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable($value)->setTimezone(self::zone());
+    }
+
+    /** @return array<mixed>|null */
+    private static function json(string $value): ?array
+    {
+        try {
+            $array = json_decode($value, true, flags: \JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw new MappingException("the column does not hold JSON: {$e->getMessage()}", previous: $e);
+        }
+
+        return null === $array || \is_array($array) ? $array : throw new MappingException('the column holds a JSON value that is not an array');
+    }
+
+    /**
+     * Whether a property of this type can be stored. Keeps its conversion, for the values that the queries capture.
+     *
+     * @param ValueObject|null $definition given by the property, instead of the class
+     */
+    public static function supports(string $type, ?ValueObject $definition = null): bool
+    {
+        if (null !== $definition) {
+            $value = ValueType::of($type, $definition) ?? throw new MappingException("#[ValueObject] is for a property typed with a class, not $type");
+            if (isset(self::$values[$type]) && self::$values[$type]->definition != $definition) {
+                throw new MappingException("$type has two different #[ValueObject]: a class is always stored in the same way");
+            }
+            self::$values[$type] = $value;
+
+            return true;
+        }
+
+        return \in_array($type, ['int', 'float', 'bool', 'string', 'array', 'mixed', \DateTimeInterface::class], true)
+            || is_subclass_of($type, \BackedEnum::class)
+            || is_a($type, \DateTime::class, true)
+            || is_a($type, \DateTimeImmutable::class, true)
+            || null !== self::valueType($type);
+    }
+
+    /** The conversion of a value object, by its class or one that it extends. */
+    public static function valueType(string $class): ?ValueType
+    {
+        if (isset(self::$values[$class])) {
+            return self::$values[$class];
+        }
+        foreach (self::$values as $known => $type) {
+            if (null !== $type->definition && is_a($class, $known, true)) {
+                return $type; // a UuidV7 in a property typed with Uuid
+            }
+        }
+        $type = ValueType::of($class);
+        if (null !== $type) {
+            /* @var class-string $class as ValueType found it */
+            self::$values[$class] = $type;
+        }
+
+        return $type;
     }
 
     /** The time zone of PHP, the one of the dates in queries too: the one of the database session does not matter. */
@@ -69,7 +136,23 @@ final class Converter
         return match (true) {
             $value instanceof \BackedEnum => $value->value,
             $value instanceof \DateTimeInterface => $value->format('Y-m-d H:i:s.uP'),
+            \is_array($value) => json_encode($value, \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES),
+            \is_object($value) && null !== $type = self::valueType($value::class) => self::toDb(($type->to)($value)),
             default => $value,
+        };
+    }
+
+    /**
+     * The primary key of an entity compared with a relation, or given to one. A key is accepted as is.
+     *
+     * @param class-string $entity
+     */
+    public static function key(mixed $value, string $entity): mixed
+    {
+        return match (true) {
+            $value instanceof $entity => Persister::id($value),
+            \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new \InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
+            default => self::toDb($value),
         };
     }
 

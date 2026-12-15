@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: afae5cc55233
+source_blob: 48897de04c67
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zur체ck: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -28,6 +28,13 @@ F체r ein `OR` schreibst du `||` in eine Closure. Was nicht von der Entit채t abh�
 ```php
 ->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
 ->where(fn(User $u) => $search === null || str_contains($u->email, $search))
+```
+
+Wenn die Anzahl der Bedingungen erst zur Laufzeit bekannt ist, wiederholt `array_any()` eine f체r jedes Element einer Liste mit `OR` und `array_all()` mit `AND`:
+
+```php
+->where(fn(Product $p) => array_any($words, fn(string $w) => str_contains($p->name, $w)))
+// WHERE (name LIKE ? OR name LIKE ?)
 ```
 
 Von der Closure verwendete Variablen werden beim Ausf체hren der Abfrage gelesen und als SQL-Parameter gesendet: Sie werden nie in das SQL eingef체gt.

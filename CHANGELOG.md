@@ -2,6 +2,21 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **JSON:** an `array` property is stored in a `JSONB` column (ADR 0018).
+- **Value objects:** a class with `fromString()` and `__toString()`, such as the `Uuid` and `Ulid` of Symfony, is stored without configuration, also as a primary key. `#[ValueObject]` gives the conversion of the others.
+- `\DateTime` and the classes extending `\DateTime` or `\DateTimeImmutable`, such as `CarbonImmutable`.
+- **References:** `$db->reference(Customer::class, 5)` gives an entity of which only the primary key is known, without a query, to write or compare a relation, or to delete.
+- A relation is compared with an entity: `$o->customer === $customer`, `in_array($o->customer, $customers, true)`.
+- **Conditions on a list:** `array_any($words, fn(string $w) => str_contains($p->name, $w))`, for a number of conditions known at run time.
+
+### Changed
+
+- **Breaking:** a property whose type cannot be stored is refused when its entity is first used, instead of failing when it is read.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added

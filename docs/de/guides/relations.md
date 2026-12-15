@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: be24b3b9f85e
+source_blob: b0c276b29b88
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -87,6 +87,13 @@ Relationen können auch in `orderBy()` und `select()` verwendet werden:
 
 ```php
 $db->from(User::class)->select(fn(User $u) => ['email' => $u->email, 'orders' => count($u->orders)]);
+```
+
+Eine Relation wird über den Primärschlüssel mit einer Entität oder einer Referenz verglichen:
+
+```php
+$db->from(Order::class)->where(fn(Order $o) => $o->user === $user);
+$db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true));
 ```
 
 ## Relationen laden

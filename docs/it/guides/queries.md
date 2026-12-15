@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: afae5cc55233
+source_blob: 48897de04c67
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -28,6 +28,13 @@ Per un `OR`, scrivi `||` in una stessa closure. Ciò che non dipende dall'entit�
 ```php
 ->where(fn(User $u) => $u->age < 18 || $u->status === UserStatus::Disabled)
 ->where(fn(User $u) => $search === null || str_contains($u->email, $search))
+```
+
+Quando il numero di condizioni è noto solo a runtime, `array_any()` ne ripete una per ogni elemento di una lista con `OR`, e `array_all()` con `AND`:
+
+```php
+->where(fn(Product $p) => array_any($words, fn(string $w) => str_contains($p->name, $w)))
+// WHERE (name LIKE ? OR name LIKE ?)
 ```
 
 Le variabili usate dalla closure vengono lette quando la query viene eseguita, e inviate come parametri SQL: non vengono mai concatenate nell'SQL.
