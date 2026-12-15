@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 // Eyrie against Doctrine ORM on the same PostgreSQL tables: make bench
 
+use App\Country;
 use App\Order;
 use App\User;
 use Bench\Doctrine as D;
@@ -74,6 +75,18 @@ $scenarios = [
         100,
         static fn () => $eyrie->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount > 900))->toList(),
         static fn () => $em->createQuery('SELECT u FROM '.D\User::class.' u WHERE EXISTS (SELECT 1 FROM '.D\Order::class.' o WHERE o.user = u AND o.amount > 900)')->getResult(),
+    ],
+    'Insert 1,000 entities' => [
+        30,
+        static fn () => $eyrie->insert(...array_map(static fn (int $i) => new Country("N$i", "New $i"), range(1, 1_000))),
+        static function () use ($em): void {
+            foreach (range(1, 1_000) as $i) {
+                $country = new D\Country();
+                [$country->code, $country->name] = ["N$i", "New $i"];
+                $em->persist($country);
+            }
+            $em->flush();
+        },
     ],
     'Update 1,000 rows (Eyrie set-based, Doctrine load and flush)' => [
         30,

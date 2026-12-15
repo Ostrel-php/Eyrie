@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use App\Order;
+use App\Profile;
+use App\Tag;
 use App\User;
 use Eyrie\Exception\UntranslatableExpression;
 
@@ -99,6 +101,47 @@ final class RelationTranslationTest extends TestCase
             'SELECT t0."id", t0."amount", t0."placed_at", "t0.user"."id", "t0.user"."email", "t0.user"."first_name", "t0.user"."last_name", "t0.user"."age", "t0.user"."status", "t0.user"."nickname", "t0.user"."created_at", "t0.user.country"."id", "t0.user.country"."code", "t0.user.country"."name" FROM "orders" t0 '.self::JOIN_USER.' '.self::JOIN_COUNTRY,
             self::db()->from(Order::class)->include(static fn (Order $o) => $o->user->country)->toSql()[0],
         );
+    }
+
+    public function testOneToOneIsJoinedByTheKeyOfTheOtherSide(): void
+    {
+        $join = ' LEFT JOIN "profiles" "t0.profile" ON "t0.profile"."user_id" = t0."id"';
+        self::assertSame(
+            [self::USERS.$join.' WHERE ("t0.profile"."bio" = ?)', ['x']],
+            self::db()->from(User::class)->where(static fn (User $u) => 'x' === $u->profile?->bio)->toSql(),
+        );
+        self::assertSame(
+            [self::USERS.$join.' WHERE ("t0.profile"."id" IS NULL)', []],
+            self::db()->from(User::class)->where(static fn (User $u) => null === $u->profile)->toSql(),
+        );
+    }
+
+    public function testManyToManyGoesThroughTheLinkTable(): void
+    {
+        self::assertSame(
+            [self::USERS.' WHERE EXISTS (SELECT 1 FROM "tags" s1 INNER JOIN "user_tags" s1_link ON s1_link."tag_id" = s1."id" WHERE s1_link."user_id" = t0."id" AND (s1."name" = ?))', ['math']],
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->tags, static fn (Tag $t) => 'math' === $t->name))->toSql(),
+        );
+    }
+
+    public function testIncludeThroughACollectionNeedsASecondClosure(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('App\User::$orders is a collection: continue from its entities with a second closure, include(fn(...) => ...->orders, fn(...) => ...)');
+        // @phpstan-ignore property.nonObject (the closure is never called: only its translation is checked)
+        self::db()->from(User::class)->include(static fn (User $u) => $u->orders->user)->toSql();
+    }
+
+    public function testIncludeContinuesFromASinglePath(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('include() can only continue from a single path: call it once for each path');
+        self::db()->from(User::class)->include(static fn (User $u) => [$u->orders, $u->tags], static fn (Tag $t) => $t->users)->toSql();
+    }
+
+    public function testVersionIsAColumnOfTheEntity(): void
+    {
+        self::assertSame('SELECT t0."id", t0."version", t0."bio" FROM "profiles" t0', self::db()->from(Profile::class)->toSql()[0]);
     }
 
     public function testGroupByTranslatesNativeAggregates(): void

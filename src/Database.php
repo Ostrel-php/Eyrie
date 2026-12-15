@@ -12,9 +12,13 @@ namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Exception\StaleEntityException;
+use Eyrie\Mapping\Metadata;
 
 /**
  * Entry point. Holds no state tied to an HTTP request: can be created once per worker.
+ *
+ * @phpstan-import-type ManyToManyRelation from Metadata
  */
 final class Database
 {
@@ -79,15 +83,20 @@ final class Database
         return new Warmer($this->compiler)->warm($paths);
     }
 
-    /** Inserts the entities, and assigns the generated primary key to those without one. */
+    /**
+     * Inserts the entities, and assigns the generated primary key to those without one.
+     * Consecutive entities of the same class are inserted with one statement.
+     */
     public function insert(object ...$entities): void
     {
-        foreach ($entities as $entity) {
-            $this->persister->insert($entity);
-        }
+        $this->persister->insert($entities);
     }
 
-    /** Writes every initialized mapped column of the entities, by primary key. */
+    /**
+     * Writes every initialized mapped column of the entities, by primary key.
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     */
     public function update(object ...$entities): void
     {
         foreach ($entities as $entity) {
@@ -95,11 +104,53 @@ final class Database
         }
     }
 
+    /** @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded */
     public function delete(object ...$entities): void
     {
         foreach ($entities as $entity) {
             $this->persister->delete($entity);
         }
+    }
+
+    /**
+     * Adds entities to a many-to-many relation: `link($user, fn(User $u) => $u->tags, $tag)`. The links that exist
+     * already are kept. The property of the entity is not changed.
+     *
+     * @template T of object
+     *
+     * @param T                  $entity
+     * @param \Closure(T): mixed $relation
+     *
+     * @return int number of added links
+     */
+    public function link(object $entity, \Closure $relation, object ...$targets): int
+    {
+        return $this->persister->link($entity, $this->manyToMany($entity, $relation), $targets);
+    }
+
+    /**
+     * Removes entities from a many-to-many relation: `unlink($user, fn(User $u) => $u->tags, $tag)`. The entities
+     * themselves are not deleted.
+     *
+     * @template T of object
+     *
+     * @param T                  $entity
+     * @param \Closure(T): mixed $relation
+     *
+     * @return int number of removed links
+     */
+    public function unlink(object $entity, \Closure $relation, object ...$targets): int
+    {
+        return $this->persister->unlink($entity, $this->manyToMany($entity, $relation), $targets);
+    }
+
+    /** @return ManyToManyRelation */
+    private function manyToMany(object $entity, \Closure $navigation): array
+    {
+        $paths = $this->compiler->compile($navigation, 'include', $entity::class)[0]['paths'] ?? [];
+        $relation = 1 === \count($paths) && 1 === \count($paths[0]) ? Metadata::for($entity::class)->relation($paths[0][0]) : null;
+
+        return 'many-to-many' === ($relation['kind'] ?? null) ? $relation : throw new \LogicException('Expected a many-to-many relation of the entity, such as fn(User $u) => $u->tags');
     }
 
     /** Takes a snapshot of the entities: save() on the result writes the columns changed since. */

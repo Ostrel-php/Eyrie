@@ -12,9 +12,14 @@ namespace Eyrie\Tests;
 
 use App\Country;
 use App\Order;
+use App\Profile;
+use App\Tag;
 use App\User;
 use App\UserStatus;
 use Eyrie\Database;
+use Eyrie\Exception\StaleEntityException;
+use Eyrie\Tests\Fixtures\Category;
+use Eyrie\Tests\Fixtures\StatementLog;
 
 /** Writes against PostgreSQL. Each test runs in a transaction rolled back afterwards. */
 final class WriteIntegrationTest extends TestCase
@@ -144,6 +149,131 @@ final class WriteIntegrationTest extends TestCase
 
         self::assertSame(3, $updated);
         self::assertSame([240, 160, 600, 10, 20, 30], $this->amounts());
+    }
+
+    public function testInsertBatchesTheEntitiesOfAClass(): void
+    {
+        $log = $this->log();
+        $countries = array_map(static fn (int $i) => new Country("C$i", "Country $i"), range(1, 1000));
+        $this->database->insert(...$countries);
+
+        self::assertCount(1, $log->statements);
+        foreach ([0, 499, 999] as $i) {
+            self::assertSame($countries[$i]->id, $this->countryNamed($countries[$i]->code)?->id, 'each entity has the key of its own row');
+        }
+    }
+
+    public function testInsertSplitsTheBatchesOverTheParameterLimit(): void
+    {
+        $log = $this->log();
+        $this->database->insert(...array_map(static fn (int $i) => new Country("C$i", 'x'), range(1, 40_000)));
+
+        self::assertCount(2, $log->statements);
+        self::assertSame(40_003, $this->database->from(Country::class)->count());
+    }
+
+    public function testInsertKeepsTheOrderNeededByForeignKeys(): void
+    {
+        $this->database->pdo->exec('CREATE TEMP TABLE categories (id SERIAL PRIMARY KEY, name TEXT NOT NULL, parent_id INT NULL REFERENCES categories (id)) ON COMMIT DROP');
+        $log = $this->log();
+        $root = new Category('root');
+        $this->database->insert($root, $a = new Category('a', $root), $b = new Category('b', $root), new Category('a.1', $a), new Category('b.1', $b));
+
+        self::assertCount(3, $log->statements, 'one per level');
+        $paths = $this->database->from(Category::class)->orderBy(static fn (Category $c) => $c->name)->select(static fn (Category $c) => [$c->name, $c->parent?->name])->toList();
+        self::assertSame([['a', 'root'], ['a.1', 'a'], ['b', 'root'], ['b.1', 'b'], ['root', null]], $paths);
+    }
+
+    public function testVersionDetectsConcurrentWrites(): void
+    {
+        $profile = new Profile($this->user('Ken'), 'Unix');
+        $this->database->insert($profile);
+        self::assertSame(1, $profile->version);
+
+        $other = $this->profileOf('Ken');
+        $other->bio = 'Go';
+        $this->database->update($other);
+        self::assertSame(2, $other->version);
+        $this->database->update($other); // its version followed the write
+
+        $profile->bio = 'B';
+        foreach (['update', 'delete'] as $method) {
+            try {
+                $this->database->$method($profile);
+                self::fail("$method() must not write a stale entity");
+            } catch (StaleEntityException $e) {
+                self::assertSame($profile, $e->entity);
+            }
+        }
+        self::assertSame(['Go', 3], [$this->profileOf('Ken')->bio, $this->profileOf('Ken')->version]);
+
+        $this->database->delete($other);
+        self::assertSame(2, $this->database->from(Profile::class)->count());
+    }
+
+    public function testTrackerFollowsTheVersion(): void
+    {
+        $profile = $this->profileOf('Ada');
+        $changes = $this->database->track($profile);
+        $profile->bio = 'one';
+        self::assertSame(1, $changes->save());
+        self::assertSame(0, $changes->save());
+        $profile->bio = 'two';
+        self::assertSame(1, $changes->save());
+        self::assertSame(3, $this->profileOf('Ada')->version);
+    }
+
+    public function testSetBasedUpdateIncrementsTheVersion(): void
+    {
+        $profile = $this->profileOf('Ada');
+        $this->database->from(Profile::class)->update(static fn (Profile $p) => ['bio' => 'reset']);
+
+        $this->expectException(StaleEntityException::class);
+        $this->database->update($profile);
+    }
+
+    public function testLinkAndUnlinkAManyToManyRelation(): void
+    {
+        $ken = $this->user('Ken');
+        $tags = $this->database->from(Tag::class)->orderBy(static fn (Tag $t) => $t->id)->toList();
+
+        self::assertSame(3, $this->database->link($ken, static fn (User $u) => $u->tags, ...$tags));
+        self::assertSame(0, $this->database->link($ken, static fn (User $u) => $u->tags, $tags[0]), 'the link exists already');
+        self::assertSame(2, $this->database->unlink($ken, static fn (User $u) => $u->tags, $tags[0], $tags[2]));
+
+        $tagsOfKen = $this->database->from(User::class)->where(static fn (User $u) => 'Ken' === $u->firstName)->include(static fn (User $u) => $u->tags)->first()->tags ?? [];
+        self::assertSame(['kernel'], array_column($tagsOfKen, 'name'));
+    }
+
+    public function testLinkNeedsAManyToManyRelation(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('Expected a many-to-many relation');
+        $this->database->link($this->user('Ken'), static fn (User $u) => $u->orders);
+    }
+
+    public function testLinkChecksTheClassOfTheTargets(): void
+    {
+        $ken = $this->user('Ken');
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Expected a App\Tag, App\User given');
+        $this->database->link($ken, static fn (User $u) => $u->tags, $ken);
+    }
+
+    /** The statements of the database from now on, in the same transaction. */
+    private function log(): StatementLog
+    {
+        $log = new StatementLog();
+        $this->database = new Database($this->database->pdo, self::cacheDir(), logger: $log);
+
+        return $log;
+    }
+
+    private function profileOf(string $firstName): Profile
+    {
+        $profile = $this->database->from(Profile::class)->where(static fn (Profile $p) => $p->user->firstName === $firstName)->include(static fn (Profile $p) => $p->user)->first();
+
+        return $profile ?? throw new \LogicException("No profile of $firstName");
     }
 
     private function user(string $firstName): User

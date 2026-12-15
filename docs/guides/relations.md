@@ -3,7 +3,7 @@ title: Relations
 description: Map relations between entities, navigate them in queries and load them.
 ---
 
-Eyrie maps many-to-one and one-to-many relations. Queries navigate them with plain PHP, and `include()` loads them.
+Eyrie maps many-to-one, one-to-many, one-to-one and many-to-many relations. Queries navigate them with plain PHP, and `include()` loads them.
 
 ## Mapping relations
 
@@ -36,9 +36,29 @@ final class User
 - **One-to-many:** an `array` property with `#[OneToMany]`, which names the entity of the collection and its many-to-one property pointing back.
 - **Primary key:** the `id` property, or the property marked with `#[Id]`.
 
+The two other kinds of relations:
+
+```php
+#[Entity(table: 'users')]
+final class User
+{
+    // ...
+
+    #[OneToOne(mappedBy: 'user')]
+    public ?Profile $profile;
+
+    /** @var list<Tag> */
+    #[ManyToMany(Tag::class, table: 'user_tags')]
+    public array $tags;
+}
+```
+
+- **One-to-one:** the entity holding the foreign key maps it as a many-to-one relation, here `public User $user;` in `Profile`. The other one has a nullable property with `#[OneToOne]`, which names that property.
+- **Many-to-many:** an `array` property with `#[ManyToMany]`, which names the entity of the collection and the link table. The columns of this table are the class names in snake case followed by `_id`: `user_id`, `tag_id`. `column:` and `targetColumn:` set other ones. A link table holding more than the two keys is mapped as an entity.
+
 ## Navigating in queries
 
-A closure follows a many-to-one relation with `->` or `?->`. Eyrie adds a `LEFT JOIN` for each relation of the path:
+A closure follows a relation to one entity with `->` or `?->`. Eyrie adds a `LEFT JOIN` for each relation of the path:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB');
@@ -87,8 +107,16 @@ A collection is loaded by a second query, `WHERE user_id = ANY(...)`, ordered by
 
 `include()` is ignored by `select()`, which only reads the columns it needs.
 
+To go through a collection, give a second closure: it starts from the entities reached by the first one, and so on.
+
+```php
+// Three queries: the tags, their users, and the orders of these users
+$tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
+```
+
+Each collection takes one more query, whatever the number of entities. To load several relations from the same collection, return an array, or call `include()` several times: the collection is loaded once.
+
 ## Current limits
 
-- Many-to-many and one-to-one relations, and composite keys, are not supported yet.
-- `include()` cannot go through a collection yet, such as the product of each order of a user.
-- A related entity shared by several rows is a different object in each row.
+- Composite keys, and conditions on the entities of an included collection, are not supported yet.
+- A related entity shared by several rows, or by several collections, is a different object in each of them.

@@ -11,7 +11,9 @@ declare(strict_types=1);
 namespace App;
 
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ManyToMany;
 use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\OneToOne;
 
 #[Entity(table: 'users')]
 final class User
@@ -33,4 +35,11 @@ final class User
     /** @var list<Order> */
     #[OneToMany(Order::class, mappedBy: 'user')]
     public array $orders;
+
+    #[OneToOne(mappedBy: 'user')]
+    public ?Profile $profile;
+
+    /** @var list<Tag> */
+    #[ManyToMany(Tag::class, table: 'user_tags')]
+    public array $tags;
 }

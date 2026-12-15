@@ -1,10 +1,10 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: 34fbd74b643c
+source_blob: 610149b2cd9c
 ---
 
-Eyrie mappt Many-to-One- und One-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
+Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
 
 ## Relationen mappen
 
@@ -37,9 +37,29 @@ final class User
 - **One-to-Many:** eine `array`-Eigenschaft mit `#[OneToMany]`, das die Entität der Collection und ihre zurückverweisende Many-to-One-Eigenschaft angibt.
 - **Primärschlüssel:** die Eigenschaft `id` oder die mit `#[Id]` markierte Eigenschaft.
 
+Die beiden anderen Arten von Relationen:
+
+```php
+#[Entity(table: 'users')]
+final class User
+{
+    // ...
+
+    #[OneToOne(mappedBy: 'user')]
+    public ?Profile $profile;
+
+    /** @var list<Tag> */
+    #[ManyToMany(Tag::class, table: 'user_tags')]
+    public array $tags;
+}
+```
+
+- **One-to-One:** Die Entität mit dem Fremdschlüssel mappt ihn als Many-to-One-Relation, hier `public User $user;` in `Profile`. Die andere hat eine Eigenschaft mit nullable Typ und `#[OneToOne]`, das diese Eigenschaft benennt.
+- **Many-to-Many:** eine `array`-Eigenschaft mit `#[ManyToMany]`, das die Entität der Collection und die Verknüpfungstabelle benennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle, die mehr als die beiden Schlüssel enthält, wird als Entität gemappt.
+
 ## In Abfragen navigieren
 
-Eine Closure folgt einer Many-to-One-Relation mit `->` oder `?->`. Eyrie fügt für jede Relation des Pfads einen `LEFT JOIN` hinzu:
+Eine Closure folgt einer Relation zu einer einzelnen Entität mit `->` oder `?->`. Eyrie fügt für jede Relation des Pfads einen `LEFT JOIN` hinzu:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB');
@@ -88,8 +108,16 @@ Eine Collection wird unabhängig von der Anzahl der Benutzer durch eine zweite A
 
 `include()` wird von `select()` ignoriert, das nur die benötigten Spalten liest.
 
+Um durch eine Collection zu navigieren, übergeben Sie eine zweite Closure: Sie beginnt bei den Entitäten, die die erste erreicht, und so weiter.
+
+```php
+// Three queries: the tags, their users, and the orders of these users
+$tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
+```
+
+Jede Collection benötigt eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen derselben Collection zu laden, geben Sie ein Array zurück oder rufen Sie `include()` mehrmals auf: Die Collection wird nur einmal geladen.
+
 ## Aktuelle Einschränkungen
 
-- Many-to-Many- und One-to-One-Relationen sowie zusammengesetzte Schlüssel werden noch nicht unterstützt.
-- `include()` kann noch nicht durch eine Collection hindurchgehen, etwa zum Produkt jeder Bestellung eines Benutzers.
-- Eine verknüpfte Entität, die von mehreren Zeilen geteilt wird, ist in jeder Zeile ein anderes Objekt.
+- Zusammengesetzte Schlüssel und Bedingungen für die Entitäten einer eingebundenen Collection werden noch nicht unterstützt.
+- Eine verknüpfte Entität, die mehrere Zeilen oder mehrere Collections gemeinsam haben, ist in jeder von ihnen ein anderes Objekt.

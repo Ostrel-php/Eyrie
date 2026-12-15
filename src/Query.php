@@ -24,8 +24,11 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-import-type Plan from SqlTranslator
  * @phpstan-import-type Parts from SqlTranslator
+ * @phpstan-import-type OneToManyRelation from Metadata
+ * @phpstan-import-type ManyToManyRelation from Metadata
  *
- * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|array{kind: 'many', parent: string, property: string, owner: class-string, target: class-string, mappedBy: string}
+ * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>}
+ * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|Collection
  */
 final class Query
 {
@@ -36,7 +39,7 @@ final class Query
     private ?\Closure $projection = null;
     /** @var array{\Closure, \Closure}|null key and result closures of groupBy() */
     private ?array $grouping = null;
-    /** @var list<\Closure> */
+    /** @var list<non-empty-list<\Closure>> navigation, then the navigations from the entities it reaches */
     private array $includes = [];
     private ?int $limit = null;
     private int $offset = 0;
@@ -170,18 +173,20 @@ final class Query
     }
 
     /**
-     * Loads relations with the entities: `include(fn(Order $o) => $o->user->country)` joins many-to-one relations,
+     * Loads relations with the entities: `include(fn(Order $o) => $o->user->country)` joins the relations to one entity,
      * `include(fn(User $u) => $u->orders)` loads a collection with a second query, and
-     * `include(fn(User $u) => [$u->orders, $u->country])` loads several paths. Ignored with select().
+     * `include(fn(User $u) => [$u->orders, $u->country])` loads several paths.
+     * The next closures start from the entities reached by the previous one, to go through a collection:
+     * `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`. Ignored with select().
      *
      * @param \Closure(E): mixed $navigation
      *
      * @return self<E, R>
      */
-    public function include(\Closure $navigation): self
+    public function include(\Closure $navigation, \Closure ...$then): self
     {
         $q = clone $this;
-        $q->includes[] = $navigation;
+        $q->includes[] = [$navigation, ...array_values($then)];
 
         return $q;
     }
@@ -463,7 +468,7 @@ final class Query
     }
 
     /**
-     * Resolves the include() paths: joins and selects the many-to-one relations, plans the collections.
+     * Resolves the include() paths: joins and selects the relations to one entity, plans the collections.
      *
      * @param array<string, true> $joins
      *
@@ -473,34 +478,58 @@ final class Query
     {
         $loads = [];
         $columns = \count($root->fields);
-        foreach ($this->includes as $closure) {
-            [$artifact] = $this->db->compiler->compile($closure, 'include', $this->class);
-            foreach ($artifact['paths'] ?? [] as $path) {
-                [$alias, $meta, $parent] = ['t0', $root, ''];
-                foreach ($path as $i => $property) {
-                    $relation = $meta->relation($property);
-                    $key = '' === $parent ? $property : $parent.'.'.$property;
-                    if ('one-to-many' === $relation['kind']) {
-                        if ($i !== array_key_last($path)) {
-                            throw new \LogicException("include() cannot load relations through the collection {$meta->class}::\${$property} yet");
-                        }
-                        $loads[$key] ??= ['kind' => 'many', 'parent' => $parent, 'property' => $property, 'owner' => $meta->class, 'target' => $relation['target'], 'mappedBy' => $relation['mappedBy']];
-                        break;
-                    }
-                    [$alias, $join] = SqlTranslator::join($alias, $property, $relation);
-                    $joins[$join] = true;
-                    $meta = Metadata::for($relation['target']);
-                    if (!isset($loads[$key])) {
-                        $select .= ', '.self::columns($alias, $meta);
-                        $loads[$key] = ['kind' => 'one', 'parent' => $parent, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->fields), 'id' => $columns + (int) array_search($meta->id, array_keys($meta->fields), true)];
-                        $columns += \count($meta->fields);
-                    }
-                    $parent = $key;
-                }
-            }
+        foreach ($this->includes as $include) {
+            $this->load($include, 't0', $root, '', $select, $joins, $loads, $columns);
         }
 
         return $loads;
+    }
+
+    /**
+     * @param non-empty-list<\Closure> $include
+     * @param string                   $alias   where the first closure starts, with its entity and path
+     * @param array<string, true>      $joins
+     * @param array<string, Load>      $loads
+     * @param int                      $columns number of selected columns
+     */
+    private function load(array $include, string $alias, Metadata $meta, string $path, string &$select, array &$joins, array &$loads, int &$columns): void
+    {
+        $then = \array_slice($include, 1);
+        $paths = $this->db->compiler->compile($include[0], 'include', $meta->class)[0]['paths'] ?? [];
+        if ([] !== $then && 1 !== \count($paths)) {
+            throw new \LogicException('include() can only continue from a single path: call it once for each path');
+        }
+        [$start, $root, $prefix] = [$alias, $meta, $path];
+        foreach ($paths as $properties) {
+            [$alias, $meta, $path] = [$start, $root, $prefix];
+            foreach ($properties as $i => $property) {
+                $relation = $meta->relation($property);
+                $key = '' === $path ? $property : $path.'.'.$property;
+                if ('one-to-many' === $relation['kind'] || 'many-to-many' === $relation['kind']) {
+                    if ($i !== array_key_last($properties)) {
+                        throw new \LogicException("{$meta->class}::\${$property} is a collection: continue from its entities with a second closure, include(fn(...) => ...->{$property}, fn(...) => ...)");
+                    }
+                    $load = $loads[$key] ?? null;
+                    $loads[$key] = ['kind' => 'many', 'parent' => $path, 'property' => $property, 'owner' => $meta->class, 'relation' => $relation, 'includes' => [
+                        ...(null !== $load && 'many' === $load['kind'] ? $load['includes'] : []),
+                        ...([] === $then ? [] : [$then]),
+                    ]];
+                    continue 2;
+                }
+                [$alias, $join] = SqlTranslator::join($alias, $meta, $property, $relation);
+                $joins[$join] = true;
+                $meta = Metadata::for($relation['target']);
+                if (!isset($loads[$key])) {
+                    $select .= ', '.self::columns($alias, $meta);
+                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->fields), 'id' => $columns + (int) array_search($meta->id, array_keys($meta->fields), true)];
+                    $columns += \count($meta->fields);
+                }
+                $path = $key;
+            }
+            if ([] !== $then) {
+                $this->load($then, $alias, $meta, $path, $select, $joins, $loads, $columns);
+            }
+        }
     }
 
     /**
@@ -540,41 +569,61 @@ final class Query
     }
 
     /**
-     * Loads a one-to-many relation of every parent with a single query, then groups it by parent.
+     * Loads a collection of every parent with a single query, then groups it by parent.
      *
-     * @param array{kind: 'many', parent: string, property: string, owner: class-string, target: class-string, mappedBy: string} $load
-     * @param list<object>                                                                                                       $parents
+     * @param Collection   $load
+     * @param list<object> $parents
      */
     private function loadCollection(array $load, array $parents): void
     {
         if ([] === $parents) {
             return;
         }
-        $owner = Metadata::for($load['owner']);
-        $target = Metadata::for($load['target']);
-        $back = $target->relation($load['mappedBy']);
-        if ('many-to-one' !== $back['kind']) {
-            throw new \LogicException("{$target->class}::\${$load['mappedBy']} must be a many-to-one relation");
-        }
+        $key = Metadata::for($load['owner'])->id;
         $ids = [];
         foreach ($parents as $parent) {
-            $id = Hydrator::read($parent, $owner->id);
-            $ids[\is_int($id) || \is_string($id) ? $id : throw new \LogicException('Only int and string primary keys are supported')] = true;
+            $id = Hydrator::read($parent, $key);
+            $ids[] = \is_int($id) || \is_string($id) ? $id : throw new \LogicException('Only int and string primary keys are supported');
         }
+        $query = new self($this->db, $load['relation']['target']);
+        $query->includes = $load['includes'];
+        $children = $query->ownedBy($load['relation'], array_values(array_unique($ids)));
+        foreach ($parents as $i => $parent) {
+            Hydrator::assign($parent, $load['property'], $children[$ids[$i]] ?? []);
+        }
+    }
+
+    /**
+     * The entities of a collection, with their own includes, by primary key of their owner.
+     *
+     * @param OneToManyRelation|ManyToManyRelation $relation
+     * @param list<int|string>                     $ids
+     *
+     * @return array<int|string, non-empty-list<object>>
+     */
+    private function ownedBy(array $relation, array $ids): array
+    {
+        $meta = Metadata::for($this->class);
+        [$owner, $link] = SqlTranslator::owner('t0', $relation);
+        $select = self::columns('t0', $meta);
+        $joins = $owners = $children = [];
+        $loads = $this->loads($meta, $select, $joins);
         $sql = \sprintf(
-            'SELECT %s, t0."%s" FROM "%s" t0 WHERE t0."%s" = ANY(?) ORDER BY t0."%s"',
-            self::columns('t0', $target), $back['column'], $target->table, $back['column'], $target->idColumn(),
+            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?) ORDER BY t0."%s"',
+            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $meta->idColumn(),
         );
-        $hydrate = Hydrator::for($target->class);
-        $count = \count($target->fields);
-        $children = [];
-        foreach ($this->db->fetchAll($sql, [Converter::toArray(array_keys($ids))]) as $row) {
-            $children[(string) $row[$count]][] = $hydrate(\array_slice($row, 0, $count));
+        // the last column is the owner: kept apart while the rows are streamed to the hydration
+        $rows = (function () use ($sql, $ids, &$owners): \Generator {
+            foreach ($this->db->iterate($sql, [Converter::toArray($ids)]) as $row) {
+                $owners[] = (string) array_pop($row);
+                yield $row;
+            }
+        })();
+        foreach ($this->hydrate($rows, $loads) as $i => $entity) {
+            $children[$owners[$i] ?? ''][] = $entity;
         }
-        foreach ($parents as $parent) {
-            $id = Hydrator::read($parent, $owner->id);
-            Hydrator::assign($parent, $load['property'], $children[\is_scalar($id) ? (string) $id : ''] ?? []);
-        }
+
+        return $children;
     }
 
     /**

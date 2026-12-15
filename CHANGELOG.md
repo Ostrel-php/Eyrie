@@ -9,8 +9,13 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - `Database` accepts a closure creating the `PDO` connection: a worker whose connection is lost opens a new one (ADR 0005). The Symfony bundle and the Laravel service provider use it.
 - `str_contains()`, `str_starts_with()` and `str_ends_with()` accept a text that depends on the entity: `str_contains($u->email, $u->firstName)`.
 
+- **Relations:** many-to-many relations with `#[ManyToMany]`, written with `link()` and `unlink()`, and the other side of one-to-one relations with `#[OneToOne]` (ADR 0009).
+- `include()` goes through collections: `include(fn(User $u) => $u->orders, fn(Order $o) => $o->user)`.
+- **Optimistic locking:** an entity with a `#[Version]` property throws a `StaleEntityException` instead of erasing a concurrent change (ADR 0010).
+
 ### Changed
 
+- `insert()` inserts consecutive entities of the same class with one statement: 22 times faster than Doctrine for 1,000 entities.
 - `in_array()` sends its list as a single array parameter, `= ANY(?)` instead of `IN (?, ?, ...)`: the SQL is the same for every size.
 
 ### Fixed
@@ -20,6 +25,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - Two nullable columns that are both `NULL` were not equal, and `!==` left out the rows where only the right column is `NULL`.
 - A condition selected or assigned from a nullable column was `null` instead of `false`.
 - A list of more than 65,535 values, in `in_array()` or in the parents of an included collection, failed.
+- On PHP 8.4, a relation typed with `self` was not recognized.
 - The cause of a failed transaction was hidden when its rollback failed too.
 
 ## [0.1.0] - 2026-12-14

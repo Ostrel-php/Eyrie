@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 58f0eedbd9e4
+source_blob: 83ea974cd6b9
 ---
 
 Eyrie schreibt nur, was du anforderst, und erst dann, wenn du es anforderst: Es gibt keine Unit of Work, die per Flush jede geladene Entität schreibt.
@@ -24,6 +24,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - Nur initialisierte Eigenschaften werden geschrieben. Eine nicht initialisierte Eigenschaft behält beim Einfügen ihren Standardwert aus der Datenbank und wird beim Aktualisieren nicht geändert.
 - Eine Many-to-One-Relation wird als ihr Fremdschlüssel geschrieben, der aus dem Primärschlüssel der verknüpften Entität stammt. Diese Entität muss zuerst eingefügt werden.
 - Collections werden nicht geschrieben: Füge jede Entität einer Collection einzeln ein oder aktualisiere sie einzeln.
+- Aufeinanderfolgende Entitäten derselben Klasse werden mit einer einzigen Anweisung eingefügt: `$db->insert(...$countries)` fügt 1.000 Entitäten in wenigen Millisekunden ein. Eine Entität kann im selben Aufruf nach derjenigen übergeben werden, auf die sie verweist.
 
 Eine von der Datenbank generierte ID kann ohne Konstruktorargument deklariert werden, mit der asymmetrischen Sichtbarkeit von PHP 8.4: Sie kann überall gelesen werden, und nur Eyrie weist sie zu.
 
@@ -38,6 +39,17 @@ final class Country
     }
 }
 ```
+
+## Entitäten verknüpfen
+
+Die Zeilen der Verknüpfungstabelle einer Many-to-Many-Relation werden mit `link()` hinzugefügt und mit `unlink()` entfernt:
+
+```php
+$db->link($user, fn(User $u) => $u->tags, $math, $compiler);   // INSERT INTO "user_tags" ...
+$db->unlink($user, fn(User $u) => $u->tags, $math);            // DELETE FROM "user_tags" ...
+```
+
+Beide geben die Anzahl der Zeilen zurück. Eine bereits vorhandene Verknüpfung bleibt erhalten, sofern die Tabelle einen Primärschlüssel oder eine Unique-Bedingung auf ihren beiden Spalten hat. Die Eigenschaft `$user->tags` wird nicht geändert.
 
 ## Viele Zeilen auf einmal ändern
 
@@ -64,6 +76,27 @@ $changes->save();            // UPDATE "users" SET "nickname" = ? WHERE "id" = ?
 ```
 
 Nur die an `track()` übergebenen Entitäten werden verglichen. Eine Entität, die nicht mehr verwendet wird, wird vergessen, sodass sich im Worker-Modus nichts ansammelt.
+
+## Gleichzeitige Änderungen erkennen
+
+Zwei Requests können dieselbe Entität laden und dann ändern: Der zweite Schreibvorgang würde den ersten überschreiben. Eine `int`-Eigenschaft mit `#[Version]` verhindert das:
+
+```php
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public private(set) int $id;
+
+    #[Version]
+    public private(set) int $version;
+
+    // ...
+}
+
+$db->update($profile);   // UPDATE "profiles" SET ..., "version" = 4 WHERE "id" = ? AND "version" = 3
+```
+
+Jeder Schreibvorgang erhöht die Version. Wenn die Zeile seit dem Laden der Entität geändert oder gelöscht wurde, werfen `update()`, `delete()` und `save()` eine `Eyrie\Exception\StaleEntityException`, deren Eigenschaft `$entity` die abgelehnte Entität ist: Laden Sie sie neu und wenden Sie die Änderung erneut an. Ein `update()` auf einer Abfrage erhöht die Version ebenfalls, ohne sie zu prüfen. Laden Sie nach dem Rollback einer Transaktion deren Entitäten neu: Ihre Version stimmt nicht mehr überein.
 
 ## Transaktionen
 

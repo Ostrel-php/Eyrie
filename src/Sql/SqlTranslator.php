@@ -30,7 +30,10 @@ use Eyrie\Mapping\Metadata;
  * `array_any()` reads a correlated subquery (`s1`, `s2`...). A many-to-one navigation adds a LEFT JOIN
  * whose alias is its path (`"t0.user.country"`): closures compiled separately share it without coordination.
  *
- * @phpstan-import-type Relation from Metadata
+ * @phpstan-import-type ManyToOneRelation from Metadata
+ * @phpstan-import-type OneToOneRelation from Metadata
+ * @phpstan-import-type OneToManyRelation from Metadata
+ * @phpstan-import-type ManyToManyRelation from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|null}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool}|array{0: 'in', 1: int, 2: Parts}|array{0: 'truth', 1: Parts, 2: bool}
@@ -70,18 +73,43 @@ final class SqlTranslator
     }
 
     /**
-     * The LEFT JOIN of a many-to-one relation from an alias, and the alias of the joined table.
+     * The LEFT JOIN of a relation to one entity (many-to-one, one-to-one) from an alias, and the alias of the joined table.
      *
-     * @param array{target: class-string, column: string} $relation
+     * @param ManyToOneRelation|OneToOneRelation $relation
      *
      * @return array{0: string, 1: string} alias, SQL
      */
-    public static function join(string $alias, string $property, array $relation): array
+    public static function join(string $alias, Metadata $meta, string $property, array $relation): array
     {
         $target = Metadata::for($relation['target']);
         $joined = '"'.trim($alias, '"').'.'.$property.'"';
 
-        return [$joined, \sprintf('LEFT JOIN "%s" %s ON %s."%s" = %s."%s"', $target->table, $joined, $joined, $target->idColumn(), $alias, $relation['column'])];
+        [$theirs, $ours] = 'many-to-one' === $relation['kind']
+            ? [$target->idColumn(), $relation['column']]
+            : [$target->mappedColumn($relation['mappedBy']), $meta->idColumn()];
+
+        return [$joined, \sprintf('LEFT JOIN "%s" %s ON %s."%s" = %s."%s"', $target->table, $joined, $joined, $theirs, $alias, $ours)];
+    }
+
+    /**
+     * How the rows of a collection, read from an alias, know their owner: the column holding its primary key,
+     * and for a many-to-many relation the join of the link table.
+     *
+     * @param OneToManyRelation|ManyToManyRelation $relation
+     *
+     * @return array{0: string, 1: string} column, SQL of the join
+     */
+    public static function owner(string $alias, array $relation): array
+    {
+        $target = Metadata::for($relation['target']);
+        if ('one-to-many' === $relation['kind']) {
+            return [$alias.'."'.$target->mappedColumn($relation['mappedBy']).'"', ''];
+        }
+
+        return [
+            $alias.'_link."'.$relation['column'].'"',
+            \sprintf(' INNER JOIN "%s" %s_link ON %2$s_link."%s" = %2$s."%s"', $relation['table'], $alias, $relation['targetColumn'], $target->idColumn()),
+        ];
     }
 
     /**
@@ -188,12 +216,17 @@ final class SqlTranslator
                 $column = $meta->fields[$property]['column'];
             } else {
                 $relation = $meta->relation($property);
-                $column = 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new UntranslatableExpression("update() cannot assign the collection {$meta->class}::\${$property}");
+                $column = 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is not a column of the entity");
             }
             $parts = self::merge($parts, [] === $parts ? '' : ', ', '"'.$column.'" = ', $this->expression($value));
         }
         if ([] !== $this->scopes[0]['joins']) {
             throw new UntranslatableExpression('update() can only compute new values from the columns of the entity itself');
+        }
+        if (null !== $meta->version && !isset($n->items[$meta->version])) {
+            // the entities loaded before this update are stale
+            $column = $meta->fields[$meta->version]['column'];
+            $parts = self::merge($parts, \sprintf(', "%s" = t0."%1$s" + 1', $column));
         }
 
         return $parts;
@@ -248,7 +281,7 @@ final class SqlTranslator
     }
 
     /**
-     * Resolves a member: joins the many-to-one relations of its path, and returns where its last property is.
+     * Resolves a member: joins the relations of its path, and returns where its last property is.
      *
      * @return array{alias: string, meta: Metadata, property: string, nullable: bool}
      */
@@ -258,8 +291,8 @@ final class SqlTranslator
         ['meta' => $meta, 'alias' => $alias] = $this->scopes[$scope];
         $nullable = false;
         foreach (\array_slice($m->path, 0, -1) as $property) {
-            $relation = $this->manyToOne($meta, $property);
-            [$alias, $sql] = self::join($alias, $property, $relation);
+            $relation = $this->toOne($meta, $property);
+            [$alias, $sql] = self::join($alias, $meta, $property, $relation);
             $this->scopes[$scope]['joins'][$alias] ??= $sql;
             $nullable = $nullable || $relation['nullable'];
             $meta = Metadata::for($relation['target']);
@@ -290,17 +323,21 @@ final class SqlTranslator
         if ('many-to-one' === $relation['kind']) {
             return $alias.'."'.$relation['column'].'"'; // the relation itself: only compared with null
         }
+        if ('one-to-one' === $relation['kind']) {
+            [$joined, $sql] = self::join($alias, $meta, $property, $relation);
+            $this->scopes[$m->scope]['joins'][$joined] ??= $sql;
+
+            return $joined.'."'.Metadata::for($relation['target'])->idColumn().'"';
+        }
 
         throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
     }
 
-    /**
-     * @return array{kind: 'many-to-one', target: class-string, column: string, nullable: bool}
-     */
-    private function manyToOne(Metadata $meta, string $property): array
+    /** @return ManyToOneRelation|OneToOneRelation */
+    private function toOne(Metadata $meta, string $property): array
     {
         $relation = $meta->relation($property);
-        if ('many-to-one' !== $relation['kind']) {
+        if ('many-to-one' !== $relation['kind'] && 'one-to-one' !== $relation['kind']) {
             throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: it cannot be navigated with ->, use array_any(), array_all() or count()");
         }
 
@@ -308,7 +345,7 @@ final class SqlTranslator
     }
 
     /**
-     * `array_any()`, `array_all()` and `count()` on a one-to-many relation: a subquery correlated to the owner.
+     * `array_any()`, `array_all()` and `count()` on a collection: a subquery correlated to the owner.
      *
      * @return Parts
      */
@@ -321,18 +358,18 @@ final class SqlTranslator
         }
         ['alias' => $owner, 'meta' => $meta, 'property' => $property] = $this->resolve($member);
         $relation = $meta->relation($property);
-        if ('one-to-many' !== $relation['kind']) {
+        if ('one-to-many' !== $relation['kind'] && 'many-to-many' !== $relation['kind']) {
             throw new UntranslatableExpression("{$meta->class}::\${$property} is not a collection");
         }
         $target = Metadata::for($relation['target']);
-        $back = $this->manyToOne($target, $relation['mappedBy']);
 
         $alias = 's'.\count($this->scopes);
         $this->scopes[] = ['meta' => $target, 'alias' => $alias, 'joins' => []];
         $predicate = null === $lambda ? [] : $this->predicate($lambda->body);
         $joins = (array_pop($this->scopes) ?? throw new \LogicException('The subquery scope was pushed above'))['joins'];
 
-        $from = \sprintf('FROM "%s" %s%s WHERE %s."%s" = %s."%s"', $target->table, $alias, implode('', array_map(static fn (string $join) => ' '.$join, $joins)), $alias, $back['column'], $owner, $meta->idColumn());
+        [$key, $link] = self::owner($alias, $relation);
+        $from = \sprintf('FROM "%s" %s%s WHERE %s = %s."%s"', $target->table, $alias, $link.implode('', array_map(static fn (string $join) => ' '.$join, $joins)), $key, $owner, $meta->idColumn());
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1 ', $from, [] === $predicate ? '' : ' AND ', $predicate, ')'),
@@ -432,7 +469,7 @@ final class SqlTranslator
         ['meta' => $meta, 'property' => $property, 'nullable' => $nullable] = $this->resolve($n);
         $relation = $meta->relation($property);
 
-        return 'many-to-one' === $relation['kind'] && ($nullable || $relation['nullable']);
+        return $nullable || ($relation['nullable'] ?? false);
     }
 
     /**

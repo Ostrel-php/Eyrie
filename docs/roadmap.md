@@ -22,8 +22,8 @@
 - [x] Mapping of relations: many-to-one, one-to-many ([ADR 0009](adr/0009-relations.md))
 - [x] Navigation in closures: joins for a related entity, `array_any()`, `array_all()` and `count()` for a collection
 - [x] Loading with `include()`; no lazy loading, so no hidden N+1 queries
-- [ ] `include()` through a collection
-- [ ] Many-to-many and one-to-one relations
+- [x] `include()` through a collection
+- [x] Many-to-many and one-to-one relations
 
 ## Phase 3: Writes
 
@@ -31,8 +31,8 @@
 - [x] Set-based `delete()` and `update()` on queries
 - [x] Opt-in change tracking of chosen entities
 - [x] Transactions, with savepoints when nested
-- [ ] Optimistic locking
-- [ ] Batch inserts
+- [x] Optimistic locking
+- [x] Batch inserts
 
 ## Phase 4: Performance
 

@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 58f0eedbd9e4
+source_blob: 83ea974cd6b9
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée.
@@ -24,6 +24,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - Seules les propriétés initialisées sont écrites. Une propriété laissée non initialisée conserve sa valeur par défaut en base de données à l'insertion, et n'est pas modifiée à la mise à jour.
 - Une relation many-to-one est écrite sous la forme de sa clé étrangère, à partir de la clé primaire de l'entité liée. Cette entité doit être insérée en premier.
 - Les collections ne sont pas écrites : insérez ou mettez à jour chaque entité d'une collection séparément.
+- Les entités consécutives d'une même classe sont insérées en une seule instruction : `$db->insert(...$countries)` insère 1 000 entités en quelques millisecondes. Une entité peut être donnée après celle à laquelle elle fait référence, dans le même appel.
 
 Un id généré par la base de données peut être déclaré sans argument de constructeur, grâce à la visibilité asymétrique de PHP 8.4 : il est lisible partout, et seul Eyrie l'affecte.
 
@@ -38,6 +39,17 @@ final class Country
     }
 }
 ```
+
+## Lier des entités
+
+Les lignes de la table de liaison d'une relation many-to-many sont ajoutées par `link()` et supprimées par `unlink()` :
+
+```php
+$db->link($user, fn(User $u) => $u->tags, $math, $compiler);   // INSERT INTO "user_tags" ...
+$db->unlink($user, fn(User $u) => $u->tags, $math);            // DELETE FROM "user_tags" ...
+```
+
+Les deux retournent le nombre de lignes. Un lien qui existe déjà est conservé, à condition que la table ait une clé primaire ou une contrainte d'unicité sur ses deux colonnes. La propriété `$user->tags` n'est pas modifiée.
 
 ## Modifier plusieurs lignes à la fois
 
@@ -64,6 +76,27 @@ $changes->save();            // UPDATE "users" SET "nickname" = ? WHERE "id" = ?
 ```
 
 Seules les entités passées à `track()` sont comparées. Une entité qui n'est plus utilisée est oubliée : rien ne s'accumule donc en mode worker.
+
+## Détecter les modifications concurrentes
+
+Deux requêtes HTTP peuvent charger la même entité, puis la modifier : la seconde écriture effacerait la première. Une propriété `int` portant `#[Version]` l'empêche :
+
+```php
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public private(set) int $id;
+
+    #[Version]
+    public private(set) int $version;
+
+    // ...
+}
+
+$db->update($profile);   // UPDATE "profiles" SET ..., "version" = 4 WHERE "id" = ? AND "version" = 3
+```
+
+Chaque écriture incrémente la version. Lorsque la ligne a été modifiée ou supprimée depuis le chargement de l'entité, `update()`, `delete()` et `save()` lèvent une `Eyrie\Exception\StaleEntityException`, dont la propriété `$entity` est l'entité refusée : rechargez-la, puis appliquez de nouveau la modification. Un `update()` sur une requête incrémente aussi la version, sans la vérifier. Après le rollback d'une transaction, rechargez ses entités : leur version ne correspond plus.
 
 ## Transactions
 

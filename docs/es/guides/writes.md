@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 58f0eedbd9e4
+source_blob: 83ea974cd6b9
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas.
@@ -24,6 +24,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - Solo se escriben las propiedades inicializadas. Una propiedad sin inicializar conserva su valor por defecto de la base de datos al insertar, y no se modifica al actualizar.
 - Una relación many-to-one se escribe como su clave foránea, a partir de la clave primaria de la entidad relacionada. Esa entidad debe insertarse antes.
 - Las colecciones no se escriben: inserta o actualiza cada entidad de una colección por separado.
+- Las entidades consecutivas de la misma clase se insertan con una sola sentencia: `$db->insert(...$countries)` inserta 1000 entidades en unos milisegundos. Una entidad puede pasarse después de aquella a la que hace referencia, en la misma llamada.
 
 Un id generado por la base de datos se puede declarar sin argumento en el constructor, con la visibilidad asimétrica de PHP 8.4: se puede leer desde cualquier lugar, y solo Eyrie lo asigna.
 
@@ -38,6 +39,17 @@ final class Country
     }
 }
 ```
+
+## Enlazar entidades
+
+Las filas de la tabla de enlace de una relación many-to-many se añaden con `link()` y se eliminan con `unlink()`:
+
+```php
+$db->link($user, fn(User $u) => $u->tags, $math, $compiler);   // INSERT INTO "user_tags" ...
+$db->unlink($user, fn(User $u) => $u->tags, $math);            // DELETE FROM "user_tags" ...
+```
+
+Ambos devuelven el número de filas. Un enlace que ya existe se conserva, siempre que la tabla tenga una clave primaria o una restricción de unicidad sobre sus dos columnas. La propiedad `$user->tags` no se modifica.
 
 ## Modificar muchas filas a la vez
 
@@ -64,6 +76,27 @@ $changes->save();            // UPDATE "users" SET "nickname" = ? WHERE "id" = ?
 ```
 
 Solo se comparan las entidades que se pasan a `track()`. Una entidad que ya no se usa se olvida, así que nada se acumula en modo worker.
+
+## Detectar cambios concurrentes
+
+Dos peticiones pueden cargar la misma entidad y luego modificarla: la segunda escritura borraría la primera. Una propiedad `int` con `#[Version]` lo impide:
+
+```php
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public private(set) int $id;
+
+    #[Version]
+    public private(set) int $version;
+
+    // ...
+}
+
+$db->update($profile);   // UPDATE "profiles" SET ..., "version" = 4 WHERE "id" = ? AND "version" = 3
+```
+
+Cada escritura incrementa la versión. Cuando la fila se ha modificado o eliminado desde que se cargó la entidad, `update()`, `delete()` y `save()` lanzan una `Eyrie\Exception\StaleEntityException`, cuya propiedad `$entity` es la entidad rechazada: vuelva a cargarla y aplique de nuevo el cambio. Un `update()` sobre una consulta también incrementa la versión, sin comprobarla. Tras el rollback de una transacción, vuelva a cargar sus entidades: su versión ya no coincide.
 
 ## Transacciones
 

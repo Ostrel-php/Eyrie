@@ -10,31 +10,96 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 
 /**
  * Writes entities by primary key. Stateless: only the given entities are written.
  *
+ * @phpstan-import-type ManyToManyRelation from Metadata
+ *
  * @internal
  */
 final readonly class Persister
 {
+    /** PostgreSQL numbers the parameters of a statement with 16 bits. */
+    private const int MAX_PARAMETERS = 65_535;
+
     public function __construct(private Database $db)
     {
     }
 
-    public function insert(object $entity): void
+    /**
+     * Inserts entities, with one statement for the consecutive ones of the same class that write the same columns.
+     *
+     * @param array<object> $entities
+     */
+    public function insert(array $entities): void
     {
-        $meta = Metadata::for($entity::class);
-        $row = self::row($entity, $meta);
-        $sql = [] === $row
-            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES RETURNING "%s"', $meta->table, $meta->idColumn())
-            : \sprintf('INSERT INTO "%s" ("%s") VALUES (%s) RETURNING "%s"', $meta->table, implode('", "', array_keys($row)), self::placeholders(\count($row)), $meta->idColumn());
-        $id = $this->db->fetchAll($sql, array_values($row))[0][0] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
-        if (!\array_key_exists($meta->id, Hydrator::values($entity))) {
-            Hydrator::assign($entity, $meta->id, Converter::fromDb($id, $meta->fields[$meta->id]['type']));
+        $batch = $columns = [];
+        $meta = null;
+        foreach ($entities as $entity) {
+            // the foreign key of an entity needs the primary key of a related one, assigned when its batch is inserted
+            if (null !== $meta && ($meta->class !== $entity::class || self::dependsOn($entity, $meta, $batch))) {
+                $this->insertBatch($meta, $columns, $batch);
+                $batch = [];
+            }
+            $meta = Metadata::for($entity::class);
+            if (null !== $meta->version && !\array_key_exists($meta->version, Hydrator::values($entity))) {
+                Hydrator::assign($entity, $meta->version, 1);
+            }
+            $row = self::row($entity, $meta);
+            if ([] !== $batch && ([] === $row || array_keys($row) !== $columns || (\count($batch) + 1) * \count($row) > self::MAX_PARAMETERS)) {
+                $this->insertBatch($meta, $columns, $batch);
+                $batch = [];
+            }
+            $columns = array_keys($row);
+            $batch[spl_object_id($entity)] = [$entity, $row];
         }
+        if (null !== $meta) {
+            $this->insertBatch($meta, $columns, $batch);
+        }
+    }
+
+    /**
+     * @param list<string>                                          $columns
+     * @param array<int, array{0: object, 1: array<string, mixed>}> $batch
+     */
+    private function insertBatch(Metadata $meta, array $columns, array $batch): void
+    {
+        $values = '('.self::placeholders(\count($columns)).')';
+        $sql = [] === $columns
+            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES RETURNING "%s"', $meta->table, $meta->idColumn())
+            : \sprintf('INSERT INTO "%s" ("%s") VALUES %s RETURNING "%s"', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)), $meta->idColumn());
+        $params = [];
+        foreach ($batch as [, $row]) {
+            array_push($params, ...array_values($row));
+        }
+        // PostgreSQL returns the rows of INSERT ... VALUES in the order of the values
+        $ids = $this->db->fetchAll($sql, $params);
+        foreach (array_values($batch) as $i => [$entity]) {
+            if (!\array_key_exists($meta->id, Hydrator::values($entity))) {
+                Hydrator::assign($entity, $meta->id, Converter::fromDb($ids[$i][0] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key"), $meta->fields[$meta->id]['type']));
+            }
+        }
+    }
+
+    /** @param array<int, array{0: object, 1: array<string, mixed>}> $batch by object id */
+    private static function dependsOn(object $entity, Metadata $meta, array $batch): bool
+    {
+        if (isset($batch[spl_object_id($entity)])) {
+            return true;
+        }
+        $values = Hydrator::values($entity);
+        foreach ($meta->relations as $property => $relation) {
+            $related = 'many-to-one' === $relation['kind'] ? $values[$property] ?? null : null;
+            if (\is_object($related) && isset($batch[spl_object_id($related)])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -50,23 +115,119 @@ final readonly class Persister
         if (null !== $columns) {
             $row = array_intersect_key($row, array_flip($columns));
         }
+        $version = self::version($entity, $meta);
+        if (null !== $version) {
+            unset($row[$version['column']]);
+        }
         if ([] === $row) {
             return 0;
         }
+        if (null !== $version) {
+            $row[$version['column']] = $version['value'] + 1;
+        }
         $set = implode(', ', array_map(static fn (string $column) => "\"$column\" = ?", array_keys($row)));
+        [$where, $params] = self::identity($entity, $meta, $version);
+        $updated = $this->db->execute(\sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where), [...array_values($row), ...$params]);
+        if (null !== $version) {
+            if (0 === $updated) {
+                throw new StaleEntityException($entity, self::id($entity));
+            }
+            Hydrator::assign($entity, $version['property'], $version['value'] + 1);
+        }
 
-        return $this->db->execute(
-            \sprintf('UPDATE "%s" SET %s WHERE "%s" = ?', $meta->table, $set, $meta->idColumn()),
-            [...array_values($row), self::id($entity)],
-        );
+        return $updated;
     }
 
     /** @return int number of deleted rows */
     public function delete(object $entity): int
     {
         $meta = Metadata::for($entity::class);
+        $version = self::version($entity, $meta);
+        [$where, $params] = self::identity($entity, $meta, $version);
+        $deleted = $this->db->execute(\sprintf('DELETE FROM "%s" WHERE %s', $meta->table, $where), $params);
 
-        return $this->db->execute(\sprintf('DELETE FROM "%s" WHERE "%s" = ?', $meta->table, $meta->idColumn()), [self::id($entity)]);
+        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, self::id($entity));
+    }
+
+    /**
+     * Adds rows to the table of a many-to-many relation. A link that exists already is kept, when the table has a unique constraint.
+     *
+     * @param ManyToManyRelation $relation
+     * @param array<object>      $targets
+     *
+     * @return int number of added links
+     */
+    public function link(object $entity, array $relation, array $targets): int
+    {
+        $id = self::id($entity);
+        $added = 0;
+        foreach (array_chunk($targets, intdiv(self::MAX_PARAMETERS, 2)) as $chunk) {
+            $params = [];
+            foreach ($chunk as $target) {
+                array_push($params, $id, self::target($target, $relation));
+            }
+            $added += $this->db->execute(\sprintf(
+                'INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING',
+                $relation['table'], $relation['column'], $relation['targetColumn'], implode(', ', array_fill(0, \count($chunk), '(?, ?)')),
+            ), $params);
+        }
+
+        return $added;
+    }
+
+    /**
+     * @param ManyToManyRelation $relation
+     * @param array<object>      $targets
+     *
+     * @return int number of removed links
+     */
+    public function unlink(object $entity, array $relation, array $targets): int
+    {
+        return $this->db->execute(
+            \sprintf('DELETE FROM "%s" WHERE "%s" = ? AND "%s" = ANY(?)', $relation['table'], $relation['column'], $relation['targetColumn']),
+            [self::id($entity), Converter::toArray(array_map(static fn (object $target) => self::target($target, $relation), $targets))],
+        );
+    }
+
+    /** @param ManyToManyRelation $relation */
+    private static function target(object $entity, array $relation): int|string
+    {
+        return $entity instanceof $relation['target'] ? self::id($entity) : throw new \InvalidArgumentException(\sprintf('Expected a %s, %s given', $relation['target'], $entity::class));
+    }
+
+    /**
+     * The version of an entity, null when its class has none.
+     *
+     * @return array{property: string, column: string, value: int}|null
+     */
+    private static function version(object $entity, Metadata $meta): ?array
+    {
+        if (null === $meta->version) {
+            return null;
+        }
+        $value = Hydrator::values($entity)[$meta->version] ?? null;
+
+        return [
+            'property' => $meta->version,
+            'column' => $meta->fields[$meta->version]['column'],
+            'value' => \is_int($value) ? $value : throw new \LogicException("{$meta->class} has no version: load or insert it first"),
+        ];
+    }
+
+    /**
+     * The condition matching the row of an entity, in the version that was loaded.
+     *
+     * @param array{property: string, column: string, value: int}|null $version
+     *
+     * @return array{string, list<int|string>}
+     */
+    private static function identity(object $entity, Metadata $meta, ?array $version): array
+    {
+        $where = \sprintf('"%s" = ?', $meta->idColumn());
+
+        return null === $version
+            ? [$where, [self::id($entity)]]
+            : [$where.\sprintf(' AND "%s" = ?', $version['column']), [self::id($entity), $version['value']]];
     }
 
     /**

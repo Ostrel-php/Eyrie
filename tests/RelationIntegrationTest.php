@@ -11,8 +11,11 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use App\Order;
+use App\Profile;
+use App\Tag;
 use App\User;
 use Eyrie\Database;
+use Eyrie\Tests\Fixtures\StatementLog;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** Relations against PostgreSQL, with the same oracle as IntegrationTest: SQL and PHP must agree. */
@@ -44,6 +47,54 @@ final class RelationIntegrationTest extends TestCase
 
         self::assertSame(['GB', 'GB', 'GB', 'FI', 'FI', 'FI'], array_map(static fn (Order $o) => $o->user->country?->code, $orders));
         self::assertSame('Ada', $orders[0]->user->firstName);
+    }
+
+    public function testIncludeLoadsOneToOneRelationsFromBothSides(): void
+    {
+        $users = $this->database->from(User::class)->include(static fn (User $u) => $u->profile)->orderBy(static fn (User $u) => $u->id)->toList();
+        self::assertSame(['First programmer', null, 'Compiler pioneer', null, null], array_map(static fn (User $u) => $u->profile?->bio, $users));
+
+        $profile = $this->database->from(Profile::class)->include(static fn (Profile $p) => $p->user)->orderBy(static fn (Profile $p) => $p->id)->first();
+        self::assertSame('Ada', $profile?->user->firstName);
+    }
+
+    public function testIncludeLoadsManyToManyRelationsFromBothSides(): void
+    {
+        $users = $this->database->from(User::class)->include(static fn (User $u) => $u->tags)->orderBy(static fn (User $u) => $u->id)->toList();
+        self::assertSame([['math'], ['math', 'compiler'], ['compiler'], ['kernel'], []], array_map(static fn (User $u) => array_column($u->tags, 'name'), $users));
+
+        $tags = $this->database->from(Tag::class)->include(static fn (Tag $t) => $t->users)->orderBy(static fn (Tag $t) => $t->id)->toList();
+        self::assertSame([['Ada', 'Alan'], ['Linus'], ['Alan', 'Grace']], array_map(static fn (Tag $t) => array_column($t->users, 'firstName'), $tags));
+    }
+
+    public function testIncludeGoesThroughCollections(): void
+    {
+        $log = new StatementLog();
+        $database = new Database(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')), self::cacheDir(), logger: $log);
+        $tags = $database->from(Tag::class)
+            ->include(static fn (Tag $t) => $t->users, static fn (User $u) => $u->orders, static fn (Order $o) => $o->user->country)
+            ->include(static fn (Tag $t) => $t->users, static fn (User $u) => $u->profile)
+            ->orderBy(static fn (Tag $t) => $t->id)
+            ->toList();
+
+        self::assertCount(3, $log->statements, 'one query per collection, whatever the number of entities');
+        $read = static fn (User $u) => [$u->firstName, $u->profile?->bio, array_map(static fn (Order $o) => [$o->amount, $o->user->country?->code], $u->orders)];
+        self::assertSame([
+            [['Ada', 'First programmer', [[120, 'GB'], [80, 'GB']]], ['Alan', null, [[300, 'GB']]]],
+            [['Linus', null, [[10, 'FI'], [20, 'FI'], [30, 'FI']]]],
+            [['Alan', null, [[300, 'GB']]], ['Grace', 'Compiler pioneer', []]],
+        ], array_map(static fn (Tag $t) => array_map($read, $t->users), $tags));
+    }
+
+    public function testIncludeContinuesAfterAJoinedRelation(): void
+    {
+        $orders = $this->database->from(Order::class)
+            ->include(static fn (Order $o) => $o->user, static fn (User $u) => [$u->tags, $u->country])
+            ->orderBy(static fn (Order $o) => $o->id)
+            ->take(3)
+            ->toList();
+
+        self::assertSame([['GB', ['math']], ['GB', ['math']], ['GB', ['math', 'compiler']]], array_map(static fn (Order $o) => [$o->user->country?->code, array_column($o->user->tags, 'name')], $orders));
     }
 
     public function testMissingRelationIsNull(): void
@@ -97,6 +148,12 @@ final class RelationIntegrationTest extends TestCase
         yield 'nullable column on the right' => [static fn (User $u) => $u->firstName !== $u->nickname];
         yield 'not, through a nullable relation' => [static fn (User $u) => !('GB' === $u->country?->code)];
         yield 'array_all on a nullable column' => [static fn (User $u) => array_all($u->orders, static fn (Order $o) => !('ada' === $u->nickname))];
+        yield 'one-to-one' => [static fn (User $u) => 'First programmer' === $u->profile?->bio];
+        yield 'no one-to-one' => [static fn (User $u) => null === $u->profile];
+        yield 'not equal through a one-to-one' => [static fn (User $u) => 'First programmer' !== $u->profile?->bio];
+        yield 'many-to-many, any' => [static fn (User $u) => array_any($u->tags, static fn (Tag $t) => 'math' === $t->name)];
+        yield 'many-to-many, all' => [static fn (User $u) => array_all($u->tags, static fn (Tag $t) => 'math' === $t->name)];
+        yield 'many-to-many, count' => [static fn (User $u) => 2 === \count($u->tags)];
         yield 'null relation' => [static fn (User $u) => null === $u->country];
     }
 
@@ -104,7 +161,7 @@ final class RelationIntegrationTest extends TestCase
     #[DataProvider('userPredicates')]
     public function testUserPredicatesMatchPhp(\Closure $predicate): void
     {
-        $all = $this->database->from(User::class)->include(static fn (User $u) => [$u->orders, $u->country])->toList();
+        $all = $this->database->from(User::class)->include(static fn (User $u) => [$u->orders, $u->country, $u->profile, $u->tags])->toList();
         $expected = array_column(array_values(array_filter($all, $predicate)), 'id');
         sort($expected);
 

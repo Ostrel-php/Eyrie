@@ -40,3 +40,28 @@ INSERT INTO orders (user_id, amount, placed_at) VALUES
 (4, 10,  '2026-12-02 10:00:00+00'),
 (4, 20,  '2026-12-03 10:00:00+00'),
 (4, 30,  '2026-12-04 10:00:00+00');
+
+CREATE TABLE profiles (
+    id       SERIAL PRIMARY KEY,
+    user_id  INT NOT NULL UNIQUE REFERENCES users (id),
+    bio      TEXT NOT NULL,
+    version  INT NOT NULL
+);
+
+INSERT INTO profiles (user_id, bio, version) VALUES (1, 'First programmer', 1), (3, 'Compiler pioneer', 1);
+
+CREATE TABLE tags (
+    id    SERIAL PRIMARY KEY,
+    name  TEXT NOT NULL
+);
+
+INSERT INTO tags (name) VALUES ('math'), ('kernel'), ('compiler');
+
+CREATE TABLE user_tags (
+    user_id  INT NOT NULL REFERENCES users (id),
+    tag_id   INT NOT NULL REFERENCES tags (id),
+    PRIMARY KEY (user_id, tag_id)
+);
+
+-- Ada: math, Alan: math and compiler, Grace: compiler, Linus: kernel, Ken: none
+INSERT INTO user_tags (user_id, tag_id) VALUES (1, 1), (2, 1), (2, 3), (3, 3), (4, 2);

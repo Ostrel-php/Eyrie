@@ -16,8 +16,8 @@ The public API is what the user documentation describes:
 | Area | Covered |
 |---|---|
 | Querying | `Database`, `Query` and `Tracker`: their public methods and arguments |
-| Mapping | The attributes `Entity`, `Column`, `Id`, `ManyToOne` and `OneToMany` |
-| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression` and `MappingException` |
+| Mapping | The attributes `Entity`, `Column`, `Id`, `Version`, `ManyToOne`, `OneToMany`, `OneToOne` and `ManyToMany` |
+| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException` and `StaleEntityException` |
 | Extension | The `QueryLogger` interface |
 | Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm` and `eyrie:clear`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
 

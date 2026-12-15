@@ -37,9 +37,9 @@ Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird n
 
 Die Zeichen `%` und `_` in einem `LIKE`-Wert werden maskiert: `str_contains($u->email, '_')` sucht nach einem Unterstrich, nicht nach einem beliebigen Zeichen. Eine leere `in_array()`-Liste trifft auf keine Zeile zu.
 
-Ein Text, der von der Entity abhängt, wird ohne `LIKE` verglichen: `str_contains($u->email, $u->firstName)` wird zu `POSITION(first_name IN email) > 0`.
+Ein Text, der von der Entität abhängt, wird ohne `LIKE` verglichen: `str_contains($u->email, $u->firstName)` wird zu `POSITION(first_name IN email) > 0`.
 
-Die an `in_array()` übergebene Liste darf nicht von der Entity abhängen.
+Die an `in_array()` übergebene Liste darf nicht von der Entität abhängen.
 
 `array_any()`, `array_all()` und `count()` lesen Collection-Relationen, und `->` folgt Many-to-One-Relationen: siehe [Relationen](relations.md).
 

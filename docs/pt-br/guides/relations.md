@@ -1,10 +1,10 @@
 ---
 title: Relações
 description: Mapeie relações entre entidades, navegue por elas nas consultas e carregue-as.
-source_blob: 34fbd74b643c
+source_blob: 610149b2cd9c
 ---
 
-O Eyrie mapeia relações many-to-one e one-to-many. As consultas navegam por elas com PHP simples, e `include()` as carrega.
+O Eyrie mapeia relações many-to-one, one-to-many, one-to-one e many-to-many. As consultas navegam por elas com PHP puro, e `include()` as carrega.
 
 ## Mapeando relações
 
@@ -37,9 +37,29 @@ final class User
 - **One-to-many:** uma propriedade `array` com `#[OneToMany]`, que indica a entidade da coleção e a propriedade many-to-one dela que aponta de volta.
 - **Chave primária:** a propriedade `id`, ou a propriedade marcada com `#[Id]`.
 
+Os outros dois tipos de relações:
+
+```php
+#[Entity(table: 'users')]
+final class User
+{
+    // ...
+
+    #[OneToOne(mappedBy: 'user')]
+    public ?Profile $profile;
+
+    /** @var list<Tag> */
+    #[ManyToMany(Tag::class, table: 'user_tags')]
+    public array $tags;
+}
+```
+
+- **One-to-one:** a entidade que contém a chave estrangeira a mapeia como uma relação many-to-one, aqui `public User $user;` em `Profile`. A outra tem uma propriedade nullable com `#[OneToOne]`, que indica essa propriedade.
+- **Many-to-many:** uma propriedade `array` com `#[ManyToMany]`, que indica a entidade da coleção e a tabela de ligação. As colunas dessa tabela são os nomes das classes em snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` definem outras. Uma tabela de ligação que contém mais do que as duas chaves é mapeada como uma entidade.
+
 ## Navegando nas consultas
 
-Uma closure segue uma relação many-to-one com `->` ou `?->`. O Eyrie adiciona um `LEFT JOIN` para cada relação do caminho:
+Uma closure segue uma relação para uma única entidade com `->` ou `?->`. O Eyrie adiciona um `LEFT JOIN` para cada relação do caminho:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB');
@@ -88,8 +108,16 @@ Uma coleção é carregada por uma segunda consulta, `WHERE user_id = ANY(...)`,
 
 `include()` é ignorado por `select()`, que lê apenas as colunas de que precisa.
 
+Para passar por uma coleção, informe uma segunda closure: ela parte das entidades alcançadas pela primeira, e assim por diante.
+
+```php
+// Three queries: the tags, their users, and the orders of these users
+$tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
+```
+
+Cada coleção exige uma consulta a mais, qualquer que seja o número de entidades. Para carregar várias relações a partir da mesma coleção, retorne um array ou chame `include()` várias vezes: a coleção é carregada uma única vez.
+
 ## Limitações atuais
 
-- As relações many-to-many e one-to-one, assim como as chaves compostas, ainda não são suportadas.
-- `include()` ainda não consegue passar por uma coleção, como o produto de cada pedido de um usuário.
-- Uma entidade relacionada compartilhada por várias linhas é um objeto diferente em cada linha.
+- As chaves compostas e as condições sobre as entidades de uma coleção incluída ainda não são suportadas.
+- Uma entidade relacionada compartilhada por várias linhas, ou por várias coleções, é um objeto diferente em cada uma delas.
