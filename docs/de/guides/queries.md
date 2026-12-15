@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: 48897de04c67
+source_blob: f8f0c1f58fac
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -84,6 +84,12 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 
 Eine unverändert ausgewählte Eigenschaft behält ihren PHP-Typ: Ein Datum ist ein `DateTimeImmutable`, ein Enum ein Enum-Case. Ein Wert, der nicht von der Entität abhängt, etwa eine Variable, wird an das Ergebnis übergeben, ohne die Datenbank zu durchlaufen.
 
+`distinct()` behält von gleichen Ergebnissen nur eines:
+
+```php
+$codes = $db->from(User::class)->select(fn(User $u) => $u->country?->code)->distinct()->toList();
+```
+
 ## Zählen und aggregieren
 
 Diese Methoden führen die Abfrage aus und geben einen einzelnen Wert zurück. Sie berücksichtigen `where()`, `take()` und `skip()`:
@@ -150,6 +156,23 @@ $byMonth = $db->from(Order::class)->groupBy(
 )->toList();
 ```
 
+## Andere Entitäten
+
+Eine Closure kann eine Entität abfragen, die keine Relation verbindet, mit `where()` und danach `any()`, `count()`, `sum()`, `average()`, `min()` oder `max()`. Auch die Liste einer anderen Abfrage wird in derselben Anweisung gelesen:
+
+```php
+$db->from(User::class)->where(fn(User $u) => $db->from(Ban::class)->any(fn(Ban $b) => $b->email === $u->email));
+// WHERE EXISTS (SELECT 1 FROM "bans" s1 WHERE (s1."email" = t0."email"))
+
+$db->from(Product::class)->where(fn(Product $p) => $p->price > $db->from(Offer::class)->where(fn(Offer $o) => $o->sku === $p->sku)->max(fn(Offer $o) => $o->price));
+
+$big = $db->from(Order::class)->where(fn(Order $o) => $o->amount > 1000)->select(fn(Order $o) => $o->user->id);
+$db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), true));
+// WHERE t0."id" IN (SELECT ...)
+```
+
+Im Speicher führen diese Closures für jedes Element eine Abfrage aus, mit demselben Ergebnis.
+
 ## Zur Laufzeit filtern und sortieren
 
 Ein von einem Client gewählter Filter oder eine Sortierung, etwa ein Feldname in einem Query-String, ist keine im Code geschriebene Closure. `wherePath()` und `orderByPath()` erhalten stattdessen den Pfad einer Eigenschaft:
@@ -170,4 +193,26 @@ Der Pfad wird anhand des Mappings geprüft und kann Many-to-One-Relationen folge
 |---|---|
 | `toList()` | Alle Zeilen, als Entitäten oder als Projektion |
 | `first()` | Die erste Zeile oder `null` |
+| `foreach ($query as $result)` | Die Ergebnisse einzeln, in Blöcken gelesen |
 | `toSql()` | Das SQL und seine Parameter, ohne die Abfrage auszuführen |
+
+### Viele Zeilen lesen
+
+`toList()` hält alle Ergebnisse im Speicher. Ein `foreach` über die Abfrage liest sie in Blöcken von 1000, mit ihren Relationen:
+
+```php
+foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
+    fputcsv($file, $export->row($order));
+}
+```
+
+### Zeilen sperren
+
+`forUpdate()` sperrt die Zeilen bis zum Ende der Transaktion, damit keine andere sie in der Zwischenzeit ändert. Mit `skipLocked: true` werden die von einer anderen Transaktion gesperrten Zeilen ausgelassen, sodass sich mehrere Worker eine Warteschlange teilen können:
+
+```php
+$db->transaction(function (Database $db) {
+    $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
+    // ...
+});
+```

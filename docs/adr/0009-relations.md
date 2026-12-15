@@ -77,4 +77,4 @@ Two entities can each hold a foreign key to the other: both properties are then 
 ## Consequences
 
 - Reading `$order->user` without `include()` fails loudly, instead of running a query.
-- Not covered yet: composite keys, conditions on included collections. A relation is compared with an entity since [ADR 0018](0018-property-types-and-references.md).
+- Not covered yet: composite keys. An included collection can be filtered since [ADR 0019](0019-streaming-locks-and-subqueries.md), and a relation is compared with an entity since [ADR 0018](0018-property-types-and-references.md).

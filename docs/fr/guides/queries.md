@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: 48897de04c67
+source_blob: f8f0c1f58fac
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -84,6 +84,12 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 
 Une propriété sélectionnée telle quelle conserve son type PHP : une date est un `DateTimeImmutable`, une enum est un cas d'enum. Une valeur qui ne dépend pas de l'entité, comme une variable, est transmise au résultat sans passer par la base de données.
 
+`distinct()` garde un seul des résultats égaux :
+
+```php
+$codes = $db->from(User::class)->select(fn(User $u) => $u->country?->code)->distinct()->toList();
+```
+
 ## Compter et agréger
 
 Ces méthodes exécutent la requête et retournent une seule valeur. Elles tiennent compte de `where()`, `take()` et `skip()` :
@@ -150,6 +156,23 @@ $byMonth = $db->from(Order::class)->groupBy(
 )->toList();
 ```
 
+## Autres entités
+
+Une closure peut interroger une entité qu'aucune relation ne lie, avec `where()`, puis `any()`, `count()`, `sum()`, `average()`, `min()` ou `max()`. La liste d'une autre requête est aussi lue dans la même instruction :
+
+```php
+$db->from(User::class)->where(fn(User $u) => $db->from(Ban::class)->any(fn(Ban $b) => $b->email === $u->email));
+// WHERE EXISTS (SELECT 1 FROM "bans" s1 WHERE (s1."email" = t0."email"))
+
+$db->from(Product::class)->where(fn(Product $p) => $p->price > $db->from(Offer::class)->where(fn(Offer $o) => $o->sku === $p->sku)->max(fn(Offer $o) => $o->price));
+
+$big = $db->from(Order::class)->where(fn(Order $o) => $o->amount > 1000)->select(fn(Order $o) => $o->user->id);
+$db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), true));
+// WHERE t0."id" IN (SELECT ...)
+```
+
+En mémoire, ces closures exécutent une requête pour chaque élément, avec le même résultat.
+
 ## Filtrer et trier à l'exécution
 
 Un filtre ou un tri choisi par un client, comme un nom de champ dans une query string, n'est pas une closure écrite dans le code. `wherePath()` et `orderByPath()` prennent à la place le chemin d'une propriété :
@@ -170,4 +193,26 @@ Le chemin est vérifié par rapport au mapping, et peut suivre les relations man
 |---|---|
 | `toList()` | Toutes les lignes, sous forme d'entités ou de projection |
 | `first()` | La première ligne, ou `null` |
+| `foreach ($query as $result)` | Les résultats un par un, lus par lots |
 | `toSql()` | Le SQL et ses paramètres, sans exécuter la requête |
+
+### Lire beaucoup de lignes
+
+`toList()` garde tous les résultats en mémoire. Un `foreach` sur la requête les lit par lots de 1 000, avec leurs relations :
+
+```php
+foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
+    fputcsv($file, $export->row($order));
+}
+```
+
+### Verrouiller des lignes
+
+`forUpdate()` verrouille les lignes jusqu'à la fin de la transaction, pour qu'aucune autre ne les modifie entre-temps. Avec `skipLocked: true`, les lignes verrouillées par une autre transaction sont ignorées, ce qui permet à plusieurs workers de se partager une file :
+
+```php
+$db->transaction(function (Database $db) {
+    $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
+    // ...
+});
+```

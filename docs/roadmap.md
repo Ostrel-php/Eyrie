@@ -116,12 +116,14 @@ See [ADR 0018](adr/0018-property-types-and-references.md):
 
 ## Version 0.6.0: queries
 
-- [ ] Read the results of a query one by one, for exports that do not fit in memory
-- [ ] Lock the rows read in a transaction: `FOR UPDATE`, `SKIP LOCKED`
-- [ ] `DISTINCT`
-- [ ] Conditions on the entities of a collection loaded by `include()`
-- [ ] Subqueries on an entity without a relation: `ALL`, `ANY`, `IN (SELECT ...)`
-- [ ] Ostrel: cursor pagination, nested filter objects
+See [ADR 0019](adr/0019-streaming-locks-and-subqueries.md):
+
+- [x] Read the results of a query one by one, for exports that do not fit in memory
+- [x] Lock the rows read in a transaction: `FOR UPDATE`, `SKIP LOCKED`
+- [x] `DISTINCT`
+- [x] Conditions on the entities of a collection loaded by `include()`
+- [x] Subqueries on an entity without a relation: `ALL`, `ANY`, `IN (SELECT ...)`
+- [x] Ostrel: cursor pagination, nested filter objects
 
 ## Version 0.7.0: schema
 

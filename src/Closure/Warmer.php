@@ -108,6 +108,9 @@ final readonly class Warmer
             if (!$call instanceof Expr\MethodCall || !$call->name instanceof Node\Identifier || !isset(self::OPERATORS[$call->name->toString()])) {
                 continue;
             }
+            if (self::dependsOnOuterClosure($lambda, $parser->usedVariables($lambda))) {
+                continue; // part of the closure around it: see Expression\Subquery
+            }
             $operator = $call->name->toString();
             $position = array_search($arg, $call->args, true);
             $purpose = 'groupBy' === $operator && 1 === $position ? 'group' : self::OPERATORS[$operator];
@@ -133,6 +136,25 @@ final readonly class Warmer
 
             yield [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])]];
         }
+    }
+
+    /**
+     * Whether a closure uses the entity received by a closure around it.
+     *
+     * @param list<string> $used
+     */
+    private static function dependsOnOuterClosure(Node $lambda, array $used): bool
+    {
+        while (($lambda = $lambda->getAttribute('parent')) instanceof Node) {
+            foreach ($lambda instanceof Expr\ArrowFunction || $lambda instanceof Expr\Closure ? $lambda->params : [] as $param) {
+                if ($param->var instanceof Expr\Variable && \in_array($param->var->name, $used, true)
+                    && $param->type instanceof Node\Name && class_exists($param->type->toString()) && [] !== new \ReflectionClass($param->type->toString())->getAttributes(Entity::class)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** The groupBy() called before an operator: `->groupBy(...)->where(...)`. */

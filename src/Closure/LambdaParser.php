@@ -14,6 +14,7 @@ use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression;
 use Eyrie\Expression\Op;
 use Eyrie\Mapping\SqlFunction;
+use Eyrie\Query;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp;
@@ -102,6 +103,7 @@ final class LambdaParser
     /** @var list<string> */
     private array $slots = [];
     private bool $needsBind = false;
+    private bool $hasQueries = false;
 
     public function __construct()
     {
@@ -125,7 +127,7 @@ final class LambdaParser
             $this->group = null;
         }
         $this->slots = [];
-        $this->needsBind = false;
+        $this->needsBind = $this->hasQueries = false;
 
         $node = match ($purpose) {
             'select', 'update', 'group' => $this->projection($body),
@@ -133,7 +135,7 @@ final class LambdaParser
             default => $this->convert($body),
         };
 
-        return new ParsedLambda($node, $this->slots, $this->needsBind);
+        return new ParsedLambda($node, $this->slots, $this->needsBind, $this->hasQueries);
     }
 
     /** Finds the closure node in its source file from reflection. */
@@ -352,6 +354,7 @@ final class LambdaParser
             ($e instanceof Expr\PropertyFetch || $e instanceof Expr\NullsafePropertyFetch) && self::isMethod($e->var, 'diff') => $this->days($e),
             $e instanceof Expr\PropertyFetch, $e instanceof Expr\NullsafePropertyFetch => $this->member($e),
             $e instanceof Expr\ArrayDimFetch, $e instanceof Expr\Variable => $this->resultValue($e),
+            $e instanceof Expr\MethodCall && null !== ($query = $this->subquery($e)) => $query,
             $e instanceof Expr\MethodCall, $e instanceof Expr\NullsafeMethodCall => $this->dateMethod($e),
             $e instanceof BinaryOp && null !== ($position = $this->positionComparedToFalse($e)) => $position,
             $e instanceof BinaryOp\Pipe => $this->convert($this->desugarPipe($e)),
@@ -519,6 +522,44 @@ final class LambdaParser
         return new Expression\Call('days', [$this->convert($diff->var), $this->convert($diff->getRawArgs()[0]->value)]);
     }
 
+    /**
+     * A query on another entity whose closures use the current one, null for any other call. Without the entity, a query is
+     * a value like another: it runs on its own.
+     */
+    private function subquery(Expr\MethodCall $e): ?Expression\Subquery
+    {
+        $calls = [];
+        for ($call = $e; $call instanceof Expr\MethodCall; $call = $call->var) {
+            $calls[] = [$call->name instanceof Node\Identifier ? $call->name->toString() : '', $call];
+        }
+        [$name, $from] = $calls[array_key_last($calls)];
+        $class = ($from->args[0] ?? null) instanceof Node\Arg ? $from->args[0]->value : null;
+        if ('from' !== $name || !$class instanceof Expr\ClassConstFetch || !$class->class instanceof Node\Name || !class_exists($class->class->toString()) || $this->dependsOnParam($from)) {
+            return null;
+        }
+        $function = $calls[0][0];
+        if (!\in_array($function, ['any', 'count', 'sum', 'average', 'min', 'max'], true) || 1 !== \count($from->args)) {
+            throw $this->untranslatable('A query that depends on the entity ends with any(), count(), sum(), average(), min() or max()', $e);
+        }
+        $conditions = [];
+        $selector = null;
+        foreach (array_reverse(\array_slice($calls, 0, -1)) as [$name, $call]) {
+            $args = $call->getRawArgs();
+            if ([] === $args && $call === $e) {
+                continue; // any(), count()
+            }
+            if (1 !== \count($args) || !$args[0] instanceof Node\Arg || ('where' !== $name && ($call !== $e || 'count' === $name))) {
+                throw $this->untranslatable('Only where() can be called on a query that depends on the entity', $e);
+            }
+            $lambda = $this->lambda($args[0]->value);
+            'where' === $name || 'any' === $name ? $conditions[] = $lambda : $selector = $lambda;
+        }
+        $this->hasQueries = true;
+        $this->slot($from->var); // checked when the query runs: it must be the same database
+
+        return new Expression\Subquery($class->class->toString(), $function, $conditions, $selector);
+    }
+
     /** The methods of \DateTimeImmutable: `modify('+1 month')`, `setTimezone($zone)` and `format('Y-m')`. */
     private function dateMethod(Expr\MethodCall|Expr\NullsafeMethodCall $e): Expression\Call
     {
@@ -574,11 +615,42 @@ final class LambdaParser
     {
         $paths = [];
         foreach ($e instanceof Expr\Array_ ? array_column($e->items, 'value') : [$e] as $item) {
+            $filter = null;
+            if ($item instanceof Expr\FuncCall && $item->name instanceof Node\Name && 'array_filter' === $item->name->toLowerString()) {
+                [$item, $filter] = $this->filter($item);
+            }
             $member = $item instanceof Expr\PropertyFetch || $item instanceof Expr\NullsafePropertyFetch ? $this->member($item) : null;
-            $paths[] = null !== $member && 0 === $member->scope ? $member : throw $this->untranslatable('include() expects a path of relations, such as fn(Order $o) => $o->user, or an array of paths', $e);
+            if (null === $member || 0 !== $member->scope) {
+                throw $this->untranslatable('include() expects a path of relations, such as fn(Order $o) => $o->user, or an array of paths', $e);
+            }
+            $paths[] = null === $filter ? $member : new Expression\Call('filter', [$member, $filter]);
         }
 
         return new Expression\ArrayLiteral($paths);
+    }
+
+    /**
+     * `array_filter($u->orders, fn(Order $o) => $o->amount > 100)`: the condition is the one of the query that loads the
+     * collection, so its parameter is the only entity there.
+     *
+     * @return array{Expr, Expression\Lambda}
+     */
+    private function filter(Expr\FuncCall $e): array
+    {
+        $args = $e->getRawArgs();
+        $closure = 2 === \count($args) && $args[1] instanceof Node\Arg ? $args[1]->value : null;
+        if (!($args[0] ?? null) instanceof Node\Arg || !$closure instanceof Expr\ArrowFunction && !$closure instanceof Expr\Closure || 1 !== \count($closure->params)) {
+            throw $this->untranslatable('Expected array_filter($entity->collection, fn(...) => ...)', $e);
+        }
+        if ($this->dependsOnParam($this->body($closure)) && !\in_array(self::name($closure->params[0]), $this->params, true)) {
+            throw $this->untranslatable('The condition of an included collection can only use its own entities', $closure);
+        }
+        $params = $this->params;
+        $this->params = [self::name($closure->params[0])];
+        $condition = new Expression\Lambda($this->convert($this->body($closure)));
+        $this->params = $params;
+
+        return [$args[0]->value, $condition];
     }
 
     /** A closure passed to array_any() or array_all(): its parameter is a new scope. */
@@ -654,6 +726,14 @@ final class LambdaParser
             ]);
         }
         $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable(isset(self::BYTE_FUNCTIONS[$name]) ? "$name() counts bytes, and the database characters: use ".self::BYTE_FUNCTIONS[$name].'()' : 'Function cannot be translated to SQL', $e);
+        $list = 'in' === $function ? $e->getRawArgs()[1] ?? null : null;
+        if ($list instanceof Node\Arg && self::isMethod($list->value, 'toList') && $list->value instanceof Expr\MethodCall && !$this->dependsOnParam($list->value)) {
+            // the list of another query: a subquery, when it reads the same database
+            $this->hasQueries = true;
+            $query = new Expr\StaticCall(new Node\Name\FullyQualified(Query::class), 'lazy', [new Node\Arg($list->value->var)]);
+
+            return new Expression\Call('in', [$this->convert($e->getRawArgs()[0] instanceof Node\Arg ? $e->getRawArgs()[0]->value : throw $this->untranslatable('Expected a value', $e)), $this->slot($query)]);
+        }
         $args = array_values($this->arguments($e));
         $offset = $args[2] ?? null;
         if ('position' === $function && null !== $offset && (!$offset instanceof Expression\Literal || !\is_int($offset->value) || 0 > $offset->value)) {

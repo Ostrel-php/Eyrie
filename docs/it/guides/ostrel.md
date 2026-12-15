@@ -1,7 +1,7 @@
 ---
 title: Ostrel
 description: Pagina, filtra e ordina le liste di un'API Ostrel con le query di Eyrie.
-source_blob: dffc18d25b20
+source_blob: 611cdcfbd531
 ---
 
 [Ostrel](https://github.com/Ostrel-php/ostrel) è un framework per API basato su Symfony. Le sue liste ricevono una `Pagination`, un `Sort` e un DTO di filtro, e restituiscono una `Page`. Eyrie fornisce per le sue query gli stessi servizi che il bridge Doctrine di Ostrel fornisce per un `QueryBuilder`.
@@ -35,6 +35,18 @@ public function list(Pagination $pagination, Sort $sort, #[MapFilter] BookFilter
 
 Registra entrambe le classi come servizi: `QueryPaginator` riceve l'`ObjectMapperInterface` di Symfony per mappare gli elementi.
 
+## Paginare con un cursore
+
+`paginateByCursor()` accetta gli stessi argomenti, con un `CursorPagination`, e restituisce una `CursorPage`. Una pagina inizia dopo l'ultimo elemento della precedente: è veloce in fondo alla lista quanto sulla prima pagina, purché un indice segua l'ordinamento. Un cursore creato per un altro ordinamento viene rifiutato con un errore 400.
+
+```php
+#[GetList('/events', sortable: ['date'], defaultSort: '-date')]
+public function list(CursorPagination $pagination, Sort $sort): CursorPage
+{
+    return $this->queryPaginator->paginateByCursor($this->db->from(Event::class), $pagination, $sort);
+}
+```
+
 ## Filtrare
 
 `QueryFilter::apply()` riceve gli stessi DTO di filtro del bridge Doctrine di Ostrel, con `#[FilterBy]`, e restituisce la query filtrata. Una proprietà senza valore viene ignorata, una lista diventa `= ANY(...)`, e gli operatori di testo ignorano maiuscole e minuscole. Il `field` di `#[FilterBy]` è un percorso di proprietà, come `author.name`.
@@ -56,7 +68,24 @@ final class BookFilter
 }
 ```
 
+Un oggetto annidato si applica al campo della sua proprietà:
+
+```php
+final class YearRange
+{
+    #[FilterBy(FilterOperator::GreaterThanOrEqual)]
+    public ?int $min = null;
+
+    #[FilterBy(FilterOperator::LessThanOrEqual)]
+    public ?int $max = null;
+}
+
+final class BookFilter
+{
+    public ?YearRange $year = null;   // year >= min AND year <= max
+}
+```
+
 ## Limiti attuali
 
-- La paginazione a cursore non è ancora supportata.
-- Gli oggetti filtro annidati non sono ancora supportati.
+- Un numero fuori dai limiti della sua colonna, come 3.000.000.000 per un `INTEGER`, è un errore del database. Le colonne create da Eyrie contengono tutti gli interi di PHP.

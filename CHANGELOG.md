@@ -2,6 +2,21 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Reading by batches:** `foreach ($query as $user)` reads the results with a cursor of PostgreSQL, for an export that does not fit in memory (ADR 0019).
+- **Locks:** `forUpdate()`, and `forUpdate(skipLocked: true)` for a queue shared by several workers.
+- **`distinct()`**, also counted by `count()`.
+- **Filtered collections:** `include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))`.
+- **Queries on another entity** in a closure, without a relation: `$db->from(Ban::class)->any(fn(Ban $b) => $b->email === $u->email)`, and `count()`, `sum()`, `average()`, `min()` and `max()`.
+- **Ostrel:** `paginateByCursor()` of the `QueryPaginator`, and nested filter objects.
+
+### Changed
+
+- `in_array($u->id, $query->toList())` runs a single statement, with a subquery, when both queries read the same database.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

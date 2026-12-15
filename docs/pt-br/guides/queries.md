@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: 48897de04c67
+source_blob: f8f0c1f58fac
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -84,6 +84,12 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 
 Uma propriedade selecionada como está mantém seu tipo PHP: uma data é um `DateTimeImmutable`, um enum é um case do enum. Um valor que não depende da entidade, como uma variável, é passado ao resultado sem passar pelo banco de dados.
 
+`distinct()` mantém apenas um dos resultados iguais:
+
+```php
+$codes = $db->from(User::class)->select(fn(User $u) => $u->country?->code)->distinct()->toList();
+```
+
 ## Contando e agregando
 
 Estes métodos executam a consulta e retornam um único valor. Eles levam em conta `where()`, `take()` e `skip()`:
@@ -150,6 +156,23 @@ $byMonth = $db->from(Order::class)->groupBy(
 )->toList();
 ```
 
+## Outras entidades
+
+Uma closure pode consultar uma entidade que nenhuma relação liga, com `where()` e depois `any()`, `count()`, `sum()`, `average()`, `min()` ou `max()`. A lista de outra consulta também é lida na mesma instrução:
+
+```php
+$db->from(User::class)->where(fn(User $u) => $db->from(Ban::class)->any(fn(Ban $b) => $b->email === $u->email));
+// WHERE EXISTS (SELECT 1 FROM "bans" s1 WHERE (s1."email" = t0."email"))
+
+$db->from(Product::class)->where(fn(Product $p) => $p->price > $db->from(Offer::class)->where(fn(Offer $o) => $o->sku === $p->sku)->max(fn(Offer $o) => $o->price));
+
+$big = $db->from(Order::class)->where(fn(Order $o) => $o->amount > 1000)->select(fn(Order $o) => $o->user->id);
+$db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), true));
+// WHERE t0."id" IN (SELECT ...)
+```
+
+Em memória, essas closures executam uma consulta para cada elemento, com o mesmo resultado.
+
 ## Filtrando e ordenando em tempo de execução
 
 Um filtro ou uma ordenação escolhidos por um cliente, como um nome de campo em uma query string, não são uma closure escrita no código. `wherePath()` e `orderByPath()` recebem, em vez disso, o caminho de uma propriedade:
@@ -170,4 +193,26 @@ O caminho é verificado em relação ao mapeamento e pode seguir relações many
 |---|---|
 | `toList()` | Todas as linhas, como entidades ou como a projeção |
 | `first()` | A primeira linha, ou `null` |
+| `foreach ($query as $result)` | Os resultados um a um, lidos em lotes |
 | `toSql()` | O SQL e seus parâmetros, sem executar a consulta |
+
+### Lendo muitas linhas
+
+`toList()` mantém todos os resultados na memória. Um `foreach` na consulta os lê em lotes de 1.000, com suas relações:
+
+```php
+foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
+    fputcsv($file, $export->row($order));
+}
+```
+
+### Bloqueando linhas
+
+`forUpdate()` bloqueia as linhas até o fim da transação, para que nenhuma outra as altere enquanto isso. Com `skipLocked: true`, as linhas bloqueadas por outra transação são ignoradas, o que permite que vários workers compartilhem uma fila:
+
+```php
+$db->transaction(function (Database $db) {
+    $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
+    // ...
+});
+```

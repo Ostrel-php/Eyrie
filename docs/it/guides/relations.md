@@ -1,7 +1,7 @@
 ---
 title: Relazioni
 description: Mappa le relazioni tra entità, navigale nelle query e caricale.
-source_blob: b0c276b29b88
+source_blob: e6f1953e7bff
 ---
 
 Eyrie mappa le relazioni many-to-one, one-to-many, one-to-one e many-to-many. Le query le navigano con semplice PHP, e `include()` le carica.
@@ -126,7 +126,13 @@ $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $
 
 Ogni collezione richiede una query in più, qualunque sia il numero di entità. Per caricare più relazioni dalla stessa collezione, restituisci un array o chiama `include()` più volte: la collezione viene caricata una sola volta.
 
+Per caricare una parte di una collezione, filtrala con `array_filter()`. La condizione può usare le relazioni delle sue entità, ma non il proprietario della collezione:
+
+```php
+$users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
+```
+
 ## Limiti attuali
 
-- Le chiavi composte e le condizioni sulle entità di una collezione inclusa non sono ancora supportate.
+- Le chiavi composte non sono ancora supportate.
 - Un'entità correlata condivisa da più righe, o da più collezioni, è un oggetto diverso in ciascuna di esse.

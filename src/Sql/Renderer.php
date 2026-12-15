@@ -12,6 +12,7 @@ namespace Eyrie\Sql;
 
 use Eyrie\Expression\Duration;
 use Eyrie\Mapping\Converter;
+use Eyrie\Query;
 
 /**
  * Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal.
@@ -115,7 +116,15 @@ final class Renderer
                     break;
                 case 'in':
                     // one array parameter: no limit on the size of the list, and the same SQL for every size
-                    $entity = $part[3] ?? null;
+                    [, , $subject, $entity, $nullable] = $part;
+                    if ($slots[$part[1]] instanceof Query) {
+                        $subquery = $slots[$part[1]]->toSubquery($entity);
+                        if (null !== $subquery) {
+                            self::inSubquery($subquery, $subject, $nullable, $slots, $sql, $params);
+                            break;
+                        }
+                        $slots[$part[1]] = $slots[$part[1]]->toList();
+                    }
                     $values = array_map(null === $entity ? Converter::toDb(...) : static fn (mixed $v) => Converter::key($v, $entity), (array) $slots[$part[1]]);
                     $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
@@ -131,6 +140,30 @@ final class Renderer
                     break;
             }
         }
+    }
+
+    /**
+     * The elements that are null are set apart: they would make the condition unknown, and PHP finds a null among them.
+     *
+     * @param array{string, list<mixed>} $subquery
+     * @param list<string|array<mixed>>  $subject
+     * @param list<mixed>                $slots
+     * @param list<mixed>                $params
+     */
+    private static function inSubquery(array $subquery, array $subject, bool $nullable, array $slots, string &$sql, array &$params): void
+    {
+        [$select, $values] = $subquery;
+        $sql .= '(';
+        self::render($subject, $slots, $sql, $params);
+        $sql .= " IN (SELECT v FROM ($select) AS q (v) WHERE v IS NOT NULL)";
+        array_push($params, ...$values);
+        if ($nullable) {
+            $sql .= ' OR (';
+            self::render($subject, $slots, $sql, $params);
+            $sql .= " IS NULL AND EXISTS (SELECT 1 FROM ($select) AS q (v) WHERE v IS NULL))";
+            array_push($params, ...$values);
+        }
+        $sql .= ')';
     }
 
     /** The name of a time zone. PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does. */

@@ -39,7 +39,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'key', 1: int, 2: class-string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3?: class-string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'key', 1: int, 2: class-string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -164,6 +164,7 @@ final class SqlTranslator
             $n instanceof E\Binary => $this->binary($n),
             $n instanceof E\Not => self::truth($this->predicate($n->operand), $this->unknown($n->operand), true),
             $n instanceof E\Call => $this->call($n),
+            $n instanceof E\Subquery => $this->subquery($n),
             $n instanceof E\Each => [['each', $n->slot, $n->function, $this->predicate($n->condition)]],
             default => throw new \LogicException('Not a condition: '.$n::class),
         };
@@ -196,6 +197,7 @@ final class SqlTranslator
                 default => self::merge(strtoupper($n->function).'(', $this->expression($n->value ?? throw new UntranslatableExpression('An aggregate needs a value')), ')'),
             },
             $n instanceof E\DatabaseFunction => $this->databaseFunction($n),
+            $n instanceof E\Subquery => $this->subquery($n),
             $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
@@ -410,6 +412,17 @@ final class SqlTranslator
         if ($n instanceof E\DatabaseFunction) {
             return $n->type;
         }
+        if ($n instanceof E\Subquery) {
+            $this->scopes[] = new Scope(Metadata::for($n->entity), 's'.\count($this->scopes));
+            $type = null === $n->selector ? 'int' : $this->type($n->selector->body);
+            array_pop($this->scopes);
+
+            return match ($n->function) {
+                'average' => 'float',
+                'sum' => \in_array($type, ['int', 'float'], true) ? $type : Converter::NUMBER,
+                default => $type,
+            };
+        }
         if ($n instanceof E\Conditional) {
             $type = $this->type($n->then);
 
@@ -505,6 +518,30 @@ final class SqlTranslator
         };
     }
 
+    /**
+     * A query on another entity, correlated by its conditions.
+     *
+     * @return Parts
+     */
+    private function subquery(E\Subquery $n): array
+    {
+        $scope = $this->scopes[] = new Scope(Metadata::for($n->entity), 's'.\count($this->scopes));
+        $where = [];
+        foreach ($n->conditions as $condition) {
+            $where = self::merge($where, [] === $where ? ' WHERE ' : ' AND ', $this->predicate($condition->body));
+        }
+        $value = null === $n->selector ? [] : $this->expression($n->selector->body);
+        array_pop($this->scopes);
+        $from = self::merge(\sprintf(' FROM "%s" %s', $scope->meta()->table, $scope->alias), implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)), $where, ')');
+
+        return match ($n->function) {
+            'any' => self::merge('EXISTS (SELECT 1', $from),
+            'count' => self::merge('(SELECT COUNT(*)', $from),
+            'sum' => self::merge('(SELECT COALESCE(SUM(', $value, '), 0)', $from),
+            default => self::merge('(SELECT '.('average' === $n->function ? 'AVG' : strtoupper($n->function)).'(', $value, ')', $from),
+        };
+    }
+
     /** @return Parts */
     private function call(E\Call $n): array
     {
@@ -515,10 +552,8 @@ final class SqlTranslator
             $value = $n->args[1] ?? null;
             $subject = $this->expression($n->args[0]);
             if ($value instanceof E\Captured) {
-                $entity = $this->related($n->args[0]);
-
                 return 'in' === $n->function
-                    ? [['in', $value->slot, $subject, ...(null === $entity ? [] : [$entity])]]
+                    ? [['in', $value->slot, $subject, $this->related($n->args[0]), $this->nullable($n->args[0])]]
                     : self::merge('(', $subject, ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
             }
             if ('in' === $n->function || null === $value) {
@@ -663,6 +698,7 @@ final class SqlTranslator
     {
         return match (true) {
             $n instanceof E\Not, $n instanceof E\Each => true,
+            $n instanceof E\Subquery => 'any' === $n->function,
             $n instanceof E\Binary => \in_array($n->op, [Op::Eq, Op::Neq, Op::Lt, Op::Lte, Op::Gt, Op::Gte, Op::And, Op::Or], true),
             $n instanceof E\Call => isset(self::LIKE[$n->function]) || \in_array($n->function, ['in', 'any', 'all'], true),
             default => false,
@@ -696,7 +732,7 @@ final class SqlTranslator
     }
 
     /** Whether the SQL of a value can be NULL because of a column. The captured values are checked by Renderer. */
-    private function nullable(E\Node $n): bool
+    public function nullable(E\Node $n): bool
     {
         return match (true) {
             self::isCondition($n) => false,
@@ -713,6 +749,7 @@ final class SqlTranslator
                 default => $this->nullable($n->args[0]),
             },
             $n instanceof E\Aggregate => null !== $n->value && $this->nullable($n->value),
+            $n instanceof E\Subquery => \in_array($n->function, ['average', 'min', 'max'], true),
             // most functions of PostgreSQL return NULL for a NULL argument
             $n instanceof E\DatabaseFunction => $n->nullable || array_any($n->args, $this->nullable(...)),
             default => false,

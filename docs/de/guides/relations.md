@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: b0c276b29b88
+source_blob: e6f1953e7bff
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -126,7 +126,13 @@ $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $
 
 Jede Collection benötigt eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen derselben Collection zu laden, gib ein Array zurück oder rufe `include()` mehrmals auf: Die Collection wird nur einmal geladen.
 
+Um einen Teil einer Collection zu laden, filtere sie mit `array_filter()`. Die Bedingung kann die Relationen ihrer Entitäten verwenden, aber nicht den Besitzer der Collection:
+
+```php
+$users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
+```
+
 ## Aktuelle Einschränkungen
 
-- Zusammengesetzte Schlüssel und Bedingungen für die Entitäten einer eingebundenen Collection werden noch nicht unterstützt.
+- Zusammengesetzte Schlüssel werden noch nicht unterstützt.
 - Eine verknüpfte Entität, die mehrere Zeilen oder mehrere Collections gemeinsam haben, ist in jeder von ihnen ein anderes Objekt.

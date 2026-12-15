@@ -10,9 +10,14 @@ declare(strict_types=1);
 
 namespace Eyrie\Closure;
 
+use Eyrie\Database;
+use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\ArrayLiteral;
+use Eyrie\Expression\Call;
+use Eyrie\Expression\Lambda;
 use Eyrie\Expression\Member;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Query;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -28,15 +33,15 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, chain?: int<2, max>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, chain?: int<2, max>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 16;
+    private const int FORMAT = 17;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -74,6 +79,15 @@ final class LambdaCompiler
             : $artifact['extract'];
         /** @var list<mixed> $values the generated extractor returns one value per slot */
         $values = ($extract ?? throw new \LogicException('The value extractor cannot be bound to the closure scope'))($used);
+        if ($artifact['queries']) {
+            array_walk_recursive($values, function (mixed &$value): void {
+                if ($value instanceof Query && $value->compiler() !== $this) {
+                    $value = $value->toList(); // another database: its list is sent
+                } elseif ($value instanceof Database && $value->compiler !== $this) {
+                    throw new \LogicException('A query that depends on the entity must read the same database');
+                }
+            });
+        }
 
         return [$artifact, $values];
     }
@@ -179,12 +193,18 @@ final class LambdaCompiler
         }
         if ('include' === $purpose) {
             // the relations are resolved by Query, which also loads them
-            $paths = [];
-            foreach ($lambda->body instanceof ArrayLiteral ? $lambda->body->items : [] as $member) {
-                $paths[] = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
+            $paths = $filters = [];
+            foreach ($lambda->body instanceof ArrayLiteral ? array_values($lambda->body->items) : [] as $i => $item) {
+                [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
+                $path = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
+                $paths[] = $path;
+                if ($filter instanceof Lambda) {
+                    $translator = new SqlTranslator(Metadata::for(self::collection($class, $path)));
+                    $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins()];
+                }
             }
 
-            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths]];
+            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters]];
         }
         $translator = new SqlTranslator($results ?? Metadata::for($class));
         $sql = match ($purpose) {
@@ -192,10 +212,28 @@ final class LambdaCompiler
             'group' => $translator->select($lambda->body, 1),
             'update' => ['parts' => $translator->assignments($lambda->body)],
             'where' => ['parts' => $translator->predicate($lambda->body)],
-            default => ['parts' => $translator->expression($lambda->body)],
+            default => ['parts' => $translator->expression($lambda->body), 'nullable' => $translator->nullable($lambda->body)],
         };
 
         return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins()]];
+    }
+
+    /**
+     * The entity of a collection, from a path of relations.
+     *
+     * @param class-string $class
+     * @param list<string> $path
+     *
+     * @return class-string
+     */
+    private static function collection(string $class, array $path): string
+    {
+        $kind = '';
+        foreach ($path as $property) {
+            ['target' => $class, 'kind' => $kind] = Metadata::for($class)->relation($property);
+        }
+
+        return \in_array($kind, ['one-to-many', 'many-to-many'], true) ? $class : throw new UntranslatableExpression('array_filter() in include() filters a collection: '.implode('->', $path).' is a single entity');
     }
 
     /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */
@@ -203,12 +241,13 @@ final class LambdaCompiler
     {
         $lambda = $compiled['lambda'];
         $code = \sprintf(
-            "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
+            "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'queries' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
             $source->file,
             $source->startLine,
             var_export($compiled['sql'], true),
             var_export($mtime, true),
             var_export($lambda->needsBind, true),
+            var_export($lambda->hasQueries, true),
             implode(', ', $lambda->slots),
         );
 

@@ -125,7 +125,13 @@ $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $
 
 Each collection takes one more query, whatever the number of entities. To load several relations from the same collection, return an array, or call `include()` several times: the collection is loaded once.
 
+To load a part of a collection, filter it with `array_filter()`. The condition can use the relations of its entities, and not the owner of the collection:
+
+```php
+$users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
+```
+
 ## Current limits
 
-- Composite keys, and conditions on the entities of an included collection, are not supported yet.
+- Composite keys are not supported yet.
 - A related entity shared by several rows, or by several collections, is a different object in each of them.

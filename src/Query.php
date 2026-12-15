@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -17,7 +18,8 @@ use Eyrie\Sql\Renderer;
 use Eyrie\Sql\SqlTranslator;
 
 /**
- * Immutable LINQ-style query: every operator returns a new instance.
+ * Immutable LINQ-style query: every operator returns a new instance. A `foreach` on it reads the results by batches, for
+ * the ones that do not fit in memory.
  *
  * @template E of object the entity, received by every closure
  * @template R = E the type of the results, changed by select()
@@ -27,11 +29,19 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type OneToManyRelation from Metadata
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
- * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>}
+ * @phpstan-type Filter array{parts: Parts, joins: list<string>, values: list<mixed>}
+ * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<Filter>}
  * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|Collection
+ *
+ * @implements \IteratorAggregate<int, R>
  */
-final class Query
+final class Query implements \IteratorAggregate
 {
+    /** Number of rows that a `foreach` reads at once. */
+    private const int BATCH = 1000;
+    /** SQLSTATE codes of a value that a column refuses: out of range, malformed, invalid characters, invalid date. */
+    private const array INVALID_VALUES = ['22003', '22P02', '22021', '22P05', '22007', '22008'];
+
     /** @var list<\Closure|array{E\Node, list<mixed>}> closures, or expressions built by wherePath() with their values */
     private array $wheres = [];
     /** @var list<array{\Closure|E\Node, \SortDirection}> */
@@ -43,6 +53,11 @@ final class Query
     private array $navigations = [];
     private ?int $limit = null;
     private int $offset = 0;
+    private bool $distinct = false;
+    /** `FOR UPDATE` clause */
+    private string $lock = '';
+    /** @var array{string, list<mixed>}|null condition of window() on the order, with its parameters */
+    private ?array $after = null;
 
     /**
      * @param class-string<E> $class
@@ -179,11 +194,41 @@ final class Query
     }
 
     /**
+     * Keeps a single one of the equal results: `select(fn(User $u) => $u->country->code)->distinct()`.
+     *
+     * @return self<E, R>
+     */
+    public function distinct(): self
+    {
+        $q = clone $this;
+        $q->distinct = true;
+
+        return $q;
+    }
+
+    /**
+     * Locks the rows until the end of the transaction: another one waits before it changes or locks them. The rows of the
+     * included relations are not locked.
+     *
+     * @param bool $skipLocked leaves out the rows that another transaction locked, instead of waiting: for a queue of jobs
+     *
+     * @return self<E, R>
+     */
+    public function forUpdate(bool $skipLocked = false): self
+    {
+        $q = clone $this;
+        $q->lock = ' FOR UPDATE OF t0'.($skipLocked ? ' SKIP LOCKED' : '');
+
+        return $q;
+    }
+
+    /**
      * Loads relations with the entities: `include(fn(Order $o) => $o->user->country)` joins the relations to one entity,
      * `include(fn(User $u) => $u->orders)` loads a collection with a second query, and
      * `include(fn(User $u) => [$u->orders, $u->country])` loads several paths.
      * The next closures start from the entities reached by the previous one, to go through a collection:
      * `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`. Ignored with select().
+     * `include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))` loads a part of a collection.
      *
      * @param \Closure(E): mixed $navigation
      *
@@ -216,15 +261,24 @@ final class Query
         if ([] !== $this->orders || null !== $this->limit || 0 !== $this->offset) {
             throw new \LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
         }
+        if ($this->distinct || '' !== $this->lock) {
+            throw new \LogicException('distinct() and forUpdate() cannot be used with groupBy()');
+        }
         /** @var Groups<S> $groups */
         $groups = new Groups($this->db, $this->class, fn () => $this->grouped($key, $result));
 
         return $groups;
     }
 
-    /** Number of matching rows, after take() and skip(). */
+    /** Number of matching rows, after distinct(), take() and skip(). */
     public function count(): int
     {
+        if ($this->distinct) {
+            [$sql, $params] = $this->compile();
+
+            return (int) ($this->db->fetchAll('SELECT COUNT(*) FROM ('.$sql.') s', $params)[0][0] ?? 0);
+        }
+
         return (int) $this->aggregate('COUNT(*)', null)[0];
     }
 
@@ -301,9 +355,30 @@ final class Query
         return [$sql, $params];
     }
 
+    /**
+     * Reads the results by batches, with a cursor of the database: `foreach ($query as $user)`. Outside of a transaction,
+     * the server first computes the whole result.
+     *
+     * @return \Generator<int, R>
+     */
+    public function getIterator(): \Generator
+    {
+        $this->checkLock();
+        [$sql, $params, $plan, $slots, $loads] = $this->compile();
+        $i = 0;
+        foreach ($this->db->batches($sql, $params, self::BATCH) as $rows) {
+            /** @var list<R> $results */
+            $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
+            foreach ($results as $result) {
+                yield $i++ => $result;
+            }
+        }
+    }
+
     /** @return list<R> */
     public function toList(): array
     {
+        $this->checkLock();
         [$sql, $params, $plan, $slots, $loads] = $this->compile();
         $rows = $this->db->iterate($sql, $params);
 
@@ -349,6 +424,165 @@ final class Query
         return $this->db->execute('UPDATE '.$table.' SET '.$sql.$where, [...$params, ...$whereParams]);
     }
 
+    private function checkLock(): void
+    {
+        if ('' !== $this->lock && !$this->db->pdo->inTransaction()) {
+            throw new \LogicException('forUpdate() needs a transaction: the rows would be unlocked at once');
+        }
+    }
+
+    /** @internal */
+    public function compiler(): LambdaCompiler
+    {
+        return $this->db->compiler;
+    }
+
+    /**
+     * The query of `in_array($x, $query->toList())`, which the closure around it reads as a subquery.
+     *
+     * @internal
+     */
+    public static function lazy(mixed $query): mixed
+    {
+        return $query instanceof self ? $query : (\is_object($query) && method_exists($query, 'toList') ? $query->toList() : throw new \LogicException('toList() is called on '.get_debug_type($query)));
+    }
+
+    /**
+     * The query as a subquery with a single column, null when its results are not the values of a column.
+     *
+     * @internal
+     *
+     * @param class-string|null $entity the entity compared with the results, by primary key
+     *
+     * @return array{string, list<mixed>}|null
+     */
+    public function toSubquery(?string $entity): ?array
+    {
+        if (null === $this->projection) {
+            if ($entity !== $this->class) {
+                return null;
+            }
+            $meta = Metadata::for($entity);
+            $c = $this->clauses();
+
+            return ['SELECT t0."'.$meta->idColumn().'" FROM '.$this->source($meta).$this->tail($c), $c['params']];
+        }
+        [$sql, $params, $plan] = $this->compile();
+
+        return 'scalar' === ($plan['shape'] ?? null) && 'c' === $plan['args'][0][0] ? [$sql, $params] : null;
+    }
+
+    /**
+     * One page of the results, after or before a position in their order: see the QueryPaginator of Ostrel.
+     *
+     * @internal
+     *
+     * @param list<int|float|string|bool|null>|null $position the sorted values of a row, null to start from the first one
+     *
+     * @return array{items: list<R>, first: list<int|float|string|bool|null>, last: list<int|float|string|bool|null>, more: bool} more: in the direction of the page
+     */
+    public function window(?array $position, bool $backward, int $size): array
+    {
+        if (null !== $this->limit || 0 < $this->offset || $this->distinct || [] === $this->orders) {
+            throw new \LogicException('A page needs an order, without take(), skip() and distinct()');
+        }
+        $query = clone $this;
+        $query->limit = $size + 1;
+        $keys = [];
+        foreach ($query->orders as $i => [$key, $direction]) {
+            $query->orders[$i] = [$key, $backward ? (\SortDirection::Descending === $direction ? \SortDirection::Ascending : \SortDirection::Descending) : $direction];
+            [$artifact, $values] = $query->order($i);
+            $sql = '';
+            $params = [];
+            Renderer::render($artifact['parts'], $values, $sql, $params);
+            $keys[] = ['sql' => $sql, 'params' => $params, 'joins' => $artifact['joins'], 'nullable' => $artifact['nullable'] ?? true, 'descending' => \SortDirection::Descending === $query->orders[$i][1]];
+        }
+        if (null !== $position && [] !== $keys) {
+            if (\count($position) !== \count($keys)) {
+                throw new \InvalidArgumentException('The position has another number of values than the order');
+            }
+            $query->after = self::after($keys, $position);
+        }
+        [$sql, $params, $plan, $slots, $loads] = $query->compile($keys);
+        $positions = [];
+        $rows = (function () use ($sql, $params, $keys, &$positions): \Generator {
+            foreach ($this->db->iterate($sql, $params) as $row) {
+                $positions[] = array_splice($row, -\count($keys));
+                yield $row;
+            }
+        })();
+        $read = static fn (): array => null === $plan ? $query->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
+        try {
+            /** @var list<R> $items */
+            $items = null !== $position && $this->db->pdo->inTransaction() ? $this->db->transaction($read) : $read();
+        } catch (\PDOException $e) {
+            throw null !== $position && \in_array($e->getCode(), self::INVALID_VALUES, true) ? new \InvalidArgumentException('The position has a value that a sorted column refuses', previous: $e) : $e;
+        }
+        $more = \count($items) > $size;
+        $items = \array_slice($items, 0, $size);
+        $positions = \array_slice($positions, 0, $size);
+        if ($backward) {
+            [$items, $positions] = [array_reverse($items), array_reverse($positions)];
+        }
+
+        return ['items' => $items, 'first' => $positions[0] ?? [], 'last' => $positions[\count($positions) - 1] ?? [], 'more' => $more];
+    }
+
+    /**
+     * The rows after a position. PostgreSQL sorts null after everything, and before it in descending order.
+     *
+     * @param non-empty-list<array{sql: string, params: list<mixed>, joins: list<string>, nullable: bool, descending: bool}> $keys
+     * @param list<int|float|string|bool|null>                                                                               $position
+     *
+     * @return array{string, list<mixed>}
+     */
+    private static function after(array $keys, array $position): array
+    {
+        if (1 === \count(array_unique(array_column($keys, 'descending'))) && !\in_array(true, array_column($keys, 'nullable'), true)) {
+            // one comparison of rows: PostgreSQL finds the position in an index
+            $sql = \sprintf('(%s) %s (%s)', implode(', ', array_column($keys, 'sql')), $keys[0]['descending'] ? '<' : '>', implode(', ', array_fill(0, \count($keys), '?')));
+
+            return [$sql, [...array_merge(...array_column($keys, 'params')), ...$position]];
+        }
+        $sql = '';
+        $params = [];
+        foreach (array_reverse($keys, true) as $i => ['sql' => $key, 'params' => $values, 'nullable' => $nullable, 'descending' => $descending]) {
+            $value = $position[$i];
+            [$next, $nextParams] = match (true) {
+                null !== $value => ["$key ".($descending ? '<' : '>').' ?'.($nullable && !$descending ? " OR $key IS NULL" : ''), [...$values, $value, ...($nullable && !$descending ? $values : [])]],
+                $descending => ["$key IS NOT NULL", $values],
+                default => ['FALSE', []],
+            };
+            if ('' !== $sql) {
+                // equal, then after the position in the next keys
+                $next .= null === $value ? " OR $key IS NULL AND $sql" : " OR $key = ? AND $sql";
+                $nextParams = [...$nextParams, ...$values, ...(null === $value ? [] : [$value]), ...$params];
+            }
+            [$sql, $params] = ["($next)", $nextParams];
+        }
+
+        return [$sql, $params];
+    }
+
+    /**
+     * The order of the query, to tell apart the positions of another one.
+     *
+     * @internal
+     */
+    public function orderSignature(): string
+    {
+        $signature = [];
+        foreach ($this->orders as $i => [, $direction]) {
+            [$artifact, $values] = $this->order($i);
+            $sql = '';
+            $params = [];
+            Renderer::render($artifact['parts'], $values, $sql, $params);
+            $signature[] = [$sql, $params, $direction->name];
+        }
+
+        return substr(hash('xxh128', serialize([$this->class, $signature])), 0, 16);
+    }
+
     /**
      * The table and filter of a set-based statement. Joins, order and paging go to a subquery on the primary key.
      *
@@ -367,8 +601,12 @@ final class Query
         return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
     }
 
-    /** @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>} */
-    private function compile(): array
+    /**
+     * @param list<array{sql: string, params: list<mixed>, joins: list<string>, nullable: bool, descending: bool}> $keys selected after the results
+     *
+     * @return array{0: string, 1: list<mixed>, 2: ?Plan, 3: list<mixed>, 4: array<string, Load>}
+     */
+    private function compile(array $keys = []): array
     {
         $meta = Metadata::for($this->class);
         $select = '';
@@ -385,9 +623,13 @@ final class Query
             $select = self::columns('t0', $meta);
             $loads = $this->loads($meta, $select, $joins);
         }
+        foreach ($keys as ['sql' => $key, 'params' => $params]) {
+            $select .= ('' === $select ? '' : ', ').$key;
+            array_push($selectParams, ...$params);
+        }
         $c = $this->clauses($joins);
 
-        return ['SELECT '.$select.' FROM '.$this->source($meta).$this->tail($c), [...$selectParams, ...$c['params']], $plan, $slots, $loads];
+        return ['SELECT '.($this->distinct ? 'DISTINCT ' : '').$select.' FROM '.$this->source($meta).$this->tail($c).$this->lock, [...$selectParams, ...$c['params']], $plan, $slots, $loads];
     }
 
     /**
@@ -442,9 +684,13 @@ final class Query
             Renderer::render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
-        foreach ($this->orders as $i => [$key, $direction]) {
+        if (null !== $this->after) {
+            $where .= ('' === $where ? ' WHERE ' : ' AND ').$this->after[0];
+            array_push($whereParams, ...$this->after[1]);
+        }
+        foreach ($this->orders as $i => [, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
-            [$artifact, $values] = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
+            [$artifact, $values] = $this->order($i);
             Renderer::render($artifact['parts'], $values, $order, $orderParams);
             $order .= \SortDirection::Descending === $direction ? ' DESC' : ' ASC';
             $joins += array_fill_keys($artifact['joins'], true);
@@ -458,14 +704,23 @@ final class Query
      *
      * @param list<mixed> $values
      *
-     * @return array{0: array{parts: Parts, joins: list<string>}, 1: list<mixed>}
+     * @return array{0: array{parts: Parts, joins: list<string>, nullable: bool}, 1: list<mixed>}
      */
     private function expression(E\Node $node, array $values): array
     {
         $translator = new SqlTranslator(Metadata::for($this->class));
         $parts = $translator->predicate($node);
+        $nullable = $translator->nullable($node);
 
-        return [['parts' => $parts, 'joins' => $translator->joins()], $values];
+        return [['parts' => $parts, 'joins' => $translator->joins(), 'nullable' => $nullable], $values];
+    }
+
+    /** @return array{0: array{parts: Parts, joins: list<string>, nullable?: bool}, 1: list<mixed>} */
+    private function order(int $i): array
+    {
+        $key = $this->orders[$i][0];
+
+        return $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
     }
 
     /**
@@ -518,12 +773,14 @@ final class Query
     private function load(array $include, string $alias, Metadata $meta, string $path, string &$select, array &$joins, array &$loads, int &$columns): void
     {
         $then = \array_slice($include, 1);
-        $paths = $this->db->compiler->compile($include[0], 'include', $meta->class, siblings: $this->navigations)[0]['paths'] ?? [];
+        [$artifact, $values] = $this->db->compiler->compile($include[0], 'include', $meta->class, siblings: $this->navigations);
+        $paths = $artifact['paths'] ?? [];
         if ([] !== $then && 1 !== \count($paths)) {
             throw new \LogicException('include() can only continue from a single path: call it once for each path');
         }
         [$start, $root, $prefix] = [$alias, $meta, $path];
-        foreach ($paths as $properties) {
+        foreach ($paths as $position => $properties) {
+            $filter = $artifact['filters'][$position] ?? null;
             [$alias, $meta, $path] = [$start, $root, $prefix];
             foreach ($properties as $i => $property) {
                 $relation = $meta->relation($property);
@@ -536,6 +793,9 @@ final class Query
                     $loads[$key] = ['kind' => 'many', 'parent' => $path, 'property' => $property, 'owner' => $meta->class, 'relation' => $relation, 'includes' => [
                         ...(null !== $load && 'many' === $load['kind'] ? $load['includes'] : []),
                         ...([] === $then ? [] : [$then]),
+                    ], 'filters' => [
+                        ...(null !== $load && 'many' === $load['kind'] ? $load['filters'] : []),
+                        ...(null === $filter ? [] : [$filter + ['values' => $values]]),
                     ]];
                     continue 2;
                 }
@@ -609,7 +869,7 @@ final class Query
         $query = new self($this->db, $load['relation']['target']);
         $query->includes = $load['includes'];
         $query->navigations = $this->navigations;
-        $children = $query->ownedBy($load['relation'], array_values(array_unique($ids)));
+        $children = $query->ownedBy($load['relation'], array_values(array_unique($ids)), $load['filters']);
         foreach ($parents as $i => $parent) {
             Hydrator::assign($parent, $load['property'], $children[$ids[$i]] ?? []);
         }
@@ -620,23 +880,31 @@ final class Query
      *
      * @param OneToManyRelation|ManyToManyRelation $relation
      * @param list<int|string>                     $ids
+     * @param list<Filter>                         $filters
      *
      * @return array<int|string, non-empty-list<object>>
      */
-    private function ownedBy(array $relation, array $ids): array
+    private function ownedBy(array $relation, array $ids, array $filters): array
     {
         $meta = Metadata::for($this->class);
         [$owner, $link] = SqlTranslator::owner('t0', $relation);
         $select = self::columns('t0', $meta);
         $joins = $owners = $children = [];
         $loads = $this->loads($meta, $select, $joins);
+        $where = '';
+        $params = [Converter::toArray($ids)];
+        foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'values' => $values]) {
+            $joins += array_fill_keys($needed, true);
+            $where .= ' AND ';
+            Renderer::render($parts, $values, $where, $params);
+        }
         $sql = \sprintf(
-            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?) ORDER BY t0."%s"',
-            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $meta->idColumn(),
+            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?)%s ORDER BY t0."%s"',
+            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $where, $meta->idColumn(),
         );
         // the last column is the owner: kept apart while the rows are streamed to the hydration
-        $rows = (function () use ($sql, $ids, &$owners): \Generator {
-            foreach ($this->db->iterate($sql, [Converter::toArray($ids)]) as $row) {
+        $rows = (function () use ($sql, $params, &$owners): \Generator {
+            foreach ($this->db->iterate($sql, $params) as $row) {
                 $owners[] = (string) array_pop($row);
                 yield $row;
             }

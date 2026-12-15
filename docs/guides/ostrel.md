@@ -34,6 +34,18 @@ public function list(Pagination $pagination, Sort $sort, #[MapFilter] BookFilter
 
 Register both classes as services: `QueryPaginator` takes the `ObjectMapperInterface` of Symfony to map the items.
 
+## Paginating by cursor
+
+`paginateByCursor()` takes the same arguments, with a `CursorPagination`, and returns a `CursorPage`. A page starts after the last item of the previous one: it is as fast far in the list as on the first page, provided that an index follows the sort. A cursor built for another sort is refused with a 400 error.
+
+```php
+#[GetList('/events', sortable: ['date'], defaultSort: '-date')]
+public function list(CursorPagination $pagination, Sort $sort): CursorPage
+{
+    return $this->queryPaginator->paginateByCursor($this->db->from(Event::class), $pagination, $sort);
+}
+```
+
 ## Filtering
 
 `QueryFilter::apply()` takes the same filter DTOs as the Doctrine bridge of Ostrel, with `#[FilterBy]`, and returns the filtered query. A property without a value is ignored, a list becomes `= ANY(...)`, and the text operators ignore the case. The `field` of `#[FilterBy]` is a path of properties, such as `author.name`.
@@ -55,7 +67,24 @@ final class BookFilter
 }
 ```
 
+A nested object applies to the field of its property:
+
+```php
+final class YearRange
+{
+    #[FilterBy(FilterOperator::GreaterThanOrEqual)]
+    public ?int $min = null;
+
+    #[FilterBy(FilterOperator::LessThanOrEqual)]
+    public ?int $max = null;
+}
+
+final class BookFilter
+{
+    public ?YearRange $year = null;   // year >= min AND year <= max
+}
+```
+
 ## Current limits
 
-- Cursor pagination is not supported yet.
-- Nested filter objects are not supported yet.
+- A number out of the range of its column, such as 3,000,000,000 for an `INTEGER`, is an error of the database. The columns that Eyrie creates hold every PHP integer.

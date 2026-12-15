@@ -1,7 +1,7 @@
 ---
 title: Relations
 description: Mapper les relations entre entités, les parcourir dans les requêtes et les charger.
-source_blob: b0c276b29b88
+source_blob: e6f1953e7bff
 ---
 
 Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. Les requêtes les parcourent en PHP standard, et `include()` les charge.
@@ -126,7 +126,13 @@ $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $
 
 Chaque collection demande une requête de plus, quel que soit le nombre d'entités. Pour charger plusieurs relations depuis la même collection, retournez un tableau, ou appelez `include()` plusieurs fois : la collection n'est chargée qu'une fois.
 
+Pour charger une partie d'une collection, filtrez-la avec `array_filter()`. La condition peut utiliser les relations de ses entités, mais pas le propriétaire de la collection :
+
+```php
+$users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
+```
+
 ## Limites actuelles
 
-- Les clés composites, ainsi que les conditions sur les entités d'une collection incluse, ne sont pas encore prises en charge.
+- Les clés composites ne sont pas encore prises en charge.
 - Une entité liée partagée par plusieurs lignes, ou par plusieurs collections, est un objet différent dans chacune d'elles.

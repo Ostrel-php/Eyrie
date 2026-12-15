@@ -83,6 +83,12 @@ $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 
 A property selected as is keeps its PHP type: a date is a `DateTimeImmutable`, an enum is an enum case. A value that does not depend on the entity, such as a variable, is passed to the result without going through the database.
 
+`distinct()` keeps one of the equal results:
+
+```php
+$codes = $db->from(User::class)->select(fn(User $u) => $u->country?->code)->distinct()->toList();
+```
+
 ## Counting and aggregating
 
 These methods run the query and return a single value. They follow `where()`, `take()` and `skip()`:
@@ -149,6 +155,23 @@ $byMonth = $db->from(Order::class)->groupBy(
 )->toList();
 ```
 
+## Other entities
+
+A closure can query an entity that no relation links, with `where()`, then `any()`, `count()`, `sum()`, `average()`, `min()` or `max()`. The list of another query is also read in the same statement:
+
+```php
+$db->from(User::class)->where(fn(User $u) => $db->from(Ban::class)->any(fn(Ban $b) => $b->email === $u->email));
+// WHERE EXISTS (SELECT 1 FROM "bans" s1 WHERE (s1."email" = t0."email"))
+
+$db->from(Product::class)->where(fn(Product $p) => $p->price > $db->from(Offer::class)->where(fn(Offer $o) => $o->sku === $p->sku)->max(fn(Offer $o) => $o->price));
+
+$big = $db->from(Order::class)->where(fn(Order $o) => $o->amount > 1000)->select(fn(Order $o) => $o->user->id);
+$db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), true));
+// WHERE t0."id" IN (SELECT ...)
+```
+
+In memory, these closures run one query for each element, with the same result.
+
 ## Filtering and sorting at run time
 
 A filter or a sort chosen by a client, such as a field name in a query string, is not a closure written in the code. `wherePath()` and `orderByPath()` take the path of a property instead:
@@ -169,4 +192,26 @@ The path is checked against the mapping, and can follow many-to-one relations. T
 |---|---|
 | `toList()` | Every row, as entities or as the projection |
 | `first()` | The first row, or `null` |
+| `foreach ($query as $result)` | The results one by one, read by batches |
 | `toSql()` | The SQL and its parameters, without running the query |
+
+### Reading many rows
+
+`toList()` holds every result in memory. A `foreach` on the query reads them by batches of 1,000, with their relations:
+
+```php
+foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
+    fputcsv($file, $export->row($order));
+}
+```
+
+### Locking rows
+
+`forUpdate()` locks the rows until the end of the transaction, so that no other one changes them meanwhile. With `skipLocked: true`, the rows that another transaction locked are left out, which lets several workers share a queue:
+
+```php
+$db->transaction(function (Database $db) {
+    $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
+    // ...
+});
+```

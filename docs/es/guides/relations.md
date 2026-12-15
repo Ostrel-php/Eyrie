@@ -1,7 +1,7 @@
 ---
 title: Relaciones
 description: Mapea las relaciones entre entidades, navega por ellas en las consultas y cárgalas.
-source_blob: b0c276b29b88
+source_blob: e6f1953e7bff
 ---
 
 Eyrie mapea las relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas navegan por ellas con PHP simple, e `include()` las carga.
@@ -126,7 +126,13 @@ $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $
 
 Cada colección requiere una consulta más, sea cual sea el número de entidades. Para cargar varias relaciones desde la misma colección, devuelve un array o llama a `include()` varias veces: la colección se carga una sola vez.
 
+Para cargar una parte de una colección, fíltrala con `array_filter()`. La condición puede usar las relaciones de sus entidades, pero no el propietario de la colección:
+
+```php
+$users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
+```
+
 ## Límites actuales
 
-- Las claves compuestas y las condiciones sobre las entidades de una colección incluida todavía no son compatibles.
+- Las claves compuestas todavía no se admiten.
 - Una entidad relacionada compartida por varias filas, o por varias colecciones, es un objeto diferente en cada una de ellas.

@@ -1,7 +1,7 @@
 ---
 title: Ostrel
 description: Die Listen einer Ostrel-API mit Eyrie-Abfragen paginieren, filtern und sortieren.
-source_blob: dffc18d25b20
+source_blob: 611cdcfbd531
 ---
 
 [Ostrel](https://github.com/Ostrel-php/ostrel) ist ein auf Symfony aufbauendes API-Framework. Seine Listen erhalten eine `Pagination`, einen `Sort` und ein Filter-DTO und geben eine `Page` zurück. Eyrie stellt für seine Abfragen dieselben Services bereit, die die Doctrine-Bridge von Ostrel für einen `QueryBuilder` bereitstellt.
@@ -35,6 +35,18 @@ public function list(Pagination $pagination, Sort $sort, #[MapFilter] BookFilter
 
 Registriere beide Klassen als Services: `QueryPaginator` erhält das `ObjectMapperInterface` von Symfony, um die Elemente zu mappen.
 
+## Mit einem Cursor paginieren
+
+`paginateByCursor()` nimmt dieselben Argumente mit einer `CursorPagination` entgegen und gibt eine `CursorPage` zurück. Eine Seite beginnt nach dem letzten Element der vorherigen: Sie ist weit hinten in der Liste so schnell wie auf der ersten Seite, sofern ein Index der Sortierung folgt. Ein für eine andere Sortierung erstellter Cursor wird mit einem 400-Fehler abgelehnt.
+
+```php
+#[GetList('/events', sortable: ['date'], defaultSort: '-date')]
+public function list(CursorPagination $pagination, Sort $sort): CursorPage
+{
+    return $this->queryPaginator->paginateByCursor($this->db->from(Event::class), $pagination, $sort);
+}
+```
+
 ## Filtern
 
 `QueryFilter::apply()` erhält dieselben Filter-DTOs wie die Doctrine-Bridge von Ostrel, mit `#[FilterBy]`, und gibt die gefilterte Abfrage zurück. Eine Eigenschaft ohne Wert wird ignoriert, eine Liste wird zu `= ANY(...)`, und die Textoperatoren ignorieren die Groß- und Kleinschreibung. Das `field` von `#[FilterBy]` ist ein Pfad von Eigenschaften, etwa `author.name`.
@@ -56,7 +68,24 @@ final class BookFilter
 }
 ```
 
+Ein verschachteltes Objekt gilt für das Feld seiner Eigenschaft:
+
+```php
+final class YearRange
+{
+    #[FilterBy(FilterOperator::GreaterThanOrEqual)]
+    public ?int $min = null;
+
+    #[FilterBy(FilterOperator::LessThanOrEqual)]
+    public ?int $max = null;
+}
+
+final class BookFilter
+{
+    public ?YearRange $year = null;   // year >= min AND year <= max
+}
+```
+
 ## Aktuelle Einschränkungen
 
-- Cursor-Paginierung wird noch nicht unterstützt.
-- Verschachtelte Filterobjekte werden noch nicht unterstützt.
+- Eine Zahl außerhalb des Bereichs ihrer Spalte, etwa 3.000.000.000 bei `INTEGER`, ist ein Fehler der Datenbank. Die von Eyrie erstellten Spalten fassen alle Ganzzahlen von PHP.

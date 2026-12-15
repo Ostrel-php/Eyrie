@@ -12,6 +12,9 @@ namespace Eyrie\Bridge\Ostrel;
 
 use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
+use Ostrel\Pagination\CursorPage;
+use Ostrel\Pagination\CursorPagination;
+use Ostrel\Pagination\Exception\InvalidPaginationException;
 use Ostrel\Pagination\Page;
 use Ostrel\Pagination\Pagination;
 use Ostrel\Sorting\Sort;
@@ -44,6 +47,77 @@ final readonly class QueryPaginator
     public function paginate(Query $query, Pagination $pagination, ?Sort $sort = null, ?string $map = null, array $sortFields = [], bool $count = true): Page
     {
         $total = $count ? $query->count() : null;
+        $items = self::sort($query, $sort, $sortFields)->skip($pagination->offset())->take($pagination->limit())->toList();
+
+        return null === $map ? new Page($items, $pagination, $total) : new Page($this->map($items, $map), $pagination, $total);
+    }
+
+    /**
+     * Same as paginate(), with a cursor instead of a page number: the page starts after the item that the cursor points
+     * at, which the database finds in an index, however far it is. The cursor also records the order of the query: one
+     * built for another sort is refused, instead of giving a wrong page.
+     *
+     * @template E of object
+     * @template R
+     * @template T of object
+     *
+     * @param Query<E, R>           $query
+     * @param class-string<T>|null  $map        as in paginate()
+     * @param array<string, string> $sortFields as in paginate()
+     *
+     * @return ($map is null ? CursorPage<R> : CursorPage<T>)
+     */
+    public function paginateByCursor(Query $query, CursorPagination $pagination, ?Sort $sort = null, ?string $map = null, array $sortFields = []): CursorPage
+    {
+        $query = self::sort($query, $sort, $sortFields);
+        $order = $query->orderSignature();
+        $position = null;
+        $backward = false;
+        if (null !== $pagination->cursor) {
+            $decoded = json_decode(base64_decode(strtr($pagination->cursor, '-_', '+/'), true) ?: 'null', true, 3);
+            $position = \is_array($decoded) ? $decoded['position'] ?? null : null;
+            if (!\is_array($decoded) || ($decoded['order'] ?? null) !== $order || !\is_array($position) || !array_is_list($position)
+                || array_any($position, static fn (mixed $value) => null !== $value && !\is_scalar($value))) {
+                throw self::invalidCursor();
+            }
+            /** @var list<int|float|string|bool|null> $position checked above */
+            $backward = true === ($decoded['backward'] ?? null);
+        }
+        try {
+            $page = $query->window($position, $backward, $pagination->itemsPerPage);
+        } catch (\InvalidArgumentException $e) {
+            throw self::invalidCursor($e);
+        }
+        ['items' => $items, 'more' => $more] = $page;
+        // the page that led to this one exists in the other direction
+        $next = [] !== $items && ($backward || $more) ? self::cursor($order, $page['last'], false) : null;
+        $previous = [] !== $items && ($backward ? $more : null !== $position) ? self::cursor($order, $page['first'], true) : null;
+
+        return null === $map ? new CursorPage($items, $pagination, $next, $previous) : new CursorPage($this->map($items, $map), $pagination, $next, $previous);
+    }
+
+    /** @param list<int|float|string|bool|null> $position */
+    private static function cursor(string $order, array $position, bool $backward): string
+    {
+        return rtrim(strtr(base64_encode(json_encode(['order' => $order, 'position' => $position, 'backward' => $backward], \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION)), '+/', '-_'), '=');
+    }
+
+    private static function invalidCursor(?\Throwable $previous = null): InvalidPaginationException
+    {
+        return new InvalidPaginationException('The cursor is invalid, or was built for another sort.', $previous);
+    }
+
+    /**
+     * @template E of object
+     * @template R
+     *
+     * @param Query<E, R>           $query
+     * @param array<string, string> $sortFields
+     *
+     * @return Query<E, R>
+     */
+    private static function sort(Query $query, ?Sort $sort, array $sortFields): Query
+    {
         $sorted = false;
         $id = Metadata::for($query->entity())->id;
         foreach ($sort ?? [] as $field) {
@@ -51,15 +125,22 @@ final readonly class QueryPaginator
             $query = $query->orderByPath($path, $field->direction);
             $sorted = $sorted || $path === $id;
         }
-        if (!$sorted) {
-            $query = $query->orderByPath($id);
-        }
-        $items = $query->skip($pagination->offset())->take($pagination->limit())->toList();
-        if (null === $map) {
-            return new Page($items, $pagination, $total);
-        }
+
+        return $sorted ? $query : $query->orderByPath($id);
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param list<mixed>     $items
+     * @param class-string<T> $map
+     *
+     * @return list<T>
+     */
+    private function map(array $items, string $map): array
+    {
         $mapper = $this->objectMapper ?? throw new \LogicException('Mapping the items needs the ObjectMapper of Symfony');
 
-        return new Page(array_map(static fn (mixed $item) => \is_object($item) ? $mapper->map($item, $map) : throw new \LogicException('Only objects can be mapped'), $items), $pagination, $total);
+        return array_map(static fn (mixed $item) => \is_object($item) ? $mapper->map($item, $map) : throw new \LogicException('Only objects can be mapped'), $items);
     }
 }

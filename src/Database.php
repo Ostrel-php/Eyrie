@@ -39,6 +39,8 @@ final class Database
     private readonly Persister $persister;
     /** Depth of the running transaction() calls. */
     private int $depth = 0;
+    /** Number of cursors opened by batches(): each one has its name. */
+    private int $cursors = 0;
     /** @var array<int, bool> options of every statement */
     private array $statementOptions;
 
@@ -273,6 +275,39 @@ final class Database
             /** @var list<int|float|string|bool|null> $values PDO only returns scalars and null */
             $values = $row;
             yield $values;
+        }
+    }
+
+    /**
+     * The rows by batches, from a cursor: the result stays on the server, where iterate() receives it entirely.
+     *
+     * @internal
+     *
+     * @param list<mixed> $params
+     *
+     * @return \Generator<int, non-empty-list<list<int|float|string|bool|null>>>
+     */
+    public function batches(string $sql, array $params, int $size): \Generator
+    {
+        $cursor = 'eyrie_cursor_'.++$this->cursors;
+        // outside of a transaction, the server keeps the result until CLOSE
+        $hold = !$this->connection()->inTransaction();
+        $this->run("DECLARE $cursor NO SCROLL CURSOR ".($hold ? 'WITH HOLD ' : '')."FOR $sql", $params);
+        try {
+            do {
+                $rows = $this->fetchAll("FETCH $size FROM $cursor", []);
+                if ([] !== $rows) {
+                    yield $rows;
+                }
+            } while (\count($rows) === $size);
+        } finally {
+            // the other cursors end with their transaction, which may be over when the loop stops early
+            if ($hold) {
+                try {
+                    $this->execute("CLOSE $cursor", []);
+                } catch (\PDOException) {
+                }
+            }
         }
     }
 
