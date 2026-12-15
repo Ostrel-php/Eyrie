@@ -48,13 +48,17 @@
 - [x] Ostrel bridge: pagination, filters and sorting, with `wherePath()` and `orderByPath()`
 - [x] Public API and compatibility promise ([ADR 0014](adr/0014-public-api-and-compatibility.md))
 - [x] Release 0.1.0: tag and GitHub release
-- [ ] Publication on Packagist
+- [x] Publication on [Packagist](https://packagist.org/packages/ostrel-php/eyrie)
 
-## Next
+## Phase 6: Schema and second release
 
 - [x] Backward compatibility check in CI, against the last tag
 - [x] Negations and `null`, text functions between two columns, lists of any size, lost connections of workers
 - [x] Schema management without Doctrine: SQL migrations generated from the entities, and a check of the database in CI ([ADR 0015](adr/0015-schema-management.md))
+- [x] Release 0.2.0
+
+## Next
+
 - [ ] Ostrel cursor pagination, nested filter objects
 - [ ] Symfony Flex recipe
 
