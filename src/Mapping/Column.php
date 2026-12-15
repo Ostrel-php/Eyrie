@@ -10,11 +10,18 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
-/** Optional: every non-static property is mapped by convention (snake_case name). */
+/**
+ * Optional: every non-static property is mapped by convention (snake_case name). The type and the default are only
+ * used by the migrations, when the PHP type does not say enough: `#[Column(type: 'NUMERIC(10, 2)', default: '0')]`.
+ */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class Column
 {
-    public function __construct(public ?string $name = null)
+    /**
+     * @param string|null $type    the type of the column in the database
+     * @param string|null $default an SQL expression, such as `now()`
+     */
+    public function __construct(public ?string $name = null, public ?string $type = null, public ?string $default = null)
     {
     }
 }

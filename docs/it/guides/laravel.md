@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Usa Eyrie in un'applicazione Laravel, Octane incluso, con il riscaldamento della cache in php artisan optimize.
-source_blob: 0fdf4cea3f77
+source_blob: e60afe45a58d
 ---
 
 Eyrie include un service provider per Laravel 13. Laravel lo rileva automaticamente quando il pacchetto viene installato.
@@ -23,6 +23,9 @@ return [
     'connection' => env('EYRIE_CONNECTION'),
     'paths' => [app_path()],                              // where the warm-up searches the queries
     'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
+    'migrations' => database_path('eyrie'),
+    'ignored_tables' => ['telescope_*'],
+    'ignored_columns' => ['users.legacy_code'],
 ];
 ```
 
@@ -49,3 +52,7 @@ final class UserController
 - Con `APP_DEBUG=true`, una query viene tradotta di nuovo quando il suo file cambia. Altrimenti la cache viene considerata affidabile.
 - `php artisan eyrie:warm` traduce tutte le query di `paths`, ed elenca quelle che non possono essere tradotte, con il loro file e la loro riga. Fallisce quando ne trova una: eseguilo in CI.
 - `php artisan optimize` esegue `eyrie:warm`, e `php artisan optimize:clear` esegue `eyrie:clear`, che rimuove le query tradotte.
+
+## Migrazioni
+
+`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` e `eyrie:schema:check` gestiscono le tabelle delle entità: vedi [Migrazioni](migrations.md).

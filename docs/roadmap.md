@@ -54,7 +54,7 @@
 
 - [x] Backward compatibility check in CI, against the last tag
 - [x] Negations and `null`, text functions between two columns, lists of any size, lost connections of workers
-- [ ] Schema management: an ADR to choose between Doctrine Migrations, migrations generated from the entities, or database-first
+- [x] Schema management without Doctrine: SQL migrations generated from the entities, and a check of the database in CI ([ADR 0015](adr/0015-schema-management.md))
 - [ ] Ostrel cursor pagination, nested filter objects
 - [ ] Symfony Flex recipe
 

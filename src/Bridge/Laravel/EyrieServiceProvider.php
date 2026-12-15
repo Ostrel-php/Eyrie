@@ -11,16 +11,22 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Laravel;
 
 use Eyrie\Bridge\ConnectionFactory;
+use Eyrie\Bridge\Console\CheckSchemaCommand;
+use Eyrie\Bridge\Console\GenerateMigrationCommand;
+use Eyrie\Bridge\Console\MigrationStatusCommand;
+use Eyrie\Bridge\Console\RunMigrationsCommand;
 use Eyrie\Bridge\Laravel\Console\ClearCommand;
 use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Database;
+use Eyrie\Schema\Migrations;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 
 /**
  * Registers Eyrie in a Laravel application: the Database singleton, safe with Octane as it keeps no state
- * tied to a request, and the eyrie:warm and eyrie:clear commands, run by php artisan optimize and optimize:clear.
+ * tied to a request, the eyrie:warm and eyrie:clear commands, run by php artisan optimize and optimize:clear, and
+ * the migration commands.
  */
 final class EyrieServiceProvider extends ServiceProvider
 {
@@ -34,13 +40,27 @@ final class EyrieServiceProvider extends ServiceProvider
             return new Database(static fn () => self::connection($config), self::string($config, 'eyrie.cache_path'), (bool) $config->get('app.debug'));
         });
         $this->app->alias(Database::class, 'eyrie');
+        $this->app->singleton(Migrations::class, static function (Application $app): Migrations {
+            $config = $app->make(Repository::class);
+
+            return new Migrations(
+                $app->make(Database::class),
+                self::string($config, 'eyrie.migrations'),
+                self::strings($config, 'eyrie.paths'),
+                self::strings($config, 'eyrie.ignored_tables'),
+                self::strings($config, 'eyrie.ignored_columns'),
+            );
+        });
     }
 
     public function boot(): void
     {
         $this->publishes([__DIR__.'/config/eyrie.php' => $this->app->configPath('eyrie.php')], 'eyrie-config');
         if ($this->app->runningInConsole()) {
-            $this->commands([WarmCommand::class, ClearCommand::class]);
+            $this->commands([
+                WarmCommand::class, ClearCommand::class,
+                GenerateMigrationCommand::class, RunMigrationsCommand::class, MigrationStatusCommand::class, CheckSchemaCommand::class,
+            ]);
             $this->optimizes(optimize: 'eyrie:warm', clear: 'eyrie:clear');
         }
     }
@@ -67,6 +87,14 @@ final class EyrieServiceProvider extends ServiceProvider
             'username' => \is_string($connection['username'] ?? null) ? $connection['username'] : null,
             'password' => \is_string($connection['password'] ?? null) ? $connection['password'] : null,
         ]);
+    }
+
+    /** @return list<string> */
+    private static function strings(Repository $config, string $key): array
+    {
+        $values = $config->get($key);
+
+        return array_values(array_filter(\is_array($values) ? $values : [], is_string(...)));
     }
 
     private static function string(Repository $config, string $key): string

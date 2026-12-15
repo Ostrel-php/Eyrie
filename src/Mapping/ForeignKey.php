@@ -10,12 +10,14 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
-/** A collection of the entities whose many-to-one property `$mappedBy` points to this entity. */
+/**
+ * Optional: a property typed with an entity holds a foreign key by convention, in the column named after
+ * the property in snake case followed by `_id`.
+ */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-final readonly class OneToMany
+final readonly class ForeignKey
 {
-    /** @param class-string $target */
-    public function __construct(public string $target, public string $mappedBy)
+    public function __construct(public ?string $column = null)
     {
     }
 }

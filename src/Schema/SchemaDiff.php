@@ -1,0 +1,265 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Eyrie\Schema;
+
+/**
+ * The PostgreSQL statements that turn the tables of a database into the ones of the entities.
+ * What may lose data is written as a comment: the developer decides.
+ *
+ * @internal
+ */
+final class SchemaDiff
+{
+    /** @var list<string> */
+    private array $statements = [];
+    /** @var list<string> foreign keys to a table created later */
+    private array $deferred = [];
+    /** @var list<string> columns without a property: they do not prevent the entities from working */
+    private array $leftovers = [];
+    /** @var list<string> tables without an entity */
+    private array $removed = [];
+
+    /**
+     * @param array<string, Table> $actual   the tables of the entities, and the ones that may have lost theirs
+     * @param array<string, Table> $expected
+     * @param list<string>         $created  tables known to be created by Eyrie
+     */
+    public function __construct(private array $actual, private readonly array $expected, array $created = [])
+    {
+        $changed = array_intersect_key($expected, $actual);
+        $new = array_diff_key($expected, $actual);
+        // a table is dropped before the ones it refers to
+        foreach (array_reverse($this->byDependency(array_diff_key($actual, $expected))) as $table) {
+            $this->removed($table, $new, \in_array($table->name, $created, true));
+        }
+        foreach ($this->byDependency($new) as $table) {
+            $this->create($table);
+        }
+        foreach ($changed as $name => $table) {
+            $this->alter($actual[$name], $table);
+        }
+    }
+
+    /** @return list<string> what the entities need to work */
+    public function required(): array
+    {
+        return [...$this->statements, ...$this->deferred];
+    }
+
+    /** @return list<string> the tables without an entity, as comments */
+    public function removedTables(): array
+    {
+        return $this->removed;
+    }
+
+    /** @return list<string> */
+    public function all(): array
+    {
+        return [...$this->required(), ...$this->leftovers, ...$this->removed];
+    }
+
+    /**
+     * The tables, each one after the ones it refers to, except in a cycle.
+     *
+     * @param array<string, Table> $tables
+     *
+     * @return list<Table>
+     */
+    private function byDependency(array $tables): array
+    {
+        $sorted = $seen = [];
+        $visit = static function (Table $table) use (&$visit, &$sorted, &$seen, $tables): void {
+            if (isset($seen[$table->name])) {
+                return;
+            }
+            $seen[$table->name] = true;
+            foreach ($table->foreignKeys as $key) {
+                if (isset($tables[$key['table']])) {
+                    $visit($tables[$key['table']]);
+                }
+            }
+            $sorted[] = $table;
+        };
+        array_walk($tables, static fn (Table $table) => $visit($table));
+
+        return $sorted;
+    }
+
+    private function create(Table $table): void
+    {
+        $this->actual[$table->name] = $table; // a table can refer to itself
+        $lines = array_map(fn (Column $column) => $this->definition($table, $column), array_values($table->columns));
+        if (1 < \count($table->primaryKey)) {
+            $lines[] = 'PRIMARY KEY ('.self::columns($table->primaryKey).')';
+        }
+        foreach ($table->indexes as $index) {
+            if ($index['unique'] && 1 < \count($index['columns'])) {
+                $lines[] = 'UNIQUE ('.self::columns($index['columns']).')';
+            }
+        }
+        $this->statements[] = \sprintf("CREATE TABLE \"%s\" (\n    %s\n);", $table->name, implode(",\n    ", $lines));
+        foreach ($table->indexes as $index) {
+            if (!$index['unique']) {
+                $this->statements[] = self::index($table, $index['columns']);
+            }
+        }
+    }
+
+    private function alter(Table $actual, Table $table): void
+    {
+        $added = array_diff_key($table->columns, $actual->columns);
+        foreach ($added as $column) {
+            $statement = \sprintf('ALTER TABLE "%s" ADD COLUMN %s;', $table->name, $this->definition($table, $column));
+            if (!$column->nullable && null === $column->default && !$column->identity) {
+                $statement = \sprintf("-- Fails if \"%s\" has rows: give them a value with a DEFAULT, or add the column without NOT NULL, then UPDATE and SET NOT NULL.\n", $table->name).$statement;
+            }
+            $this->statements[] = $statement;
+        }
+        foreach (array_intersect_key($table->columns, $actual->columns) as $name => $column) {
+            $this->change($table, $actual->columns[$name], $column);
+        }
+        if ([] === $actual->primaryKey) {
+            $this->statements[] = \sprintf('ALTER TABLE "%s" ADD PRIMARY KEY (%s);', $table->name, self::columns($table->primaryKey));
+        }
+        foreach ($table->indexes as $index) {
+            // the unique constraint of a new column is written with it
+            if (!$actual->hasIndex($index['columns'], $index['unique']) && !($index['unique'] && 1 === \count($index['columns']) && isset($added[$index['columns'][0]]))) {
+                $this->statements[] = $index['unique'] ? \sprintf('ALTER TABLE "%s" ADD UNIQUE (%s);', $table->name, self::columns($index['columns'])) : self::index($table, $index['columns']);
+            }
+        }
+        foreach (array_diff_key($table->foreignKeys, $added) as $column => $key) {
+            $current = $actual->foreignKeys[$column] ?? null;
+            if ([$current['table'] ?? null, $current['column'] ?? null] !== [$key['table'], $key['column']]) {
+                $this->statements[] = self::foreignKey($table, $column);
+            }
+        }
+        foreach (array_diff_key($actual->columns, $table->columns) as $column) {
+            $this->leftover($table, $column, $added);
+        }
+    }
+
+    private function change(Table $table, Column $actual, Column $column): void
+    {
+        $alter = \sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" ', $table->name, $column->name);
+        if (!ColumnType::accepts($column, $actual->type)) {
+            $type = self::type($column->type);
+            $statement = \sprintf('%sTYPE %s USING "%s"::%2$s;', $alter, $type, $column->name);
+            $this->statements[] = ColumnType::widens($actual->type, $column->type)
+                ? $statement
+                : \sprintf("-- \"%s\".\"%s\" is a %s: check that its values can be converted.\n-- %s", $table->name, $column->name, self::type($actual->type), $statement);
+        }
+        if (null !== $column->default && null === $actual->default) {
+            $this->statements[] = $alter."SET DEFAULT {$column->default};";
+        }
+        if ($column->nullable !== $actual->nullable) {
+            $this->statements[] = $column->nullable
+                ? $alter.'DROP NOT NULL;'
+                : \sprintf("-- Fails if a row has no value: UPDATE \"%s\" first.\n", $table->name).$alter.'SET NOT NULL;';
+        }
+    }
+
+    /** @param array<string, Column> $added */
+    private function leftover(Table $table, Column $column, array $added): void
+    {
+        $lines = [\sprintf('-- No property is mapped to "%s"."%s".', $table->name, $column->name)];
+        foreach ($added as $new) {
+            if (ColumnType::accepts($new, $column->type)) {
+                $lines[] = \sprintf('-- Renamed? Run this instead of adding "%s": ALTER TABLE "%s" RENAME COLUMN "%s" TO "%1$s";', $new->name, $table->name, $column->name);
+            }
+        }
+        $lines[] = \sprintf('-- Removed? This loses its data: ALTER TABLE "%s" DROP COLUMN "%s";', $table->name, $column->name);
+        $this->leftovers[] = implode("\n", $lines);
+    }
+
+    /** @param array<string, Table> $new */
+    private function removed(Table $table, array $new, bool $created): void
+    {
+        $lines = [\sprintf('-- No entity uses the table "%s"%s', $table->name, $created ? '.' : ', which Eyrie did not create: it may belong to something else.')];
+        foreach ($new as $candidate) {
+            if (self::resembles($table, $candidate)) {
+                $lines[] = \sprintf('-- Renamed? Run this instead of creating "%s" and its indexes: ALTER TABLE "%s" RENAME TO "%1$s";', $candidate->name, $table->name);
+            }
+        }
+        $lines[] = \sprintf('-- Removed? This loses its data: DROP TABLE "%s";', $table->name);
+        $this->removed[] = implode("\n", $lines);
+    }
+
+    /** Whether a table has every column of the other one: an entity can be renamed and changed at the same time. */
+    private static function resembles(Table $actual, Table $new): bool
+    {
+        $common = array_filter(
+            array_intersect_key($new->columns, $actual->columns),
+            static fn (Column $column) => ColumnType::accepts($column, $actual->columns[$column->name]->type),
+        );
+
+        return \count($common) === min(\count($new->columns), \count($actual->columns));
+    }
+
+    private function definition(Table $table, Column $column): string
+    {
+        $sql = \sprintf('"%s" %s', $column->name, self::type($column->type));
+        if ($column->identity) {
+            $sql .= ' GENERATED BY DEFAULT AS IDENTITY';
+        }
+        if ([$column->name] === $table->primaryKey) {
+            $sql .= ' PRIMARY KEY';
+        } elseif (!$column->nullable) {
+            $sql .= ' NOT NULL';
+        }
+        if (null !== $column->default) {
+            $sql .= ' DEFAULT '.$column->default;
+        }
+        if (\in_array(['columns' => [$column->name], 'unique' => true], $table->indexes, true)) {
+            $sql .= ' UNIQUE';
+        }
+        $key = $table->foreignKeys[$column->name] ?? null;
+        if (null !== $key) {
+            if (isset($this->actual[$key['table']]) || !isset($this->expected[$key['table']])) {
+                $sql .= self::references($key);
+            } else {
+                $this->deferred[] = self::foreignKey($table, $column->name);
+            }
+        }
+
+        return $sql;
+    }
+
+    private static function foreignKey(Table $table, string $column): string
+    {
+        return \sprintf('ALTER TABLE "%s" ADD FOREIGN KEY ("%s")%s;', $table->name, $column, self::references($table->foreignKeys[$column]));
+    }
+
+    /** @param array{table: string, column: string, cascade: bool} $key */
+    private static function references(array $key): string
+    {
+        return \sprintf(' REFERENCES "%s" ("%s")%s', $key['table'], $key['column'], $key['cascade'] ? ' ON DELETE CASCADE' : '');
+    }
+
+    /** @param list<string> $columns */
+    private static function index(Table $table, array $columns): string
+    {
+        return \sprintf('CREATE INDEX ON "%s" (%s);', $table->name, self::columns($columns));
+    }
+
+    /** @param list<string> $columns */
+    private static function columns(array $columns): string
+    {
+        return '"'.implode('", "', $columns).'"';
+    }
+
+    /** As usually written: `TIMESTAMPTZ`, `VARCHAR(50)`. */
+    private static function type(string $type): string
+    {
+        $type = (string) preg_replace(['/^timestamp(\(\d\))? with time zone/', '/^timestamp(\(\d\))? without time zone/', '/^character varying/'], ['timestamptz$1', 'timestamp$1', 'varchar'], $type);
+
+        return str_contains($type, '"') ? $type : strtoupper($type);
+    }
+}

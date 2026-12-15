@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 4bcd757b0e4e
+source_blob: 657868646e6d
 ---
 
 ```php
@@ -34,6 +34,7 @@ $users = $db->from(User::class)
 - **Abfragen sind PHP:** automatisch vervollständigt, refaktorierbar und von der statischen Analyse geprüft, ohne Abfragesprache in Strings.
 - **Schnell:** Jede Closure wird einmal übersetzt und danach aus dem Speicher oder aus opcache geliefert.
 - **Explizite Fehler:** Was nicht übersetzt werden kann, löst eine Exception mit Datei und Zeile aus.
+- **Migrationen inklusive:** SQL-Dateien, die aus deinen Entitäten generiert werden.
 - **Laufzeitunabhängig:** php-fpm, FrankenPHP und sein Worker-Modus.
 
 Neu bei Eyrie? [Schreibe eine erste Abfrage](getting-started.md).

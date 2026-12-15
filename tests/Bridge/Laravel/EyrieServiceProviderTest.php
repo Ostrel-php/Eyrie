@@ -16,12 +16,15 @@ use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Bridge\Laravel\EyrieServiceProvider;
 use Eyrie\Database;
 use Illuminate\Config\Repository;
+use Illuminate\Console\Application as Artisan;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class EyrieServiceProviderTest extends TestCase
@@ -81,6 +84,17 @@ final class EyrieServiceProviderTest extends TestCase
         self::assertStringContainsString('$u->fullName()', $output);
     }
 
+    public function testMigrationCommandsAreAvailableInArtisan(): void
+    {
+        $app = $this->app([\dirname(__DIR__, 3).'/app', \dirname(__DIR__, 2).'/Fixtures/Schema/Ignored']);
+        $artisan = new Artisan($app, $app->make(Dispatcher::class), 'test');
+        $artisan->setContainerCommandLoader();
+
+        self::assertTrue($artisan->has('eyrie:migrations:generate') && $artisan->has('eyrie:migrations:run') && $artisan->has('eyrie:migrations:status'));
+        $tester = new CommandTester($artisan->find('eyrie:schema:check'));
+        self::assertSame(0, $tester->execute([]), $tester->getDisplay());
+    }
+
     public function testOptimizeRunsTheWarmup(): void
     {
         $this->app([self::QUERIES]);
@@ -99,7 +113,7 @@ final class EyrieServiceProviderTest extends TestCase
                 'driver' => 'pgsql', 'host' => 'db', 'port' => 5432, 'database' => 'eyrie',
                 'username' => getenv('DB_USER') ?: 'eyrie', 'password' => getenv('DB_PASSWORD') ?: 'eyrie',
             ]]],
-            'eyrie' => ['paths' => array_map(static fn (string $path) => (string) realpath($path), $paths), 'cache_path' => $this->cachePath],
+            'eyrie' => ['paths' => array_map(static fn (string $path) => (string) realpath($path), $paths), 'cache_path' => $this->cachePath, 'migrations' => $this->cachePath.'/migrations', 'ignored_tables' => ['ignored_*'], 'ignored_columns' => ['users.ignored_*']],
         ]));
         $app->register(EyrieServiceProvider::class);
         $app->boot();

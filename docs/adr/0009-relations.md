@@ -28,16 +28,16 @@ final class User
     public int $id;
     public ?Country $country;                   // many-to-one, nullable column country_id
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;                       // one-to-many
 }
 ```
 
-1. **Many-to-one** by convention: a property typed with a class that has `#[Entity]`. Its column is the property name in snake case followed by `_id`; `#[ManyToOne(column: ...)]` changes it. A nullable type maps a nullable column.
-2. **One-to-many**: an `array` property with `#[OneToMany(Target::class, mappedBy: 'property')]`, where `mappedBy` names the many-to-one property of the target.
-3. **One-to-one**: the side holding the foreign key is a many-to-one relation, the uniqueness being a constraint of the database. The other side is a nullable property with `#[OneToOne(mappedBy: 'property')]`.
-4. **Many-to-many**: an `array` property with `#[ManyToMany(Target::class, table: 'user_tags')]`. Each side names the link table, without an owning side; its columns follow the class names (`user_id`, `tag_id`). A link table with more columns is an entity of its own.
-5. **Primary key**: the `id` property, or the property marked `#[Id]`. Single-column keys only.
+1. **Many-to-one** by convention: a property typed with a class that has `#[Entity]`. Its column is the property name in snake case followed by `_id`; `#[ForeignKey(...)]` changes it. A nullable type maps a nullable column.
+2. **One-to-many**: an `array` property with `#[ReferencedBy(Target::class, 'property')]`, naming the property of the target that holds the foreign key.
+3. **One-to-one**: the side holding the foreign key is a many-to-one relation, the uniqueness being a constraint of the database. The other side is a nullable property with `#[ReferencedBy(Target::class, 'property')]`.
+4. **Many-to-many**: an `array` property with `#[LinkedBy(Target::class, table: 'user_tags')]`. Each side names the link table, without an owning side; its columns follow the class names (`user_id`, `tag_id`). A link table with more columns is an entity of its own.
+5. **Primary key**: the `id` property, or the property marked `#[PrimaryKey]`. Single-column keys only.
 
 ### Navigation in closures
 
@@ -64,6 +64,12 @@ Join aliases derive from the navigation path (`"t0.user.country"`): each closure
    - a many-to-many relation is loaded in the same way, through its link table.
 3. **`include()` goes through a collection with one more closure:** `include(fn(User $u) => $u->orders, fn(Order $o) => $o->user->country)`. `$u->orders->user` is not valid PHP, as `$u->orders` is an array, and `array_map()` would be heavier to read for the same result. Each closure keeps its typed parameter, as `ThenInclude()` in Entity Framework Core. One query runs for each collection.
 4. Without an identity map, a related entity shared by several rows is hydrated once per row.
+
+### Names of the attributes
+
+The PHP type already says how many entities a property holds. The attributes say how the tables are linked instead of repeating a cardinality: `#[ForeignKey]` (this table holds the key, optional), `#[ReferencedBy]` (the other table holds it) and `#[LinkedBy]` (a third table links both). Version 0.1.0 named them `ManyToOne` and `OneToMany`.
+
+Two entities can each hold a foreign key to the other: both properties are then typed with an entity, without any attribute, and are two independent relations. Nothing keeps them consistent, and one of them must be nullable to insert the first row: a single key with `#[ReferencedBy]` on the other side can be navigated both ways, and is preferred.
 
 ## Consequences
 

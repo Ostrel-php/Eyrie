@@ -22,6 +22,9 @@ return [
     'connection' => env('EYRIE_CONNECTION'),
     'paths' => [app_path()],                              // where the warm-up searches the queries
     'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
+    'migrations' => database_path('eyrie'),
+    'ignored_tables' => ['telescope_*'],
+    'ignored_columns' => ['users.legacy_code'],
 ];
 ```
 
@@ -48,3 +51,7 @@ final class UserController
 - With `APP_DEBUG=true`, a query is translated again when its file changes. Otherwise the cache is trusted.
 - `php artisan eyrie:warm` translates every query of `paths`, and lists those that cannot be translated, with their file and line. It fails when one is found: run it in CI.
 - `php artisan optimize` runs `eyrie:warm`, and `php artisan optimize:clear` runs `eyrie:clear`, which removes the translated queries.
+
+## Migrations
+
+`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` and `eyrie:schema:check` manage the tables of the entities: see [Migrations](migrations.md).

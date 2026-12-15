@@ -71,7 +71,7 @@ final readonly class Warmer
     }
 
     /** @return iterable<string> */
-    private static function files(string $path): iterable
+    public static function files(string $path): iterable
     {
         if (is_file($path)) {
             yield $path;

@@ -32,6 +32,9 @@ CREATE TABLE orders (
     placed_at  TIMESTAMPTZ NOT NULL
 );
 
+CREATE INDEX ON users (country_id);
+CREATE INDEX ON orders (user_id);
+
 -- Ada: 2 orders, Alan: 1, Grace: none, Linus: 3, Ken: none
 INSERT INTO orders (user_id, amount, placed_at) VALUES
 (1, 120, '2026-02-01 10:00:00+00'),
@@ -62,6 +65,8 @@ CREATE TABLE user_tags (
     tag_id   INT NOT NULL REFERENCES tags (id),
     PRIMARY KEY (user_id, tag_id)
 );
+
+CREATE INDEX ON user_tags (tag_id);
 
 -- Ada: math, Alan: math and compiler, Grace: compiler, Linus: kernel, Ken: none
 INSERT INTO user_tags (user_id, tag_id) VALUES (1, 1), (2, 1), (2, 3), (3, 3), (4, 2);

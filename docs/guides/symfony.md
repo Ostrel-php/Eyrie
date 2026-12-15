@@ -23,6 +23,9 @@ By default, Eyrie connects to the PostgreSQL database of `DATABASE_URL`. To use 
 eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'   # default: '%env(DATABASE_URL)%'
     paths: ['%kernel.project_dir%/src'] # where the warm-up searches the queries
+    migrations: '%kernel.project_dir%/migrations'
+    ignored_tables: ['messenger_*']
+    ignored_columns: ['users.legacy_code']
 ```
 
 ## Using the database
@@ -61,3 +64,7 @@ The service keeps no state tied to a request: it is safe in the worker mode of F
 ## Profiler
 
 In debug, the web profiler shows an Eyrie panel: the statements of the request with their parameters and time, and how many query closures were found in memory, found in the file cache, or translated.
+
+## Migrations
+
+`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` and `eyrie:schema:check` manage the tables of the entities: see [Migrations](migrations.md).

@@ -1,7 +1,7 @@
 ---
 title: Relações
 description: Mapeie relações entre entidades, navegue por elas nas consultas e carregue-as.
-source_blob: 610149b2cd9c
+source_blob: be24b3b9f85e
 ---
 
 O Eyrie mapeia relações many-to-one, one-to-many, one-to-one e many-to-many. As consultas navegam por elas com PHP puro, e `include()` as carrega.
@@ -10,7 +10,7 @@ O Eyrie mapeia relações many-to-one, one-to-many, one-to-one e many-to-many. A
 
 ```php
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'orders')]
 final class Order
@@ -28,14 +28,14 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 }
 ```
 
-- **Many-to-one:** uma propriedade tipada com uma entidade. Sua coluna é o nome da propriedade em snake case seguido de `_id`: `user_id`, `country_id`. `#[ManyToOne(column: 'owner_id')]` define outra coluna. Um tipo nullable, como `?Country`, mapeia uma coluna nullable.
-- **One-to-many:** uma propriedade `array` com `#[OneToMany]`, que indica a entidade da coleção e a propriedade many-to-one dela que aponta de volta.
-- **Chave primária:** a propriedade `id`, ou a propriedade marcada com `#[Id]`.
+- **Many-to-one:** uma propriedade tipada com uma entidade. Sua coluna é o nome da propriedade em snake case seguido de `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` define outra coluna. Um tipo nullable, como `?Country`, mapeia uma coluna nullable.
+- **One-to-many:** uma propriedade `array` com `#[ReferencedBy]`, que indica a entidade da coleção e a propriedade many-to-one dela que aponta de volta.
+- **Chave primária:** a propriedade `id`, ou a propriedade marcada com `#[PrimaryKey]`.
 
 Os outros dois tipos de relações:
 
@@ -45,17 +45,19 @@ final class User
 {
     // ...
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }
 ```
 
-- **One-to-one:** a entidade que contém a chave estrangeira a mapeia como uma relação many-to-one, aqui `public User $user;` em `Profile`. A outra tem uma propriedade nullable com `#[OneToOne]`, que indica essa propriedade.
-- **Many-to-many:** uma propriedade `array` com `#[ManyToMany]`, que indica a entidade da coleção e a tabela de ligação. As colunas dessa tabela são os nomes das classes em snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` definem outras. Uma tabela de ligação que contém mais do que as duas chaves é mapeada como uma entidade.
+- **One-to-one:** a entidade que contém a chave estrangeira a mapeia como uma relação many-to-one, aqui `public User $user;` em `Profile`. A outra tem uma propriedade nullable com `#[ReferencedBy]`, que indica essa propriedade.
+- **Many-to-many:** uma propriedade `array` com `#[LinkedBy]`, que indica a entidade da coleção e a tabela de ligação. As colunas dessa tabela são os nomes das classes em snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` definem outras. Uma tabela de ligação que contém mais do que as duas chaves é mapeada como uma entidade.
+
+Uma única chave estrangeira basta para navegar por uma relação nos dois sentidos: a propriedade tipada de um lado, `#[ReferencedBy]` do outro. Duas entidades também podem ter, cada uma, uma chave estrangeira para a outra, com uma propriedade tipada em cada: são então duas relações independentes, cuja coerência nada garante, e uma delas deve ser nullable para inserir a primeira linha.
 
 ## Navegando nas consultas
 

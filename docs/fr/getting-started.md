@@ -1,7 +1,7 @@
 ---
 title: Démarrage
 description: Mapper une entité et écrire une première requête avec Eyrie.
-source_blob: 39f1a8acbc3c
+source_blob: 83f9ca362e04
 ---
 
 Cette page installe Eyrie, mappe une classe sur une table, puis l'interroge.
@@ -67,6 +67,18 @@ $db = new Database(
 
 `Database` ne conserve aucun état lié à une requête : créez-le une seule fois, y compris en mode worker.
 
+## Créer la table
+
+Si la table n'existe pas encore, Eyrie l'écrit sous la forme d'une migration SQL, à partir de l'entité :
+
+```bash
+composer require symfony/console
+vendor/bin/eyrie migrations:generate create_users
+vendor/bin/eyrie migrations:run
+```
+
+Le guide [Migrations](guides/migrations.md) montre le fichier `eyrie.php` que lisent ces commandes, et comment adopter une base de données existante.
+
 ## Une première requête
 
 ```php
@@ -92,6 +104,7 @@ Pour voir le SQL généré sans l'exécuter, appelez `toSql()` :
 - [Écrire des requêtes](guides/queries.md) : filtres, tri, pagination et projections.
 - [Relations](guides/relations.md) : mapper, parcourir et charger les relations.
 - [Écrire des données](guides/writes.md) : insérer, mettre à jour, supprimer et transactions.
+- [Migrations](guides/migrations.md) : créer et modifier les tables à partir des entités.
 - [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) et [Ostrel](guides/ostrel.md) : utiliser Eyrie dans votre framework.
 - [Règles de traduction](guides/translation.md) : ce qu'on peut écrire dans une closure.
 - [Cache et runtimes](guides/runtimes.md) : php-fpm, FrankenPHP et le mode worker.

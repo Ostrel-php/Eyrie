@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: 610149b2cd9c
+source_blob: be24b3b9f85e
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -10,7 +10,7 @@ Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen.
 
 ```php
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'orders')]
 final class Order
@@ -28,14 +28,14 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 }
 ```
 
-- **Many-to-One:** eine Eigenschaft, deren Typ eine Entität ist. Ihre Spalte ist der Eigenschaftsname in Snake Case, gefolgt von `_id`: `user_id`, `country_id`. `#[ManyToOne(column: 'owner_id')]` legt eine andere Spalte fest. Ein nullable Typ wie `?Country` wird auf eine nullable Spalte gemappt.
-- **One-to-Many:** eine `array`-Eigenschaft mit `#[OneToMany]`, das die Entität der Collection und ihre zurückverweisende Many-to-One-Eigenschaft angibt.
-- **Primärschlüssel:** die Eigenschaft `id` oder die mit `#[Id]` markierte Eigenschaft.
+- **Many-to-One:** eine Eigenschaft, deren Typ eine Entität ist. Ihre Spalte ist der Eigenschaftsname in Snake Case, gefolgt von `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` legt eine andere Spalte fest. Ein nullable Typ wie `?Country` wird auf eine nullable Spalte gemappt.
+- **One-to-Many:** eine `array`-Eigenschaft mit `#[ReferencedBy]`, das die Entität der Collection und ihre zurückverweisende Many-to-One-Eigenschaft angibt.
+- **Primärschlüssel:** die Eigenschaft `id` oder die mit `#[PrimaryKey]` markierte Eigenschaft.
 
 Die beiden anderen Arten von Relationen:
 
@@ -45,17 +45,19 @@ final class User
 {
     // ...
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }
 ```
 
-- **One-to-One:** Die Entität mit dem Fremdschlüssel mappt ihn als Many-to-One-Relation, hier `public User $user;` in `Profile`. Die andere hat eine Eigenschaft mit nullable Typ und `#[OneToOne]`, das diese Eigenschaft benennt.
-- **Many-to-Many:** eine `array`-Eigenschaft mit `#[ManyToMany]`, das die Entität der Collection und die Verknüpfungstabelle benennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle, die mehr als die beiden Schlüssel enthält, wird als Entität gemappt.
+- **One-to-One:** Die Entität mit dem Fremdschlüssel mappt ihn als Many-to-One-Relation, hier `public User $user;` in `Profile`. Die andere hat eine Eigenschaft mit nullable Typ und `#[ReferencedBy]`, das diese Eigenschaft benennt.
+- **Many-to-Many:** eine `array`-Eigenschaft mit `#[LinkedBy]`, das die Entität der Collection und die Verknüpfungstabelle benennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle, die mehr als die beiden Schlüssel enthält, wird als Entität gemappt.
+
+Ein einziger Fremdschlüssel genügt, um eine Relation in beide Richtungen zu navigieren: die typisierte Eigenschaft auf der einen Seite, `#[ReferencedBy]` auf der anderen. Zwei Entitäten können auch jeweils einen Fremdschlüssel aufeinander haben, mit je einer typisierten Eigenschaft: Das sind dann zwei unabhängige Relationen, deren Konsistenz nichts sicherstellt, und eine davon muss nullable sein, um die erste Zeile einzufügen.
 
 ## In Abfragen navigieren
 
@@ -108,14 +110,14 @@ Eine Collection wird unabhängig von der Anzahl der Benutzer durch eine zweite A
 
 `include()` wird von `select()` ignoriert, das nur die benötigten Spalten liest.
 
-Um durch eine Collection zu navigieren, übergeben Sie eine zweite Closure: Sie beginnt bei den Entitäten, die die erste erreicht, und so weiter.
+Um durch eine Collection zu navigieren, übergib eine zweite Closure: Sie beginnt bei den Entitäten, die die erste erreicht, und so weiter.
 
 ```php
 // Three queries: the tags, their users, and the orders of these users
 $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
 ```
 
-Jede Collection benötigt eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen derselben Collection zu laden, geben Sie ein Array zurück oder rufen Sie `include()` mehrmals auf: Die Collection wird nur einmal geladen.
+Jede Collection benötigt eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen derselben Collection zu laden, gib ein Array zurück oder rufe `include()` mehrmals auf: Die Collection wird nur einmal geladen.
 
 ## Aktuelle Einschränkungen
 

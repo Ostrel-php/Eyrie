@@ -11,9 +11,8 @@ declare(strict_types=1);
 namespace App;
 
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\ManyToMany;
-use Eyrie\Mapping\OneToMany;
-use Eyrie\Mapping\OneToOne;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'users')]
 final class User
@@ -33,13 +32,13 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }

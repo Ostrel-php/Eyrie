@@ -66,6 +66,18 @@ $db = new Database(
 
 `Database` keeps no state tied to a request: create it once, including in worker mode.
 
+## Creating the table
+
+If the table does not exist yet, Eyrie writes it as an SQL migration, from the entity:
+
+```bash
+composer require symfony/console
+vendor/bin/eyrie migrations:generate create_users
+vendor/bin/eyrie migrations:run
+```
+
+The [Migrations](guides/migrations.md) guide shows the `eyrie.php` file that these commands read, and how to adopt an existing database.
+
 ## A first query
 
 ```php
@@ -91,6 +103,7 @@ To see the generated SQL without running it, call `toSql()`:
 - [Writing queries](guides/queries.md): filters, sorting, paging and projections.
 - [Relations](guides/relations.md): map, navigate and load relations.
 - [Writing data](guides/writes.md): insert, update, delete and transactions.
+- [Migrations](guides/migrations.md): create and change the tables from the entities.
 - [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) and [Ostrel](guides/ostrel.md): use Eyrie in your framework.
 - [Translation rules](guides/translation.md): what can be written in a closure.
 - [Cache and runtimes](guides/runtimes.md): php-fpm, FrankenPHP and worker mode.

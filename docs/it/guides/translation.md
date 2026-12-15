@@ -66,7 +66,7 @@ Eyrie mantiene il comportamento di PHP per `null`, che SQL non segue per imposta
 - Una negazione è l'esatto opposto della sua condizione: `!($u->nickname === 'ada')` e `!in_array($u->nickname, ['ada'])` includono anche le righe `NULL`. Anche un `null` nella lista di `in_array()` le include.
 - Due colonne nullable che valgono entrambe `NULL` sono uguali.
 
-Un'eccezione: `<`, `<=`, `>` e `>=` sono falsi quando uno dei lati è `NULL`, mentre per PHP `null < 5` è vero. Verificate `null` esplicitamente quando queste righe contano: `$u->age === null || $u->age < 18`.
+Un'eccezione: `<`, `<=`, `>` e `>=` sono falsi quando uno dei lati è `NULL`, mentre per PHP `null < 5` è vero. Verifica `null` esplicitamente quando queste righe contano: `$u->age === null || $u->age < 18`.
 
 ## L'operatore pipe
 

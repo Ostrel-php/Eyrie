@@ -9,7 +9,7 @@ Eyrie maps many-to-one, one-to-many, one-to-one and many-to-many relations. Quer
 
 ```php
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'orders')]
 final class Order
@@ -27,14 +27,14 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 }
 ```
 
-- **Many-to-one:** a property typed with an entity. Its column is the property name in snake case followed by `_id`: `user_id`, `country_id`. `#[ManyToOne(column: 'owner_id')]` sets another column. A nullable type, such as `?Country`, maps a nullable column.
-- **One-to-many:** an `array` property with `#[OneToMany]`, which names the entity of the collection and its many-to-one property pointing back.
-- **Primary key:** the `id` property, or the property marked with `#[Id]`.
+- **Many-to-one:** a property typed with an entity. Its column is the property name in snake case followed by `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` sets another column. A nullable type, such as `?Country`, maps a nullable column.
+- **One-to-many:** an `array` property with `#[ReferencedBy]`, which names the entity of the collection and its many-to-one property pointing back.
+- **Primary key:** the `id` property, or the property marked with `#[PrimaryKey]`.
 
 The two other kinds of relations:
 
@@ -44,17 +44,19 @@ final class User
 {
     // ...
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }
 ```
 
-- **One-to-one:** the entity holding the foreign key maps it as a many-to-one relation, here `public User $user;` in `Profile`. The other one has a nullable property with `#[OneToOne]`, which names that property.
-- **Many-to-many:** an `array` property with `#[ManyToMany]`, which names the entity of the collection and the link table. The columns of this table are the class names in snake case followed by `_id`: `user_id`, `tag_id`. `column:` and `targetColumn:` set other ones. A link table holding more than the two keys is mapped as an entity.
+- **One-to-one:** the entity holding the foreign key maps it as a many-to-one relation, here `public User $user;` in `Profile`. The other one has a nullable property with `#[ReferencedBy]`, which names that property.
+- **Many-to-many:** an `array` property with `#[LinkedBy]`, which names the entity of the collection and the link table. The columns of this table are the class names in snake case followed by `_id`: `user_id`, `tag_id`. `column:` and `targetColumn:` set other ones. A link table holding more than the two keys is mapped as an entity.
+
+One foreign key is enough to navigate a relation in both directions: the typed property on one side, `#[ReferencedBy]` on the other. Two entities can also hold a foreign key to each other, with a typed property in each: these are two independent relations, which nothing keeps consistent, and one of them must be nullable to insert the first row.
 
 ## Navigating in queries
 

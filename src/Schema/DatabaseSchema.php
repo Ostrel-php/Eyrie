@@ -1,0 +1,102 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Eyrie\Schema;
+
+use Eyrie\Database;
+use Eyrie\Mapping\Converter;
+
+/**
+ * The tables of a PostgreSQL database, read from its catalog.
+ *
+ * @internal
+ */
+final readonly class DatabaseSchema
+{
+    private const string TABLES = "c.relkind IN ('r', 'p') AND pg_table_is_visible(c.oid) AND c.relname = ANY(?)";
+
+    public function __construct(private Database $db)
+    {
+    }
+
+    /**
+     * Every table of the application, without the ones of the extensions and the partitions of another table.
+     *
+     * @return list<string>
+     */
+    public function names(): array
+    {
+        $rows = $this->db->fetchAll(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND pg_table_is_visible(c.oid) AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+            ORDER BY c.relname", []);
+
+        return array_map(static fn (array $row) => (string) $row[0], $rows);
+    }
+
+    /**
+     * @param list<string> $names
+     *
+     * @return array<string, Table> the ones that exist, by name
+     */
+    public function tables(array $names): array
+    {
+        $tables = [];
+        foreach ($this->read(
+            'SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity
+            FROM pg_class c
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+            WHERE '.self::TABLES.' ORDER BY c.relname, a.attnum', $names) as [$table, $column, $type, $notNull, $default, $identity]) {
+            $tables[$table] ??= new Table($table);
+            $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default ? null : $default, '' !== $identity);
+        }
+        foreach ($this->read(
+            "SELECT c.relname, i.indisprimary, i.indisunique, array_to_string(ARRAY(
+                SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k (attnum, position)
+                JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+                WHERE k.position <= i.indnkeyatts ORDER BY k.position
+            ), E'\\n')
+            FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+            WHERE i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL AND ".self::TABLES.' ORDER BY i.indexrelid', $names) as [$table, $primary, $unique, $columns]) {
+            $columns = explode("\n", $columns);
+            if ('' !== $primary) {
+                $tables[$table]->primaryKey = $columns;
+            } else {
+                $tables[$table]->indexes[] = ['columns' => $columns, 'unique' => '' !== $unique];
+            }
+        }
+        foreach ($this->read(
+            "SELECT c.relname, a.attname, t.relname, b.attname, k.confdeltype
+            FROM pg_constraint k
+            JOIN pg_class c ON c.oid = k.conrelid
+            JOIN pg_class t ON t.oid = k.confrelid
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
+            JOIN pg_attribute b ON b.attrelid = t.oid AND b.attnum = k.confkey[1]
+            WHERE k.contype = 'f' AND cardinality(k.conkey) = 1 AND ".self::TABLES, $names) as [$table, $column, $target, $targetColumn, $onDelete]) {
+            $tables[$table]->foreignKeys[$column] = ['table' => $target, 'column' => $targetColumn, 'cascade' => 'c' === $onDelete];
+        }
+
+        return $tables;
+    }
+
+    /**
+     * @param list<string> $names
+     *
+     * @return iterable<array<int, string>> null and false are empty strings
+     */
+    private function read(string $sql, array $names): iterable
+    {
+        foreach ($this->db->iterate($sql, [Converter::toArray($names)]) as $row) {
+            yield array_map(strval(...), $row);
+        }
+    }
+}

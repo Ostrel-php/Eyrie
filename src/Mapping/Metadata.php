@@ -67,12 +67,12 @@ final class Metadata
         return $this->fields[$this->id]['column'];
     }
 
-    /** The column of the many-to-one relation that the other side of a relation names with `mappedBy`. */
+    /** The column of the many-to-one relation that the other side of a relation names with #[ReferencedBy]. */
     public function mappedColumn(string $property): string
     {
         $relation = $this->relation($property);
 
-        return 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new MappingException("{$this->class}::\${$property} must be a many-to-one relation");
+        return 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new MappingException("{$this->class}::\${$property} must be typed with an entity: #[ReferencedBy] names the property holding the foreign key");
     }
 
     /** @param class-string $class */
@@ -94,32 +94,30 @@ final class Metadata
             }
             // before PHP 8.5, reflection does not resolve self
             $typeName = 'self' === $type->getName() ? $p->getDeclaringClass()->name : $type->getName();
-            $oneToMany = ($p->getAttributes(OneToMany::class)[0] ?? null)?->newInstance();
-            $manyToMany = ($p->getAttributes(ManyToMany::class)[0] ?? null)?->newInstance();
-            $oneToOne = ($p->getAttributes(OneToOne::class)[0] ?? null)?->newInstance();
-            $manyToOne = ($p->getAttributes(ManyToOne::class)[0] ?? null)?->newInstance();
-            if ((null !== $oneToMany || null !== $manyToMany) && 'array' !== $typeName) {
-                throw new MappingException("{$class}::\${$p->name} must be an array to hold a collection");
-            }
-            if (null !== $manyToMany) {
-                $column = $manyToMany->column ?? self::snake($r->getShortName()).'_id';
-                $targetColumn = $manyToMany->targetColumn ?? self::snake(new \ReflectionClass($manyToMany->target)->getShortName()).'_id';
+            $referencedBy = ($p->getAttributes(ReferencedBy::class)[0] ?? null)?->newInstance();
+            $linkedBy = ($p->getAttributes(LinkedBy::class)[0] ?? null)?->newInstance();
+            $foreignKey = ($p->getAttributes(ForeignKey::class)[0] ?? null)?->newInstance();
+            if (null !== $linkedBy) {
+                if ('array' !== $typeName) {
+                    throw new MappingException("{$class}::\${$p->name} must be an array to hold the linked entities");
+                }
+                $column = $linkedBy->column ?? self::snake($r->getShortName()).'_id';
+                $targetColumn = $linkedBy->targetColumn ?? self::snake(new \ReflectionClass($linkedBy->entity)->getShortName()).'_id';
                 if ($column === $targetColumn) {
                     throw new MappingException("{$class}::\${$p->name} links two entities with the same column: set column and targetColumn");
                 }
-                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $manyToMany->target, 'table' => $manyToMany->table, 'column' => $column, 'targetColumn' => $targetColumn];
-            } elseif (null !== $oneToOne) {
-                if (!self::isEntity($typeName) || !$type->allowsNull()) {
-                    throw new MappingException("{$class}::\${$p->name} must be typed with a nullable entity: the other side of a one-to-one relation may not exist");
-                }
-                $relations[$p->name] = ['kind' => 'one-to-one', 'target' => $typeName, 'mappedBy' => $oneToOne->mappedBy, 'nullable' => true];
-            } elseif (null !== $oneToMany) {
-                $relations[$p->name] = ['kind' => 'one-to-many', 'target' => $oneToMany->target, 'mappedBy' => $oneToMany->mappedBy];
-            } elseif (null !== $manyToOne || self::isEntity($typeName)) {
+                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $linkedBy->entity, 'table' => $linkedBy->table, 'column' => $column, 'targetColumn' => $targetColumn];
+            } elseif (null !== $referencedBy) {
+                $relations[$p->name] = match (true) {
+                    'array' === $typeName => ['kind' => 'one-to-many', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property],
+                    $typeName === $referencedBy->entity && $type->allowsNull() => ['kind' => 'one-to-one', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'nullable' => true],
+                    default => throw new MappingException("{$class}::\${$p->name} must be an array, or ?{$referencedBy->entity} when a single one refers to this entity"),
+                };
+            } elseif (null !== $foreignKey || self::isEntity($typeName)) {
                 if (!self::isEntity($typeName)) {
-                    throw new MappingException("{$class}::\${$p->name} must be typed with an entity to hold a many-to-one relation");
+                    throw new MappingException("{$class}::\${$p->name} must be typed with an entity to hold a foreign key");
                 }
-                $relations[$p->name] = ['kind' => 'many-to-one', 'target' => $typeName, 'column' => $manyToOne->column ?? self::snake($p->name).'_id', 'nullable' => $type->allowsNull()];
+                $relations[$p->name] = ['kind' => 'many-to-one', 'target' => $typeName, 'column' => $foreignKey->column ?? self::snake($p->name).'_id', 'nullable' => $type->allowsNull()];
             } else {
                 $column = ($p->getAttributes(Column::class)[0] ?? null)?->newInstance();
                 $fields[$p->name] = [
@@ -127,7 +125,7 @@ final class Metadata
                     'type' => $typeName,
                     'nullable' => $type->allowsNull(),
                 ];
-                if ([] !== $p->getAttributes(Id::class)) {
+                if ([] !== $p->getAttributes(PrimaryKey::class)) {
                     $id = $p->name;
                 }
                 if ([] !== $p->getAttributes(Version::class)) {
@@ -135,7 +133,7 @@ final class Metadata
                 }
             }
         }
-        $id ??= isset($fields['id']) ? 'id' : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[Id]");
+        $id ??= isset($fields['id']) ? 'id' : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[PrimaryKey]");
 
         return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $relations, $id, $version);
     }

@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Utiliser Eyrie dans une application Symfony, avec le préchauffage du cache, une commande de lint et un panneau du profiler.
-source_blob: c5caca10d42c
+source_blob: 927135168b9b
 ---
 
 Eyrie fournit un bundle Symfony, pour Symfony 8.2 et versions ultérieures.
@@ -24,6 +24,9 @@ Par défaut, Eyrie se connecte à la base de données PostgreSQL de `DATABASE_UR
 eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'   # default: '%env(DATABASE_URL)%'
     paths: ['%kernel.project_dir%/src'] # where the warm-up searches the queries
+    migrations: '%kernel.project_dir%/migrations'
+    ignored_tables: ['messenger_*']
+    ignored_columns: ['users.legacy_code']
 ```
 
 ## Utiliser la base de données
@@ -62,3 +65,7 @@ Le service ne conserve aucun état lié à une requête : il peut être utilisé
 ## Profiler
 
 En debug, le profiler web affiche un panneau Eyrie : les instructions de la requête HTTP avec leurs paramètres et leur durée, et le nombre de closures de requête trouvées en mémoire, trouvées dans le cache de fichiers, ou traduites.
+
+## Migrations
+
+`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` et `eyrie:schema:check` gèrent les tables des entités : voir [Migrations](migrations.md).

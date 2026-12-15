@@ -68,6 +68,36 @@ final class EyrieBundleTest extends TestCase
         self::assertStringContainsString('$u->fullName()', $tester->getDisplay());
     }
 
+    public function testMigrationCommands(): void
+    {
+        $application = new Application(self::boot([\dirname(__DIR__, 3).'/app']));
+        foreach ([
+            'eyrie:schema:check' => 'The database matches the entities',
+            'eyrie:migrations:generate' => 'nothing to migrate',
+            'eyrie:migrations:status' => 'Migration',
+        ] as $command => $expected) {
+            $tester = new CommandTester($application->find($command));
+            self::assertSame(0, $tester->execute([]));
+            self::assertStringContainsString($expected, $tester->getDisplay());
+        }
+        self::assertTrue($application->has('eyrie:migrations:run'));
+    }
+
+    public function testIgnoredTablesAreConfigured(): void
+    {
+        $tester = new CommandTester(new Application(self::boot([\dirname(__DIR__, 2).'/Fixtures/Schema/Ignored']))->find('eyrie:schema:check'));
+
+        self::assertSame(0, $tester->execute([]), 'the table of the entity does not exist, but is ignored');
+    }
+
+    public function testSchemaCheckFailsOnADifference(): void
+    {
+        $tester = new CommandTester(new Application(self::boot([\dirname(__DIR__, 2).'/Fixtures/Schema/Before']))->find('eyrie:schema:check'));
+
+        self::assertSame(1, $tester->execute([]));
+        self::assertStringContainsString('CREATE TABLE "products"', $tester->getDisplay());
+    }
+
     public function testProfilerCollectsTheStatements(): void
     {
         $container = self::boot([self::QUERIES])->getContainer();

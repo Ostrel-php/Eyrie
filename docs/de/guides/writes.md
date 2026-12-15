@@ -96,7 +96,7 @@ final class Profile
 $db->update($profile);   // UPDATE "profiles" SET ..., "version" = 4 WHERE "id" = ? AND "version" = 3
 ```
 
-Jeder Schreibvorgang erhöht die Version. Wenn die Zeile seit dem Laden der Entität geändert oder gelöscht wurde, werfen `update()`, `delete()` und `save()` eine `Eyrie\Exception\StaleEntityException`, deren Eigenschaft `$entity` die abgelehnte Entität ist: Laden Sie sie neu und wenden Sie die Änderung erneut an. Ein `update()` auf einer Abfrage erhöht die Version ebenfalls, ohne sie zu prüfen. Laden Sie nach dem Rollback einer Transaktion deren Entitäten neu: Ihre Version stimmt nicht mehr überein.
+Jeder Schreibvorgang erhöht die Version. Wenn die Zeile seit dem Laden der Entität geändert oder gelöscht wurde, werfen `update()`, `delete()` und `save()` eine `Eyrie\Exception\StaleEntityException`, deren Eigenschaft `$entity` die abgelehnte Entität ist: Lade sie neu und wende die Änderung erneut an. Ein `update()` auf einer Abfrage erhöht die Version ebenfalls, ohne sie zu prüfen. Lade nach dem Rollback einer Transaktion deren Entitäten neu: Ihre Version stimmt nicht mehr überein.
 
 ## Transaktionen
 

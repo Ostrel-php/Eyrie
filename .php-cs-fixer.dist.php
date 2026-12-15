@@ -18,7 +18,7 @@ $finder = (new PhpCsFixer\Finder())
     ->in([__DIR__.'/src', __DIR__.'/tests', __DIR__.'/app', __DIR__.'/public', __DIR__.'/bench'])
     // PHP 8.5 and 8.6 syntax: this check runs on PHP 8.4, which cannot parse them
     ->notPath(['Php85', 'Php86', 'doctrine/vendor'])
-    ->append([__FILE__]);
+    ->append([__FILE__, __DIR__.'/bin/eyrie']);
 
 return (new PhpCsFixer\Config())
     // The code is PHP 8.4 syntax; CI runs this check on PHP 8.4

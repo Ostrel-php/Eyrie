@@ -15,16 +15,16 @@ namespace Eyrie\Mapping;
  * in snake case followed by `_id`.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-final readonly class ManyToMany
+final readonly class LinkedBy
 {
     /**
-     * @param class-string $target
+     * @param class-string $entity
      * @param string       $table        the link table
      * @param string|null  $column       its column holding the primary key of this entity
-     * @param string|null  $targetColumn its column holding the primary key of the target
+     * @param string|null  $targetColumn its column holding the primary key of the other entity
      */
     public function __construct(
-        public string $target,
+        public string $entity,
         public string $table,
         public ?string $column = null,
         public ?string $targetColumn = null,

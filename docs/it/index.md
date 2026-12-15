@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 4bcd757b0e4e
+source_blob: 657868646e6d
 ---
 
 ```php
@@ -34,6 +34,7 @@ $users = $db->from(User::class)
 - **Le query sono PHP:** autocompletamento, refactoring e verifica dell'analisi statica, senza alcun linguaggio di query nelle stringhe.
 - **Veloce:** ogni closure viene tradotta una sola volta, poi servita dalla memoria o da opcache.
 - **Errori espliciti:** ciò che non può essere tradotto solleva un'eccezione, con il suo file e la sua riga.
+- **Migrazioni incluse:** file SQL generati dalle tue entità.
 - **Indipendente dal runtime:** php-fpm, FrankenPHP e la sua modalità worker.
 
 Nuovo su Eyrie? [Scrivi una prima query](getting-started.md).

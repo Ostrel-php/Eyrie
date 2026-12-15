@@ -53,6 +53,8 @@ final class TestKernel extends Kernel
         $container->extension('eyrie', [
             'url' => \sprintf('postgresql://%s:%s@db:5432/eyrie', getenv('DB_USER') ?: 'eyrie', getenv('DB_PASSWORD') ?: 'eyrie'),
             'paths' => $this->paths,
+            'ignored_tables' => ['ignored_*'],
+            'ignored_columns' => ['users.ignored_*'],
         ]);
     }
 }

@@ -1,4 +1,4 @@
-<!-- source_blob: cf4464ac5e05 -->
+<!-- source_blob: 5aab69237dcd -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -18,6 +18,7 @@ Eyrie es un ORM para PHP inspirado en LINQ to Entities: las consultas son closur
 - **Rápido por defecto:** cada closure se traduce una sola vez y después se sirve desde memoria (modo worker) o desde una caché de archivos apoyada en opcache (php-fpm).
 - **Errores explícitos:** una expresión que no se puede traducir lanza una excepción en la compilación, con su archivo y su línea. Nada se evalúa en memoria de forma silenciosa.
 - **Se conserva la semántica de PHP:** `$u->nickname !== 'ada'` también incluye los nicknames `NULL`, como en PHP.
+- **Tus entidades son el esquema:** migraciones SQL generadas a partir de ellas y una comprobación de la base de datos para la CI. No hace falta ninguna otra herramienta.
 - **Independiente del runtime:** funciona con [FrankenPHP][frankenphp] (incluido el modo worker) y con php-fpm + nginx.
 - **Listo para tu framework:** un bundle de Symfony, un service provider de Laravel y un bridge para [Ostrel][ostrel], todos opcionales.
 

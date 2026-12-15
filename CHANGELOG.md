@@ -8,13 +8,14 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 - `Database` accepts a closure creating the `PDO` connection: a worker whose connection is lost opens a new one (ADR 0005). The Symfony bundle and the Laravel service provider use it.
 - `str_contains()`, `str_starts_with()` and `str_ends_with()` accept a text that depends on the entity: `str_contains($u->email, $u->firstName)`.
-
-- **Relations:** many-to-many relations with `#[ManyToMany]`, written with `link()` and `unlink()`, and the other side of one-to-one relations with `#[OneToOne]` (ADR 0009).
+- **Migrations:** SQL migrations generated from the entities, run in order, and a check of the database for CI, with the commands `eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` and `eyrie:schema:check` in Symfony and Laravel, and `vendor/bin/eyrie` without a framework (ADR 0015). The tables of removed and renamed entities are detected, and `ignored_tables` and `ignored_columns` list what to leave alone. `#[Column]` takes a `type` and a `default`, `#[Index]` and `#[Unique]` are new.
+- **Relations:** many-to-many relations with `#[LinkedBy]`, written with `link()` and `unlink()`, and the other side of one-to-one relations with `#[ReferencedBy]` (ADR 0009).
 - `include()` goes through collections: `include(fn(User $u) => $u->orders, fn(Order $o) => $o->user)`.
 - **Optimistic locking:** an entity with a `#[Version]` property throws a `StaleEntityException` instead of erasing a concurrent change (ADR 0010).
 
 ### Changed
 
+- **Breaking:** `#[OneToMany(Order::class, mappedBy: 'user')]` is now `#[ReferencedBy(Order::class, 'user')]`, `#[ManyToOne(column: 'owner_id')]` is now `#[ForeignKey('owner_id')]`, and `#[Id]` is now `#[PrimaryKey]` (ADR 0009).
 - `insert()` inserts consecutive entities of the same class with one statement: 22 times faster than Doctrine for 1,000 entities.
 - `in_array()` sends its list as a single array parameter, `= ANY(?)` instead of `IN (?, ?, ...)`: the SQL is the same for every size.
 

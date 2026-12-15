@@ -11,11 +11,16 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Symfony;
 
 use Eyrie\Bridge\ConnectionFactory;
+use Eyrie\Bridge\Console\CheckSchemaCommand;
+use Eyrie\Bridge\Console\GenerateMigrationCommand;
+use Eyrie\Bridge\Console\MigrationStatusCommand;
+use Eyrie\Bridge\Console\RunMigrationsCommand;
 use Eyrie\Bridge\Symfony\CacheWarmer\QueryCacheWarmer;
 use Eyrie\Bridge\Symfony\Command\LintCommand;
 use Eyrie\Bridge\Symfony\Profiler\EyrieDataCollector;
 use Eyrie\Bridge\Symfony\Profiler\QueryLog;
 use Eyrie\Database;
+use Eyrie\Schema\Migrations;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -27,7 +32,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service_c
 
 /**
  * Registers Eyrie in a Symfony application: the Database service, the warm-up of the query cache,
- * the eyrie:lint command and, in debug, a profiler panel.
+ * the eyrie:lint and migration commands and, in debug, a profiler panel.
  */
 final class EyrieBundle extends AbstractBundle
 {
@@ -41,14 +46,27 @@ final class EyrieBundle extends AbstractBundle
                     ->cannotBeEmpty()
                 ->end()
                 ->arrayNode('paths')
-                    ->info('Directories or files holding the queries, translated into the cache when it is warmed up.')
+                    ->info('Directories or files holding the entities, and the queries translated into the cache when it is warmed up.')
                     ->defaultValue(['%kernel.project_dir%/src'])
+                    ->scalarPrototype()->end()
+                ->end()
+                ->scalarNode('migrations')
+                    ->info('Directory of the SQL migrations.')
+                    ->defaultValue('%kernel.project_dir%/migrations')
+                    ->cannotBeEmpty()
+                ->end()
+                ->arrayNode('ignored_tables')
+                    ->info('Tables left alone by the migrations and the schema check: names or patterns, such as "messenger_*".')
+                    ->scalarPrototype()->end()
+                ->end()
+                ->arrayNode('ignored_columns')
+                    ->info('Columns left alone by the migrations and the schema check: "table.column", or patterns such as "*.legacy_*".')
                     ->scalarPrototype()->end()
                 ->end()
             ->end();
     }
 
-    /** @param array{url: string, paths: list<string>} $config */
+    /** @param array{url: string, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>} $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $services = $container->services();
@@ -71,6 +89,11 @@ final class EyrieBundle extends AbstractBundle
         $services->set(LintCommand::class)
             ->args([$config['paths']])
             ->tag('console.command');
+
+        $services->set(Migrations::class)->args([service(Database::class), $config['migrations'], $config['paths'], $config['ignored_tables'], $config['ignored_columns']]);
+        foreach ([GenerateMigrationCommand::class, RunMigrationsCommand::class, MigrationStatusCommand::class, CheckSchemaCommand::class] as $command) {
+            $services->set($command)->args([service(Migrations::class)])->tag('console.command');
+        }
 
         if ($debug) {
             $services->set(QueryLog::class)->tag('kernel.reset', ['method' => 'reset']);

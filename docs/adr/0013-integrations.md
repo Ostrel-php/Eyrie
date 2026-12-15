@@ -19,4 +19,5 @@ Eyrie is used in Symfony applications, Ostrel APIs and Laravel applications. Eac
 
 - One version and one changelog for the core and its bridges.
 - A bridge may need a newer version of its framework than the others: the constraints are checked by the lowest dependencies job of the CI.
+- The migration commands ([ADR 0015](0015-schema-management.md)) are written once, in `Eyrie\Bridge\Console`, on the console of Symfony that Laravel extends.
 - Not covered yet: cursor pagination of Ostrel, nested filter objects, a Symfony Flex recipe.

@@ -1,7 +1,7 @@
 ---
 title: Primeiros passos
 description: Mapeie uma entidade e escreva uma primeira consulta com o Eyrie.
-source_blob: 39f1a8acbc3c
+source_blob: 83f9ca362e04
 ---
 
 Esta página instala o Eyrie, mapeia uma classe para uma tabela e, em seguida, faz uma consulta nela.
@@ -67,6 +67,18 @@ $db = new Database(
 
 `Database` não guarda nenhum estado ligado a uma requisição: crie-o uma única vez, inclusive no modo worker.
 
+## Criando a tabela
+
+Se a tabela ainda não existe, o Eyrie a escreve como uma migração SQL, a partir da entidade:
+
+```bash
+composer require symfony/console
+vendor/bin/eyrie migrations:generate create_users
+vendor/bin/eyrie migrations:run
+```
+
+O guia [Migrações](guides/migrations.md) mostra o arquivo `eyrie.php` lido por esses comandos e como adotar um banco de dados existente.
+
 ## Uma primeira consulta
 
 ```php
@@ -92,6 +104,7 @@ Para ver o SQL gerado sem executá-lo, chame `toSql()`:
 - [Escrevendo consultas](guides/queries.md): filtros, ordenação, paginação e projeções.
 - [Relações](guides/relations.md): mapeie relações, navegue por elas e carregue-as.
 - [Escrevendo dados](guides/writes.md): inserção, atualização, exclusão e transações.
+- [Migrações](guides/migrations.md): crie e altere as tabelas a partir das entidades.
 - [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) e [Ostrel](guides/ostrel.md): use o Eyrie no seu framework.
 - [Regras de tradução](guides/translation.md): o que pode ser escrito em uma closure.
 - [Cache e runtimes](guides/runtimes.md): php-fpm, FrankenPHP e modo worker.

@@ -14,9 +14,18 @@ return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
 
-    // Directories or files holding the queries, translated into the cache by php artisan eyrie:warm (and optimize).
+    // Directories or files holding the entities, and the queries translated into the cache by php artisan eyrie:warm (and optimize).
     'paths' => [app_path()],
 
     // Compiled query closures.
     'cache_path' => storage_path('framework/cache/eyrie'),
+
+    // SQL migrations, written and run by the php artisan eyrie:migrations commands.
+    'migrations' => database_path('eyrie'),
+
+    // Tables left alone by the migrations and the schema check: names or patterns, such as 'telescope_*'.
+    'ignored_tables' => [],
+
+    // Columns left alone in the same way: 'table.column', or patterns such as '*.legacy_*'.
+    'ignored_columns' => [],
 ];

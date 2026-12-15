@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace App;
 
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\ManyToMany;
+use Eyrie\Mapping\LinkedBy;
 
 #[Entity(table: 'tags')]
 final class Tag
@@ -20,7 +20,7 @@ final class Tag
     public private(set) int $id;
 
     /** @var list<User> */
-    #[ManyToMany(User::class, table: 'user_tags')]
+    #[LinkedBy(User::class, table: 'user_tags')]
     public array $users;
 
     public function __construct(public string $name)

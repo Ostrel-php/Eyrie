@@ -12,6 +12,6 @@ namespace Eyrie\Mapping;
 
 /** Marks the primary key, when it is not the `id` property. */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-final readonly class Id
+final readonly class PrimaryKey
 {
 }

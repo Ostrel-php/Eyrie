@@ -26,6 +26,10 @@
         "symfony/twig-bundle": "^8.2",
         "symfony/web-profiler-bundle": "^8.2"
     },
+    "suggest": {
+        "symfony/console": "For the commands of vendor/bin/eyrie, without Symfony or Laravel"
+    },
+    "bin": ["bin/eyrie"],
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": { "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] } },

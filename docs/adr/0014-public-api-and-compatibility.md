@@ -16,10 +16,11 @@ The public API is what the user documentation describes:
 | Area | Covered |
 |---|---|
 | Querying | `Database`, `Query` and `Tracker`: their public methods and arguments |
-| Mapping | The attributes `Entity`, `Column`, `Id`, `Version`, `ManyToOne`, `OneToMany`, `OneToOne` and `ManyToMany` |
-| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException` and `StaleEntityException` |
+| Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index` and `Unique` |
+| Schema | `Eyrie\Schema\Migrations`, the format and the names of the migrations, `vendor/bin/eyrie` and its `eyrie.php` file |
+| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException` and `MigrationException` |
 | Extension | The `QueryLogger` interface |
-| Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm` and `eyrie:clear`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
+| Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm`, `eyrie:clear`, `eyrie:migrations:*` and `eyrie:schema:check`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
 
 Everything else is marked `@internal`: the expression tree, the parser, the compiler and its cache format, the SQL translator, the hydrator, the persister and the classes behind the commands and the profiler. PHPStan reports their use in applications.
 

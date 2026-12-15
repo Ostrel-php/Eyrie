@@ -1,0 +1,24 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Eyrie\Mapping;
+
+/**
+ * The entities whose property `$property` refers to this one, through the foreign key of their table. The type of the
+ * property tells how many there are: an array for a collection, a nullable entity for one at most.
+ */
+#[\Attribute(\Attribute::TARGET_PROPERTY)]
+final readonly class ReferencedBy
+{
+    /** @param class-string $entity */
+    public function __construct(public string $entity, public string $property)
+    {
+    }
+}

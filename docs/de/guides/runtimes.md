@@ -53,6 +53,6 @@ Eyrie behält nichts, was an eine Anfrage gebunden ist: Sein Speicher-Cache enth
 
 Die Datenbank kann die Verbindung eines Workers schließen: durch einen Neustart, ein Timeout oder einen Proxy. Mit einer Closure, die die Verbindung erstellt, wie oben, prüft Eyrie sie vor einer Anweisung, die auf eine Sekunde Inaktivität oder einen Fehler folgt, und öffnet sie erneut, wenn sie verloren ist. Keine Anweisung wird zweimal ausgeführt, und eine Transaktion wird nie auf einer anderen Verbindung fortgesetzt: Die Anweisung, die ihre Verbindung verliert, wirft ihre `PDOException`. Ein `PDO`-Objekt, das anstelle der Closure übergeben wird, wird nie ersetzt.
 
-Das Symfony-Bundle und der Laravel-Service-Provider übergeben eine solche Closure. Öffnen Sie Ihre Transaktionen mit `$db->transaction()` und nicht auf dem `PDO`-Objekt, damit Eyrie davon weiß.
+Das Symfony-Bundle und der Laravel-Service-Provider übergeben eine solche Closure. Öffne deine Transaktionen mit `$db->transaction()` und nicht auf dem `PDO`-Objekt, damit Eyrie davon weiß.
 
 [frankenphp]: https://frankenphp.dev/

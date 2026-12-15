@@ -1,7 +1,7 @@
 ---
 title: Relations
 description: Mapper les relations entre entités, les parcourir dans les requêtes et les charger.
-source_blob: 610149b2cd9c
+source_blob: be24b3b9f85e
 ---
 
 Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. Les requêtes les parcourent en PHP standard, et `include()` les charge.
@@ -10,7 +10,7 @@ Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. 
 
 ```php
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'orders')]
 final class Order
@@ -28,14 +28,14 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 }
 ```
 
-- **Many-to-one :** une propriété typée par une entité. Sa colonne est le nom de la propriété en snake case suivi de `_id` : `user_id`, `country_id`. `#[ManyToOne(column: 'owner_id')]` définit une autre colonne. Un type nullable, comme `?Country`, correspond à une colonne nullable.
-- **One-to-many :** une propriété `array` portant `#[OneToMany]`, qui indique l'entité de la collection et sa propriété many-to-one qui pointe en sens inverse.
-- **Clé primaire :** la propriété `id`, ou la propriété marquée par `#[Id]`.
+- **Many-to-one :** une propriété typée par une entité. Sa colonne est le nom de la propriété en snake case suivi de `_id` : `user_id`, `country_id`. `#[ForeignKey('owner_id')]` définit une autre colonne. Un type nullable, comme `?Country`, correspond à une colonne nullable.
+- **One-to-many :** une propriété `array` portant `#[ReferencedBy]`, qui indique l'entité de la collection et sa propriété many-to-one qui pointe en sens inverse.
+- **Clé primaire :** la propriété `id`, ou la propriété marquée par `#[PrimaryKey]`.
 
 Les deux autres types de relations :
 
@@ -45,17 +45,19 @@ final class User
 {
     // ...
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }
 ```
 
-- **One-to-one :** l'entité qui porte la clé étrangère la mappe comme une relation many-to-one, ici `public User $user;` dans `Profile`. L'autre a une propriété nullable portant `#[OneToOne]`, qui indique cette propriété.
-- **Many-to-many :** une propriété `array` portant `#[ManyToMany]`, qui indique l'entité de la collection et la table de liaison. Les colonnes de cette table sont les noms des classes en snake case suivis de `_id` : `user_id`, `tag_id`. `column:` et `targetColumn:` en définissent d'autres. Une table de liaison qui contient plus que les deux clés est mappée comme une entité.
+- **One-to-one :** l'entité qui porte la clé étrangère la mappe comme une relation many-to-one, ici `public User $user;` dans `Profile`. L'autre a une propriété nullable portant `#[ReferencedBy]`, qui indique cette propriété.
+- **Many-to-many :** une propriété `array` portant `#[LinkedBy]`, qui indique l'entité de la collection et la table de liaison. Les colonnes de cette table sont les noms des classes en snake case suivis de `_id` : `user_id`, `tag_id`. `column:` et `targetColumn:` en définissent d'autres. Une table de liaison qui contient plus que les deux clés est mappée comme une entité.
+
+Une seule clé étrangère suffit pour parcourir une relation dans les deux sens : la propriété typée d'un côté, `#[ReferencedBy]` de l'autre. Deux entités peuvent aussi porter chacune une clé étrangère vers l'autre, avec une propriété typée dans chacune : ce sont alors deux relations indépendantes, dont rien ne garantit la cohérence, et l'une des deux doit être nullable pour insérer la première ligne.
 
 ## Parcourir les relations dans les requêtes
 

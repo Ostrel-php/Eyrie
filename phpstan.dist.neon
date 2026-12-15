@@ -8,6 +8,7 @@ parameters:
     - app
     - public
     - bench/compile.php
+    - bin/eyrie
   excludePaths:
     # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
     - tests/Php85

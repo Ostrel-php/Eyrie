@@ -12,9 +12,9 @@ namespace Eyrie\Tests;
 
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\ManyToMany;
+use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\Metadata;
-use Eyrie\Mapping\OneToOne;
+use Eyrie\Mapping\ReferencedBy;
 use Eyrie\Mapping\Version;
 use Eyrie\Tests\Fixtures\Category;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -31,18 +31,18 @@ final class MetadataTest extends TestCase
     {
         yield 'one-to-one that cannot be null' => [new #[Entity] class {
             public int $id;
-            #[OneToOne(mappedBy: 'parent')]
+            #[ReferencedBy(Category::class, 'parent')]
             public Category $category;
-        }, 'must be typed with a nullable entity'];
+        }, 'must be an array, or ?Eyrie\Tests\Fixtures\Category'];
         yield 'collection that is not an array' => [new #[Entity] class {
             public int $id;
-            #[ManyToMany(Category::class, table: 'links')]
+            #[LinkedBy(Category::class, table: 'links')]
             public Category $categories;
-        }, 'must be an array to hold a collection'];
+        }, 'must be an array to hold the linked entities'];
         yield 'link table with a single column' => [new #[Entity] class {
             public int $id;
             /** @var list<Category> */
-            #[ManyToMany(Category::class, table: 'links', column: 'category_id')]
+            #[LinkedBy(Category::class, table: 'links', column: 'category_id')]
             public array $categories;
         }, 'set column and targetColumn'];
         yield 'version that is not an int' => [new #[Entity] class {

@@ -66,7 +66,7 @@ Eyrie behält das PHP-Verhalten von `null` bei, dem SQL standardmäßig nicht fo
 - Eine Negation ist das genaue Gegenteil ihrer Bedingung: `!($u->nickname === 'ada')` und `!in_array($u->nickname, ['ada'])` treffen auch auf die `NULL`-Zeilen zu. Auch ein `null` in der Liste von `in_array()` trifft auf sie zu.
 - Zwei Spalten, die `NULL` erlauben, sind gleich, wenn beide `NULL` sind.
 
-Eine Ausnahme: `<`, `<=`, `>` und `>=` sind falsch, wenn eine Seite `NULL` ist, während `null < 5` in PHP wahr ist. Prüfen Sie `null` ausdrücklich, wenn diese Zeilen wichtig sind: `$u->age === null || $u->age < 18`.
+Eine Ausnahme: `<`, `<=`, `>` und `>=` sind falsch, wenn eine Seite `NULL` ist, während `null < 5` in PHP wahr ist. Prüfe `null` ausdrücklich, wenn diese Zeilen wichtig sind: `$u->age === null || $u->age < 18`.
 
 ## Der Pipe-Operator
 

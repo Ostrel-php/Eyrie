@@ -1,7 +1,7 @@
 ---
 title: Per iniziare
 description: Mappa un'entità e scrivi una prima query con Eyrie.
-source_blob: 39f1a8acbc3c
+source_blob: 83f9ca362e04
 ---
 
 Questa pagina installa Eyrie, mappa una classe su una tabella, poi la interroga.
@@ -67,6 +67,18 @@ $db = new Database(
 
 `Database` non conserva alcuno stato legato a una richiesta: crealo una sola volta, anche in modalità worker.
 
+## Creare la tabella
+
+Se la tabella non esiste ancora, Eyrie la scrive come migrazione SQL, a partire dall'entità:
+
+```bash
+composer require symfony/console
+vendor/bin/eyrie migrations:generate create_users
+vendor/bin/eyrie migrations:run
+```
+
+La guida [Migrazioni](guides/migrations.md) mostra il file `eyrie.php` letto da questi comandi e come adottare un database esistente.
+
 ## Una prima query
 
 ```php
@@ -92,6 +104,7 @@ Per vedere l'SQL generato senza eseguirlo, chiama `toSql()`:
 - [Scrivere query](guides/queries.md): filtri, ordinamento, paginazione e proiezioni.
 - [Relazioni](guides/relations.md): mappare, navigare e caricare le relazioni.
 - [Scrivere dati](guides/writes.md): inserimento, aggiornamento, eliminazione e transazioni.
+- [Migrazioni](guides/migrations.md): creare e modificare le tabelle a partire dalle entità.
 - [Symfony](guides/symfony.md), [Laravel](guides/laravel.md) e [Ostrel](guides/ostrel.md): usare Eyrie nel tuo framework.
 - [Regole di traduzione](guides/translation.md): cosa si può scrivere in una closure.
 - [Cache e runtime](guides/runtimes.md): php-fpm, FrankenPHP e modalità worker.

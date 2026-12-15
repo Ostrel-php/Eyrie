@@ -96,7 +96,7 @@ final class Profile
 $db->update($profile);   // UPDATE "profiles" SET ..., "version" = 4 WHERE "id" = ? AND "version" = 3
 ```
 
-Ogni scrittura incrementa la versione. Quando la riga è stata modificata o eliminata dopo il caricamento dell'entità, `update()`, `delete()` e `save()` lanciano una `Eyrie\Exception\StaleEntityException`, la cui proprietà `$entity` è l'entità rifiutata: ricaricatela, poi applicate di nuovo la modifica. Anche un `update()` su una query incrementa la versione, senza verificarla. Dopo il rollback di una transazione, ricaricate le sue entità: la loro versione non corrisponde più.
+Ogni scrittura incrementa la versione. Quando la riga è stata modificata o eliminata dopo il caricamento dell'entità, `update()`, `delete()` e `save()` lanciano una `Eyrie\Exception\StaleEntityException`, la cui proprietà `$entity` è l'entità rifiutata: ricaricala, poi applica di nuovo la modifica. Anche un `update()` su una query incrementa la versione, senza verificarla. Dopo il rollback di una transazione, ricarica le sue entità: la loro versione non corrisponde più.
 
 ## Transazioni
 

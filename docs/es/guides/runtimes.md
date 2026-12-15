@@ -53,6 +53,6 @@ Eyrie no conserva nada ligado a una petición: su caché en memoria solo contien
 
 La base de datos puede cerrar la conexión de un worker: un reinicio, un tiempo de espera agotado, un proxy. Con una closure que crea la conexión, como arriba, Eyrie la comprueba antes de una sentencia que sigue a un segundo de inactividad o a un error, y la vuelve a abrir si se ha perdido. Ninguna sentencia se ejecuta dos veces, y una transacción nunca continúa en otra conexión: la sentencia que pierde su conexión lanza su `PDOException`. Un objeto `PDO` pasado en lugar de la closure nunca se sustituye.
 
-El bundle de Symfony y el service provider de Laravel proporcionan esa closure. Abra sus transacciones con `$db->transaction()`, y no en el objeto `PDO`, para que Eyrie las conozca.
+El bundle de Symfony y el service provider de Laravel proporcionan esa closure. Abre tus transacciones con `$db->transaction()`, y no en el objeto `PDO`, para que Eyrie las conozca.
 
 [frankenphp]: https://frankenphp.dev/

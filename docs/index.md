@@ -33,6 +33,7 @@ $users = $db->from(User::class)
 - **Queries are PHP:** autocompleted, refactorable and checked by static analysis, with no query language in strings.
 - **Fast:** each closure is translated once, then served from memory or from opcache.
 - **Explicit failures:** what cannot be translated throws, with its file and line.
+- **Migrations included:** SQL files generated from your entities.
 - **Runtime agnostic:** php-fpm, FrankenPHP and its worker mode.
 
 New to Eyrie? [Write a first query](getting-started.md).

@@ -1,7 +1,7 @@
 ---
 title: Relazioni
 description: Mappa le relazioni tra entità, navigale nelle query e caricale.
-source_blob: 610149b2cd9c
+source_blob: be24b3b9f85e
 ---
 
 Eyrie mappa le relazioni many-to-one, one-to-many, one-to-one e many-to-many. Le query le navigano con semplice PHP, e `include()` le carica.
@@ -10,7 +10,7 @@ Eyrie mappa le relazioni many-to-one, one-to-many, one-to-one e many-to-many. Le
 
 ```php
 use Eyrie\Mapping\Entity;
-use Eyrie\Mapping\OneToMany;
+use Eyrie\Mapping\ReferencedBy;
 
 #[Entity(table: 'orders')]
 final class Order
@@ -28,14 +28,14 @@ final class User
     public ?Country $country;
 
     /** @var list<Order> */
-    #[OneToMany(Order::class, mappedBy: 'user')]
+    #[ReferencedBy(Order::class, 'user')]
     public array $orders;
 }
 ```
 
-- **Many-to-one:** una proprietà tipizzata con un'entità. La sua colonna è il nome della proprietà in snake case seguito da `_id`: `user_id`, `country_id`. `#[ManyToOne(column: 'owner_id')]` imposta un'altra colonna. Un tipo nullable, come `?Country`, mappa una colonna nullable.
-- **One-to-many:** una proprietà `array` con `#[OneToMany]`, che indica l'entità della collezione e la sua proprietà many-to-one che punta indietro.
-- **Chiave primaria:** la proprietà `id`, o la proprietà marcata con `#[Id]`.
+- **Many-to-one:** una proprietà tipizzata con un'entità. La sua colonna è il nome della proprietà in snake case seguito da `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` imposta un'altra colonna. Un tipo nullable, come `?Country`, mappa una colonna nullable.
+- **One-to-many:** una proprietà `array` con `#[ReferencedBy]`, che indica l'entità della collezione e la sua proprietà many-to-one che punta indietro.
+- **Chiave primaria:** la proprietà `id`, o la proprietà marcata con `#[PrimaryKey]`.
 
 Gli altri due tipi di relazioni:
 
@@ -45,17 +45,19 @@ final class User
 {
     // ...
 
-    #[OneToOne(mappedBy: 'user')]
+    #[ReferencedBy(Profile::class, 'user')]
     public ?Profile $profile;
 
     /** @var list<Tag> */
-    #[ManyToMany(Tag::class, table: 'user_tags')]
+    #[LinkedBy(Tag::class, table: 'user_tags')]
     public array $tags;
 }
 ```
 
-- **One-to-one:** l'entità che contiene la chiave esterna la mappa come una relazione many-to-one, qui `public User $user;` in `Profile`. L'altra ha una proprietà nullable con `#[OneToOne]`, che indica quella proprietà.
-- **Many-to-many:** una proprietà `array` con `#[ManyToMany]`, che indica l'entità della collezione e la tabella di collegamento. Le colonne di questa tabella sono i nomi delle classi in snake case seguiti da `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` ne definiscono altre. Una tabella di collegamento che contiene più delle due chiavi viene mappata come entità.
+- **One-to-one:** l'entità che contiene la chiave esterna la mappa come una relazione many-to-one, qui `public User $user;` in `Profile`. L'altra ha una proprietà nullable con `#[ReferencedBy]`, che indica quella proprietà.
+- **Many-to-many:** una proprietà `array` con `#[LinkedBy]`, che indica l'entità della collezione e la tabella di collegamento. Le colonne di questa tabella sono i nomi delle classi in snake case seguiti da `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` ne definiscono altre. Una tabella di collegamento che contiene più delle due chiavi viene mappata come entità.
+
+Una sola chiave esterna basta per navigare una relazione in entrambe le direzioni: la proprietà tipizzata da un lato, `#[ReferencedBy]` dall'altro. Due entità possono anche avere ciascuna una chiave esterna verso l'altra, con una proprietà tipizzata in ognuna: sono allora due relazioni indipendenti, la cui coerenza non è garantita da nulla, e una delle due deve essere nullable per inserire la prima riga.
 
 ## Navigare nelle query
 
@@ -108,14 +110,14 @@ Una collezione viene caricata da una seconda query, `WHERE user_id = ANY(...)`, 
 
 `include()` viene ignorato da `select()`, che legge solo le colonne che le servono.
 
-Per attraversare una collezione, passate una seconda closure: parte dalle entità raggiunte dalla prima, e così via.
+Per attraversare una collezione, passa una seconda closure: parte dalle entità raggiunte dalla prima, e così via.
 
 ```php
 // Three queries: the tags, their users, and the orders of these users
 $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
 ```
 
-Ogni collezione richiede una query in più, qualunque sia il numero di entità. Per caricare più relazioni dalla stessa collezione, restituite un array o chiamate `include()` più volte: la collezione viene caricata una sola volta.
+Ogni collezione richiede una query in più, qualunque sia il numero di entità. Per caricare più relazioni dalla stessa collezione, restituisci un array o chiama `include()` più volte: la collezione viene caricata una sola volta.
 
 ## Limiti attuali
 
