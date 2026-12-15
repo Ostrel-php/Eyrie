@@ -94,20 +94,39 @@ See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 - [x] Values computed by the database read back into the entities
 - [x] Functions of the database in closures, procedures, and functions returning rows
 
-## To plan
+## Version 0.4.1: fixes
 
-- [ ] Refer to an entity by its primary key without loading it
-- [ ] Two closures with the same parameters and variables on the same line
+- [ ] Refuse a value that the database cannot store: an `array` written to a text column is saved as the word `Array`, with a warning only
+- [ ] Report a property whose type cannot be read (`array`, `DateTime`, value objects) when the entity is mapped, instead of a `TypeError` at the first read
+- [ ] Two closures of the same chain on one line, such as `->where(...)->where(...)`, and a closure given to `array_map()` next to the one of a query
+- [ ] Generate the migration of a function whose return type changes, with its `DROP FUNCTION`, instead of reporting the error of PostgreSQL
+
+## Version 0.5.0: types and references
+
+- [ ] JSON columns: an `array` property stored as `jsonb`
+- [ ] Value objects as properties, such as `Uuid` or `Money`, with a converter
+- [ ] Refer to an entity by its primary key without loading it, to write a relation
+- [ ] Compare a relation with an entity: `$o->customer === $customer`, `in_array($o->customer, $customers, true)`
 - [ ] `array_any()` and `array_all()` on a list of values, for a number of conditions known at run time: `array_any($words, fn($w) => str_contains($p->name, $w))`
+
+## Version 0.6.0: queries
+
+- [ ] Read the results of a query one by one, for exports that do not fit in memory
+- [ ] Lock the rows read in a transaction: `FOR UPDATE`, `SKIP LOCKED`
+- [ ] `DISTINCT`
+- [ ] Conditions on the entities of a collection loaded by `include()`
 - [ ] Subqueries on an entity without a relation: `ALL`, `ANY`, `IN (SELECT ...)`
 - [ ] Ostrel: cursor pagination, nested filter objects
 
+## Version 0.7.0: schema
+
+- [ ] Propose to remove an index, a unique constraint or a default value that the entity no longer declares
+- [ ] Composite primary keys
+
 ## Known limits
 
-- Composite primary keys
-- Conditions on the entities of a collection loaded by `include()`
+- Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
-- Migrations do not detect a removed index or constraint, nor the change of a default value ([ADR 0015](adr/0015-schema-management.md))
 
 ## Later
 
