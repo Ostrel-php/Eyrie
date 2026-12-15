@@ -7,6 +7,31 @@ Eyrie ships a Symfony bundle, for Symfony 8.2 and later.
 
 ## Installation
 
+Eyrie has its own [Symfony Flex][flex] recipe repository, as the contributed recipes of Symfony only accept packages under the MIT or BSD license. Declare it once in the `composer.json` of your application. If it has an `endpoint` list already, for Ostrel for example, add the first address to it:
+
+```json
+{
+    "extra": {
+        "symfony": {
+            "endpoint": [
+                "https://api.github.com/repos/Ostrel-php/eyrie-recipes/contents/index.json",
+                "flex://defaults"
+            ]
+        }
+    }
+}
+```
+
+Then install Eyrie:
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+The recipe registers the bundle, creates `config/packages/eyrie.yaml` with every option, and shows in `.env` how to define `DATABASE_URL`.
+
+### Without Flex
+
 Register the bundle in `config/bundles.php`:
 
 ```php
@@ -15,6 +40,8 @@ return [
     Eyrie\Bridge\Symfony\EyrieBundle::class => ['all' => true],
 ];
 ```
+
+### Configuration
 
 By default, Eyrie connects to the PostgreSQL database of `DATABASE_URL`. To use another one, or to change where the queries are searched:
 
@@ -68,3 +95,5 @@ In debug, the web profiler shows an Eyrie panel: the statements of the request w
 ## Migrations
 
 `eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` and `eyrie:schema:check` manage the tables of the entities: see [Migrations](migrations.md).
+
+[flex]: https://symfony.com/doc/current/setup/flex.html

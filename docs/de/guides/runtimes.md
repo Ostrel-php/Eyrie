@@ -1,7 +1,7 @@
 ---
 title: Cache und Laufzeitumgebungen
 description: Wie Eyrie seine Abfragen unter php-fpm und FrankenPHP zwischenspeichert, einschließlich Worker-Modus.
-source_blob: fc76c7404ce9
+source_blob: 13c434dccae0
 ---
 
 Eyrie läuft mit php-fpm hinter nginx, mit [FrankenPHP][frankenphp] im klassischen Modus und mit FrankenPHP im Worker-Modus. Jede Laufzeitumgebung wurde mit PHP 8.4, 8.5 und 8.6 geprüft.
@@ -50,6 +50,8 @@ while (frankenphp_handle_request(static fn() => handle($db))) {
 ```
 
 Eyrie behält nichts, was an eine Anfrage gebunden ist: Sein Speicher-Cache enthält nur übersetzte Closures, deren Anzahl durch deinen Quellcode begrenzt ist, sodass der Speicherverbrauch von einer Anfrage zur nächsten stabil bleibt.
+
+Eyrie öffnet die Verbindung mit der ersten Anweisung: Um das `Database`-Objekt zu erstellen, wird die Datenbank nicht benötigt.
 
 Die Datenbank kann die Verbindung eines Workers schließen: durch einen Neustart, ein Timeout oder einen Proxy. Mit einer Closure, die die Verbindung erstellt, wie oben, prüft Eyrie sie vor einer Anweisung, die auf eine Sekunde Inaktivität oder einen Fehler folgt, und öffnet sie erneut, wenn sie verloren ist. Keine Anweisung wird zweimal ausgeführt, und eine Transaktion wird nie auf einer anderen Verbindung fortgesetzt: Die Anweisung, die ihre Verbindung verliert, wirft ihre `PDOException`. Ein `PDO`-Objekt, das anstelle der Closure übergeben wird, wird nie ersetzt.
 

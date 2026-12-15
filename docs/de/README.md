@@ -1,4 +1,4 @@
-<!-- source_blob: 5aab69237dcd -->
+<!-- source_blob: bc0a6c9b9d11 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -51,7 +51,7 @@ Ab PHP 8.5 funktioniert auch der Pipe-Operator in Abfragen:
 composer require ostrel-php/eyrie
 ```
 
-Symfony-Anwendungen registrieren `Eyrie\Bridge\Symfony\EyrieBundle`, und Laravel erkennt den Service Provider von Eyrie automatisch: siehe die [Dokumentationsseite][site].
+Trage in einer Symfony-Anwendung zuerst das [Recipe-Repository von Eyrie][recipes] ein: Flex registriert dann das Bundle und erstellt seine Konfiguration. Laravel erkennt den Service-Provider. Die [Dokumentationsseite][site] enthält für beide eine Anleitung.
 
 ## Entwicklung
 
@@ -87,6 +87,7 @@ Eyrie wird unter der [Mozilla Public License 2.0][license] (MPL-2.0) veröffentl
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: ../roadmap.md
 [adr]: ../adr/
 [benchmark]: ../benchmark.md

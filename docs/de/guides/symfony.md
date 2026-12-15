@@ -1,12 +1,37 @@
 ---
 title: Symfony
 description: Eyrie in einer Symfony-Anwendung verwenden, mit dem Aufwärmen des Caches, einem Lint-Befehl und einem Profiler-Panel.
-source_blob: 927135168b9b
+source_blob: 60fd525d2e9f
 ---
 
 Eyrie liefert ein Symfony-Bundle für Symfony 8.2 und höher.
 
 ## Installation
+
+Eyrie hat ein eigenes [Symfony-Flex][flex]-Recipe-Repository, da die beigetragenen Recipes von Symfony nur Pakete unter der MIT- oder BSD-Lizenz akzeptieren. Trage es einmal in die `composer.json` deiner Anwendung ein. Wenn sie bereits eine `endpoint`-Liste hat, etwa für Ostrel, füge die erste Adresse dort hinzu:
+
+```json
+{
+    "extra": {
+        "symfony": {
+            "endpoint": [
+                "https://api.github.com/repos/Ostrel-php/eyrie-recipes/contents/index.json",
+                "flex://defaults"
+            ]
+        }
+    }
+}
+```
+
+Installiere dann Eyrie:
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+Das Recipe registriert das Bundle, erstellt `config/packages/eyrie.yaml` mit allen Optionen und zeigt in `.env`, wie `DATABASE_URL` definiert wird.
+
+### Ohne Flex
 
 Registriere das Bundle in `config/bundles.php`:
 
@@ -16,6 +41,8 @@ return [
     Eyrie\Bridge\Symfony\EyrieBundle::class => ['all' => true],
 ];
 ```
+
+### Konfiguration
 
 Standardmäßig verbindet sich Eyrie mit der PostgreSQL-Datenbank aus `DATABASE_URL`. Um eine andere zu verwenden oder um festzulegen, wo die Abfragen gesucht werden:
 
@@ -69,3 +96,5 @@ Im Debug-Modus zeigt der Web-Profiler ein Eyrie-Panel: die Anweisungen der Anfra
 ## Migrationen
 
 `eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` und `eyrie:schema:check` verwalten die Tabellen der Entitäten: siehe [Migrationen](migrations.md).
+
+[flex]: https://symfony.com/doc/current/setup/flex.html

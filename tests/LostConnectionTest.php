@@ -24,6 +24,23 @@ final class LostConnectionTest extends TestCase
         }
     }
 
+    public function testConnectionIsOpenedByTheFirstStatement(): void
+    {
+        $opened = 0;
+        $database = new Database(static function () use (&$opened): \PDO {
+            ++$opened;
+
+            return self::connect();
+        }, self::cacheDir());
+        $database->from(User::class)->where(static fn (User $u) => $u->age > 30)->toSql();
+        self::assertSame(0, $opened, 'the SQL is translated without a database');
+
+        usleep(1_100_000);
+        $database->from(User::class)->count();
+        $database->transaction(static fn (Database $db) => $db->from(User::class)->count());
+        self::assertSame(1, $opened);
+    }
+
     public function testIdleConnectionIsOpenedAgain(): void
     {
         $database = new Database(self::connect(...), self::cacheDir());

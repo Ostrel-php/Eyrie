@@ -2,6 +2,16 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Symfony Flex recipe:** registers the bundle and creates its configuration, from the [Ostrel-php/eyrie-recipes](https://github.com/Ostrel-php/eyrie-recipes) repository (ADR 0013).
+
+### Fixed
+
+- In debug, every page of a Symfony application failed when the database was down or `DATABASE_URL` was not defined, even without a query: the connection is now opened by the first statement, instead of by the creation of `Database`.
+
 ## [0.2.0] - 2026-12-15
 
 Migrations generated from the entities, the missing kinds of relations, and a fix of several conditions on `null` that returned wrong rows. The relation attributes have new names: see "Changed".

@@ -1,7 +1,7 @@
 ---
 title: Cache e runtime
 description: Come Eyrie mette in cache le sue query su php-fpm e FrankenPHP, inclusa la modalità worker.
-source_blob: fc76c7404ce9
+source_blob: 13c434dccae0
 ---
 
 Eyrie funziona su php-fpm dietro nginx, su [FrankenPHP][frankenphp] in modalità classica e su FrankenPHP in modalità worker. Ogni runtime è stato verificato con PHP 8.4, 8.5 e 8.6.
@@ -50,6 +50,8 @@ while (frankenphp_handle_request(static fn() => handle($db))) {
 ```
 
 Eyrie non conserva nulla legato a una richiesta: la sua cache in memoria contiene solo closure tradotte, e il loro numero è limitato dal tuo codice sorgente, quindi la memoria resta stabile da una richiesta all'altra.
+
+Eyrie apre la connessione alla prima istruzione: creare l'oggetto `Database` non richiede il database.
 
 Il database può chiudere la connessione di un worker: un riavvio, un timeout, un proxy. Con una closure che crea la connessione, come sopra, Eyrie la verifica prima di un'istruzione che segue un secondo di inattività o un errore, e la riapre se è andata persa. Nessuna istruzione viene eseguita due volte, e una transazione non continua mai su un'altra connessione: l'istruzione che perde la connessione lancia la sua `PDOException`. Un oggetto `PDO` passato al posto della closure non viene mai sostituito.
 

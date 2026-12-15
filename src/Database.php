@@ -25,7 +25,10 @@ final class Database
     /** Seconds without a statement after which the connection is checked before it is used again. */
     private const float IDLE = 1.0;
 
-    public private(set) \PDO $pdo;
+    /** The connection, opened when it is first used: creating a Database does not need the database. */
+    public private(set) \PDO $pdo {
+        get => $this->pdo ??= $this->open();
+    }
     /** @var (\Closure(): \PDO)|null */
     private readonly ?\Closure $connect;
     private float $lastUsed;
@@ -36,10 +39,11 @@ final class Database
     /** Depth of the running transaction() calls. */
     private int $depth = 0;
     /** @var array<int, bool> options of every statement */
-    private readonly array $statementOptions;
+    private array $statementOptions;
 
     /**
-     * @param \PDO|(\Closure(): \PDO) $pdo a closure creating the connection lets a worker open it again when it is lost
+     * @param \PDO|(\Closure(): \PDO) $pdo a closure creating the connection is called for the first statement, and lets a
+     *                                     worker open it again when it is lost
      */
     public function __construct(
         \PDO|\Closure $pdo,
@@ -47,13 +51,15 @@ final class Database
         bool $autoReload = true,
         private readonly ?QueryLogger $logger = null,
     ) {
-        $this->connect = $pdo instanceof \Closure ? $pdo : null;
-        $this->pdo = $pdo instanceof \Closure ? $pdo() : $pdo;
+        if ($pdo instanceof \Closure) {
+            $this->connect = $pdo;
+        } else {
+            $this->connect = null;
+            $this->pdo = $pdo;
+        }
         $this->lastUsed = microtime(true);
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload);
         $this->persister = new Persister($this);
-        // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
-        $this->statementOptions = 'pgsql' === $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
     }
 
     /**
@@ -239,7 +245,10 @@ final class Database
     /** @param list<mixed> $params */
     private function run(string $sql, array $params): \PDOStatement
     {
-        $statement = $this->connection()->prepare($sql, $this->statementOptions);
+        $pdo = $this->connection();
+        // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
+        $this->statementOptions ??= 'pgsql' === $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
+        $statement = $pdo->prepare($sql, $this->statementOptions);
         foreach ($params as $i => $value) {
             $statement->bindValue($i + 1, $value, match (true) {
                 \is_int($value) => \PDO::PARAM_INT,
@@ -260,20 +269,28 @@ final class Database
         return $statement;
     }
 
+    private function open(): \PDO
+    {
+        $this->lastUsed = microtime(true);
+
+        return ($this->connect ?? throw new \LogicException('The connection was given to the constructor'))();
+    }
+
     /**
      * The connection, opened again when it was lost since the last statement: a worker outlives the restarts and the
      * timeouts of the database. No statement is run twice, and a transaction never continues on another connection.
      */
     private function connection(): \PDO
     {
+        $pdo = $this->pdo; // opened now if it was not: it has just been used then
         // inTransaction() is also true once PDO knows that the connection is lost: hence $suspect first
         if (null !== $this->connect && 0 === $this->depth
-            && ($this->suspect || (microtime(true) - $this->lastUsed > self::IDLE && !$this->pdo->inTransaction()))) {
+            && ($this->suspect || (microtime(true) - $this->lastUsed > self::IDLE && !$pdo->inTransaction()))) {
             try {
-                $this->pdo->query('SELECT 1');
+                $pdo->query('SELECT 1');
             } catch (\PDOException $e) {
                 if ('25P02' !== $e->getCode()) { // in_failed_sql_transaction: the connection is alive
-                    $this->pdo = ($this->connect)();
+                    $this->pdo = $this->open();
                 }
             }
             $this->suspect = false;

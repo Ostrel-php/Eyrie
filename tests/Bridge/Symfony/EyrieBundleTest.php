@@ -116,6 +116,22 @@ final class EyrieBundleTest extends TestCase
         self::assertStringContainsString('WHERE (t0."age" > 30)', $collector->getQueries()[0]['sql']);
     }
 
+    public function testProfilerDoesNotNeedTheDatabase(): void
+    {
+        $kernel = new TestKernel([self::QUERIES], host: 'unreachable.invalid');
+        $kernel->boot();
+        $database = $kernel->getContainer()->get(Database::class);
+        self::assertInstanceOf(Database::class, $database);
+
+        // a page that runs no query is displayed when the database is down, or not configured yet
+        $collector = new EyrieDataCollector(new QueryLog(), $database);
+        $collector->collect(new Request(), new Response());
+        self::assertSame(0, $collector->getCount());
+
+        $this->expectException(\PDOException::class);
+        $database->from(User::class)->count();
+    }
+
     /** @param list<string> $paths */
     private static function boot(array $paths, bool $debug = true): TestKernel
     {

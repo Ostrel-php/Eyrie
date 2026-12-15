@@ -50,7 +50,7 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 composer require ostrel-php/eyrie
 ```
 
-Symfony applications register `Eyrie\Bridge\Symfony\EyrieBundle`, and Laravel discovers its service provider: see the [documentation site][site].
+In a Symfony application, declare the [Eyrie recipe repository][recipes] first: Flex then registers the bundle and creates its configuration. Laravel discovers the service provider. The [documentation site][site] has a guide for each.
 
 ## Development
 
@@ -86,6 +86,7 @@ Eyrie is released under the [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: docs/roadmap.md
 [adr]: docs/adr/
 [benchmark]: docs/benchmark.md

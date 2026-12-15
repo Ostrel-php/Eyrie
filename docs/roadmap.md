@@ -60,6 +60,6 @@
 ## Next
 
 - [ ] Ostrel cursor pagination, nested filter objects
-- [ ] Symfony Flex recipe
+- [x] Symfony Flex recipe, in [its own repository](https://github.com/Ostrel-php/eyrie-recipes) ([ADR 0013](adr/0013-integrations.md))
 
 Later: PHPStan extension reporting untranslatable closures, MySQL and SQLite, a document mapper (ODM) for MongoDB.

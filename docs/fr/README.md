@@ -1,4 +1,4 @@
-<!-- source_blob: 5aab69237dcd -->
+<!-- source_blob: bc0a6c9b9d11 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -51,7 +51,7 @@ $users = $db->from(User::class)
 composer require ostrel-php/eyrie
 ```
 
-Les applications Symfony enregistrent `Eyrie\Bridge\Symfony\EyrieBundle`, et Laravel découvre son service provider : voir le [site de documentation][site].
+Dans une application Symfony, déclarez d'abord le [dépôt de recettes d'Eyrie][recipes] : Flex enregistre alors le bundle et crée sa configuration. Laravel découvre le service provider. Le [site de documentation][site] a un guide pour chacun.
 
 ## Développement
 
@@ -87,6 +87,7 @@ Eyrie est distribué sous [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: ../roadmap.md
 [adr]: ../adr/
 [benchmark]: ../benchmark.md
