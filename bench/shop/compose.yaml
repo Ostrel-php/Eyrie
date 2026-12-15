@@ -1,0 +1,81 @@
+# The same shop with Eyrie and with Doctrine, on the same database: see README.md
+name: eyrie-shop
+
+x-app: &app
+  user: "${UID:-1000}:${GID:-1000}"
+  environment: &env
+    APP_ENV: prod
+    APP_DEBUG: "0"
+    APP_SECRET: benchmark
+    DATABASE_URL: "postgresql://shop:shop@db:5432/shop?serverVersion=18&charset=utf8"
+    HOME: /tmp
+  volumes: &volumes
+    - ../..:/app
+    - ./docker/php.ini:/usr/local/etc/php/conf.d/zzz-shop.ini:ro
+    - ./docker/fpm.conf:/usr/local/etc/php-fpm.d/zzz-shop.conf:ro
+  depends_on: { db: { condition: service_healthy } }
+
+x-fpm: &fpm
+  <<: *app
+  image: eyrie-php:${PHP_VERSION:-8.5}-fpm
+  build: { context: ../.., dockerfile: docker/php/Dockerfile, args: { VARIANT: fpm, PHP_VERSION: "${PHP_VERSION:-8.5}" } }
+
+x-worker: &worker
+  <<: *app
+  image: eyrie-frankenphp:${PHP_VERSION:-8.5}
+  build: { context: ../.., dockerfile: docker/frankenphp/Dockerfile, args: { PHP_VERSION: "${PHP_VERSION:-8.5}" } }
+
+services:
+  db:
+    image: postgres:18-alpine
+    # synchronous_commit off: the writes measure the ORM, not the disk
+    command: postgres -c shared_buffers=1GB -c effective_cache_size=3GB -c work_mem=32MB -c maintenance_work_mem=512MB -c max_wal_size=8GB -c random_page_cost=1.1 -c synchronous_commit=off
+    shm_size: 1gb
+    environment: { POSTGRES_DB: shop, POSTGRES_USER: shop, POSTGRES_PASSWORD: shop }
+    volumes: ["db:/var/lib/postgresql", "./data:/data:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "shop", "-d", "shop"], interval: 2s, retries: 30 }
+
+  # Tools: composer, console and run.php
+  php:
+    <<: *app
+    image: eyrie-php:${PHP_VERSION:-8.5}-cli
+    build: { context: ../.., dockerfile: docker/php/Dockerfile, args: { VARIANT: cli, PHP_VERSION: "${PHP_VERSION:-8.5}" } }
+    profiles: [tools]
+    working_dir: /app/bench/shop
+
+  eyrie-fpm: { <<: *fpm, working_dir: /app/bench/shop/eyrie }
+  doctrine-fpm: { <<: *fpm, working_dir: /app/bench/shop/doctrine }
+
+  nginx:
+    image: nginx:alpine
+    ports: ["8091:8091", "8092:8092"]
+    volumes: ["./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+
+  eyrie-worker:
+    <<: *worker
+    working_dir: /app/bench/shop/eyrie
+    ports: ["8093:8080"]
+    environment:
+      <<: *env
+      SERVER_NAME: ":8080"
+      SERVER_ROOT: /app/bench/shop/eyrie/public
+      FRANKENPHP_CONFIG: "worker /app/bench/shop/eyrie/public/index.php 8"
+      FRANKENPHP_LOOP_MAX: "0"
+      XDG_CONFIG_HOME: /tmp
+      XDG_DATA_HOME: /tmp
+
+  doctrine-worker:
+    <<: *worker
+    working_dir: /app/bench/shop/doctrine
+    ports: ["8094:8080"]
+    environment:
+      <<: *env
+      SERVER_NAME: ":8080"
+      SERVER_ROOT: /app/bench/shop/doctrine/public
+      FRANKENPHP_CONFIG: "worker /app/bench/shop/doctrine/public/index.php 8"
+      FRANKENPHP_LOOP_MAX: "0"
+      XDG_CONFIG_HOME: /tmp
+      XDG_DATA_HOME: /tmp
+
+volumes:
+  db:

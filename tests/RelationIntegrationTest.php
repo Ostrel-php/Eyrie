@@ -154,6 +154,8 @@ final class RelationIntegrationTest extends TestCase
         yield 'many-to-many, any' => [static fn (User $u) => array_any($u->tags, static fn (Tag $t) => 'math' === $t->name)];
         yield 'many-to-many, all' => [static fn (User $u) => array_all($u->tags, static fn (Tag $t) => 'math' === $t->name)];
         yield 'many-to-many, count' => [static fn (User $u) => 2 === \count($u->tags)];
+        yield 'many-to-many, by key' => [static fn (User $u) => array_any($u->tags, static fn (Tag $t) => 3 === $t->id)];
+        yield 'many-to-many, nested' => [static fn (User $u) => array_any($u->tags, static fn (Tag $t) => \count($t->users) > 1 && array_any($t->users, static fn (User $other) => $other->id > $u->id))];
         yield 'null relation' => [static fn (User $u) => null === $u->country];
     }
 
@@ -161,7 +163,10 @@ final class RelationIntegrationTest extends TestCase
     #[DataProvider('userPredicates')]
     public function testUserPredicatesMatchPhp(\Closure $predicate): void
     {
-        $all = $this->database->from(User::class)->include(static fn (User $u) => [$u->orders, $u->country, $u->profile, $u->tags])->toList();
+        $all = $this->database->from(User::class)
+            ->include(static fn (User $u) => [$u->orders, $u->country, $u->profile])
+            ->include(static fn (User $u) => $u->tags, static fn (Tag $t) => $t->users)
+            ->toList();
         $expected = array_column(array_values(array_filter($all, $predicate)), 'id');
         sort($expected);
 

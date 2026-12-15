@@ -2,6 +2,18 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Changed
+
+- `count($product->categories)`, and a closure on a many-to-many collection that only reads the primary key, read the link table alone: 18 times faster on 100,000 products.
+- The primary key of a related entity, such as `$order->customer->id`, is read from the foreign key, without a join.
+
+### Fixed
+
+- In `groupBy()`, the sum of an `int` was a string when its column is a `BIGINT`, the type that the migrations give it: a typed result object could not be created. Computed values, and `min()` and `max()` of a property, now have their PHP type too.
+- In `groupBy()`, the sum of values that are all `null` is `0`, as `array_sum()`, instead of `null`.
+
 ## [0.2.1] - 2026-12-15
 
 ### Added

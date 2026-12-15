@@ -17,7 +17,7 @@ $header = <<<'HEADER'
 $finder = (new PhpCsFixer\Finder())
     ->in([__DIR__.'/src', __DIR__.'/tests', __DIR__.'/app', __DIR__.'/public', __DIR__.'/bench', __DIR__.'/recipe'])
     // PHP 8.5 and 8.6 syntax: this check runs on PHP 8.4, which cannot parse them
-    ->notPath(['Php85', 'Php86', 'doctrine/vendor'])
+    ->notPath(['Php85', 'Php86', 'doctrine/vendor', '#^shop/(eyrie|doctrine)/(?!src/)#'])
     ->append([__FILE__, __DIR__.'/bin/eyrie']);
 
 return (new PhpCsFixer\Config())

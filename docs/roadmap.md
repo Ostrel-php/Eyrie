@@ -57,9 +57,57 @@
 - [x] Schema management without Doctrine: SQL migrations generated from the entities, and a check of the database in CI ([ADR 0015](adr/0015-schema-management.md))
 - [x] Release 0.2.0
 
+## Phase 7: Trial in a Symfony application
+
+- [x] The same shop written with Eyrie and with Doctrine, on 5.5 million rows, with identical answers ([bench/shop](https://github.com/Ostrel-php/Eyrie/tree/main/bench/shop))
+- [x] Benchmark of both applications on php-fpm and FrankenPHP, one server at a time ([results](benchmark.md))
+- [x] Fixes found by the trial: typed sums in `groupBy()`, link tables and foreign keys read without a useless join
+- [x] Release 0.2.2
+
 ## Next
 
-- [ ] Ostrel cursor pagination, nested filter objects
-- [x] Symfony Flex recipe, in [its own repository](https://github.com/Ostrel-php/eyrie-recipes) ([ADR 0013](adr/0013-integrations.md))
+What the trial showed to be missing:
 
-Later: PHPStan extension reporting untranslatable closures, MySQL and SQLite, a document mapper (ODM) for MongoDB.
+- [ ] Persistent connections, for php-fpm: opening one for each request costs more than the ORM
+- [ ] Order and filter groups by their result, such as the ten best sellers (`HAVING`, `ORDER BY SUM(...)`)
+- [ ] Group by month or by day
+- [ ] Refer to an entity by its primary key without loading it
+- [ ] Two closures with the same parameters and variables on the same line
+
+Functions and operators, at least those of [DQL][dql], written with their PHP equivalent:
+
+| DQL | Eyrie |
+|---|---|
+| `ABS`, `CONCAT`, `LENGTH`, `LOWER`, `UPPER`, `MOD`, `SIZE`, `IDENTITY` | Done: `abs()`, `.`, `mb_strlen()`, `strtolower()`, `strtoupper()`, `%`, `count()`, `$o->customer->id` |
+| `BETWEEN`, `IN`, `LIKE`, `IS NULL`, `EXISTS` on a relation | Done: `>= && <=`, `in_array()`, `str_contains()` and others, `=== null`, `array_any()` |
+| `COUNT`, `SUM`, `MIN`, `MAX`, `AVG` | Done, except the average of a group |
+| `TRIM` | Partial: `trim()` only removes spaces, where PHP also removes tabs and line breaks; no `ltrim()`, `rtrim()` nor list of characters |
+| `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP` | Computed by PHP: `new \DateTimeImmutable()` |
+| `SUBSTRING`, `LOCATE`, `SQRT` | Missing: `mb_substr()`, `mb_strpos()`, `sqrt()` |
+| `DATE_ADD`, `DATE_SUB`, `DATE_DIFF` | Missing on a column: `->modify()`, `->diff()` |
+| Subqueries on another entity, `ALL`, `ANY` | Missing |
+| Functions added by the application | Missing |
+
+To design, each with its ADR:
+
+- [ ] Functions of the database callable in closures, stored procedures, and their SQL in the migrations
+- [ ] Triggers: declared with the entities, kept in the migrations, with their changes detected, and the values they compute read back into the entities
+
+Ostrel:
+
+- [ ] Cursor pagination, nested filter objects
+
+## Known limits
+
+- Composite primary keys
+- Conditions on the entities of a collection loaded by `include()`
+- Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
+- Migrations do not detect a removed index or constraint, nor the change of a default value ([ADR 0015](adr/0015-schema-management.md))
+
+## Later
+
+- PHPStan extension reporting untranslatable closures
+- MySQL and SQLite
+- A document mapper (ODM) for MongoDB
+
+[dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates

@@ -83,6 +83,35 @@ final class AggregateIntegrationTest extends TestCase
         );
     }
 
+    public function testGroupedValuesKeepTheirPhpType(): void
+    {
+        $query = $this->database->from(Order::class)->where(static fn (Order $o) => 'Ada' === $o->user->firstName);
+        $group = $query->groupBy(
+            static fn (Order $o) => $o->user->id,
+            static fn (int $user, array $orders) => [
+                'total' => array_sum(array_column($orders, 'amount')),
+                'double' => array_sum(array_map(static fn (Order $o) => $o->amount * 2, $orders)),
+                'half' => array_sum(array_map(static fn (Order $o) => $o->amount * 0.5, $orders)),
+                'last' => max(array_map(static fn (Order $o) => $o->placedAt, $orders)),
+            ],
+        )->first();
+
+        // the sum of a BIGINT is a NUMERIC, that PDO returns as a string
+        self::assertEquals(['total' => 200, 'double' => 400, 'half' => 100.0, 'last' => new \DateTimeImmutable('2026-04-01 10:00:00+00')], $group);
+        self::assertSame(['integer', 'integer', 'double'], [\gettype($group['total'] ?? null), \gettype($group['double'] ?? null), \gettype($group['half'] ?? null)]);
+    }
+
+    public function testSumOfNullValuesIsZero(): void
+    {
+        $rows = $this->database->from(User::class)->include(static fn (User $u) => $u->country)->orderBy(static fn (User $u) => $u->id)->toList();
+        $this->assertGroupByMatchesPhp(
+            $this->database->from(User::class),
+            $rows,
+            static fn (User $u) => $u->id,
+            static fn (int $id, array $users) => [$id, array_sum(array_map(static fn (User $u) => $u->country?->id, $users))],
+        );
+    }
+
     /**
      * Groups the rows in memory, ordered by key as groupBy() does, runs the result closure on each group,
      * and compares with groupBy() on the query.

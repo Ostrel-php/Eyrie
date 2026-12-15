@@ -13,6 +13,7 @@ namespace Eyrie\Sql;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression as E;
 use Eyrie\Expression\Op;
+use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 
 /**
@@ -58,18 +59,18 @@ final class SqlTranslator
 
     private const array LIKE = ['startsWith' => 'prefix', 'endsWith' => 'suffix', 'contains' => 'contains'];
 
-    /** @var list<array{meta: Metadata, alias: string, joins: array<string, string>}> */
+    /** @var list<Scope> */
     private array $scopes;
 
     public function __construct(Metadata $meta)
     {
-        $this->scopes = [['meta' => $meta, 'alias' => 't0', 'joins' => []]];
+        $this->scopes = [new Scope($meta, 't0')];
     }
 
     /** @return list<string> the LEFT JOINs needed by the translated closures, to add to the query */
     public function joins(): array
     {
-        return array_values($this->scopes[0]['joins']);
+        return array_values($this->scopes[0]->joins);
     }
 
     /**
@@ -149,6 +150,8 @@ final class SqlTranslator
             $n instanceof E\Call => $this->call($n),
             $n instanceof E\Aggregate => match ($n->function) {
                 'count' => ['COUNT(*)'],
+                // PHP: the sum of null values is 0
+                'sum' => null !== $n->value && $this->nullable($n->value) ? self::merge('COALESCE(SUM(', $this->expression($n->value), '), 0)') : self::merge('SUM(', $this->expression($n->value ?? throw new UntranslatableExpression('A sum needs a value')), ')'),
                 default => self::merge(strtoupper($n->function).'(', $this->expression($n->value ?? throw new UntranslatableExpression('An aggregate needs a value')), ')'),
             },
             $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
@@ -178,7 +181,7 @@ final class SqlTranslator
                 $plan[$key] = ['k']; // the key of the group is the first column
                 continue;
             }
-            $plan[$key] = ['c', $firstColumn + \count($columns), $item instanceof E\Member ? $this->field($item)['type'] ?? null : null];
+            $plan[$key] = ['c', $firstColumn + \count($columns), $this->type($item)];
             $columns[] = $this->expression($item);
         }
 
@@ -206,7 +209,7 @@ final class SqlTranslator
         if (!$n instanceof E\ArrayLiteral || [] === $n->items) {
             throw new UntranslatableExpression("update() expects an array of new values by property, such as fn(User \$u) => ['age' => \$u->age + 1]");
         }
-        $meta = $this->scopes[0]['meta'];
+        $meta = $this->scopes[0]->meta;
         $parts = [];
         foreach ($n->items as $property => $value) {
             if (!\is_string($property)) {
@@ -220,7 +223,7 @@ final class SqlTranslator
             }
             $parts = self::merge($parts, [] === $parts ? '' : ', ', '"'.$column.'" = ', $this->expression($value));
         }
-        if ([] !== $this->scopes[0]['joins']) {
+        if ([] !== $this->scopes[0]->joins) {
             throw new UntranslatableExpression('update() can only compute new values from the columns of the entity itself');
         }
         if (null !== $meta->version && !isset($n->items[$meta->version])) {
@@ -281,24 +284,31 @@ final class SqlTranslator
     }
 
     /**
-     * Resolves a member: joins the relations of its path, and returns where its last property is.
+     * Resolves a member: joins the relations of its path, and returns where its last property is. The primary key of a
+     * related entity (`$o->customer->id`) is the foreign key itself: `column` then names it, and nothing is joined.
      *
-     * @return array{alias: string, meta: Metadata, property: string, nullable: bool}
+     * @return array{alias: string, meta: Metadata, property: string, nullable: bool, column: ?string}
      */
     private function resolve(E\Member $m): array
     {
-        $scope = $m->scope;
-        ['meta' => $meta, 'alias' => $alias] = $this->scopes[$scope];
+        $scope = $this->scopes[$m->scope];
+        [$meta, $alias] = [$scope->meta, $scope->alias];
         $nullable = false;
-        foreach (\array_slice($m->path, 0, -1) as $property) {
+        $last = \count($m->path) - 1;
+        $scope->linked = $scope->linked && $m->path === [$meta->id];
+        foreach (\array_slice($m->path, 0, $last) as $i => $property) {
             $relation = $this->toOne($meta, $property);
-            [$alias, $sql] = self::join($alias, $meta, $property, $relation);
-            $this->scopes[$scope]['joins'][$alias] ??= $sql;
+            $target = Metadata::for($relation['target']);
             $nullable = $nullable || $relation['nullable'];
-            $meta = Metadata::for($relation['target']);
+            if ('many-to-one' === $relation['kind'] && $i + 1 === $last && $m->path[$last] === $target->id) {
+                return ['alias' => $alias, 'meta' => $target, 'property' => $target->id, 'nullable' => $nullable, 'column' => $relation['column']];
+            }
+            [$alias, $sql] = self::join($alias, $meta, $property, $relation);
+            $scope->joins[$alias] ??= $sql;
+            $meta = $target;
         }
 
-        return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[array_key_last($m->path) ?? throw new \LogicException('A member has a path')], 'nullable' => $nullable];
+        return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last] ?? throw new \LogicException('A member has a path'), 'nullable' => $nullable, 'column' => null];
     }
 
     /** @return array{column: string, type: string, nullable: bool}|null the mapped field of a member, null for a relation */
@@ -313,11 +323,45 @@ final class SqlTranslator
         return ['nullable' => $nullable || $field['nullable']] + $field;
     }
 
+    /**
+     * The PHP type of a selected value, null when it stays as the database returns it. PostgreSQL computes some values in
+     * a wider type than their columns: the sum of BIGINT is a NUMERIC, which PDO returns as a string.
+     */
+    private function type(E\Node $n): ?string
+    {
+        if ($n instanceof E\Member) {
+            return $this->field($n)['type'] ?? null;
+        }
+        if ($n instanceof E\Literal) {
+            return \is_int($n->value) ? 'int' : (\is_float($n->value) ? 'float' : null);
+        }
+        if ($n instanceof E\Aggregate) {
+            $type = null === $n->value ? 'int' : $this->type($n->value);
+
+            return 'sum' === $n->function && 'int' !== $type && 'float' !== $type ? Converter::NUMBER : $type;
+        }
+        if ($n instanceof E\Binary && \in_array($n->op, [Op::Add, Op::Sub, Op::Mul, Op::Mod, Op::Coalesce], true)) {
+            $types = [$this->type($n->left), $this->type($n->right)];
+
+            return match (true) {
+                $types[0] === $types[1] => $types[0],
+                ['float', 'int'] === $types, ['int', 'float'] === $types => Op::Coalesce === $n->op ? null : 'float',
+                default => null,
+            };
+        }
+
+        return null;
+    }
+
     private function column(E\Member $m): string
     {
-        ['alias' => $alias, 'meta' => $meta, 'property' => $property] = $this->resolve($m);
+        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'column' => $column] = $this->resolve($m);
+        $scope = $this->scopes[$m->scope];
+        if (null !== $scope->key && $m->path === [$meta->id]) {
+            return $scope->key;
+        }
         if (isset($meta->fields[$property])) {
-            return $alias.'."'.$meta->fields[$property]['column'].'"';
+            return $alias.'."'.($column ?? $meta->fields[$property]['column']).'"';
         }
         $relation = $meta->relation($property);
         if ('many-to-one' === $relation['kind']) {
@@ -325,7 +369,7 @@ final class SqlTranslator
         }
         if ('one-to-one' === $relation['kind']) {
             [$joined, $sql] = self::join($alias, $meta, $property, $relation);
-            $this->scopes[$m->scope]['joins'][$joined] ??= $sql;
+            $scope->joins[$joined] ??= $sql;
 
             return $joined.'."'.Metadata::for($relation['target'])->idColumn().'"';
         }
@@ -364,12 +408,16 @@ final class SqlTranslator
         $target = Metadata::for($relation['target']);
 
         $alias = 's'.\count($this->scopes);
-        $this->scopes[] = ['meta' => $target, 'alias' => $alias, 'joins' => []];
+        $link = 'many-to-many' === $relation['kind'] ? $relation : null;
+        $scope = $this->scopes[] = new Scope($target, $alias, null === $link ? null : $alias.'_link."'.$link['targetColumn'].'"');
         $predicate = null === $lambda ? [] : $this->predicate($lambda->body);
-        $joins = (array_pop($this->scopes) ?? throw new \LogicException('The subquery scope was pushed above'))['joins'];
+        array_pop($this->scopes);
 
-        [$key, $link] = self::owner($alias, $relation);
-        $from = \sprintf('FROM "%s" %s%s WHERE %s = %s."%s"', $target->table, $alias, $link.implode('', array_map(static fn (string $join) => ' '.$join, $joins)), $key, $owner, $meta->idColumn());
+        [$key, $join] = self::owner($alias, $relation);
+        $table = null !== $link && $scope->linked
+            ? \sprintf('"%s" %s_link', $link['table'], $alias)
+            : \sprintf('"%s" %s%s', $target->table, $alias, $join.implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)));
+        $from = \sprintf('FROM %s WHERE %s = %s."%s"', $table, $key, $owner, $meta->idColumn());
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1 ', $from, [] === $predicate ? '' : ' AND ', $predicate, ')'),

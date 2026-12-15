@@ -17,6 +17,9 @@ namespace Eyrie\Mapping;
  */
 final class Converter
 {
+    /** A computed number: int or float, depending on its value. */
+    public const string NUMBER = 'number';
+
     public static function fromDb(int|float|string|bool|null $value, string $type): mixed
     {
         if (null === $value) {
@@ -28,8 +31,19 @@ final class Converter
             'float' => (float) $value,
             'bool' => \is_bool($value) ? $value : \in_array($value, ['t', '1', 1, 'true'], true),
             'string' => (string) $value,
+            self::NUMBER => self::number($value),
             \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value),
             default => is_subclass_of($type, \BackedEnum::class) ? $type::from(\is_int($value) ? $value : (string) $value) : $value,
+        };
+    }
+
+    /** PostgreSQL returns NUMERIC values, such as averages, as strings. */
+    public static function number(int|float|string|bool|null $value): int|float|null
+    {
+        return match (true) {
+            \is_int($value), \is_float($value) => $value,
+            \is_string($value) && is_numeric($value) => str_contains($value, '.') || str_contains(strtolower($value), 'e') ? (float) $value : (int) $value,
+            default => null,
         };
     }
 

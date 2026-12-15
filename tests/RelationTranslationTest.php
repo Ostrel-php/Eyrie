@@ -42,6 +42,22 @@ final class RelationTranslationTest extends TestCase
         );
     }
 
+    public function testThePrimaryKeyOfARelationIsTheForeignKey(): void
+    {
+        self::assertSame(
+            [self::ORDERS.' WHERE (t0."user_id" = ?) ORDER BY t0."user_id" ASC', [1]],
+            self::db()->from(Order::class)
+                ->where(static fn (Order $o) => $o->user->id === (int) '1')
+                ->orderBy(static fn (Order $o) => $o->user->id)
+                ->toSql(),
+        );
+        self::assertSame(
+            self::ORDERS.' '.self::JOIN_USER.' WHERE (1 IS DISTINCT FROM "t0.user"."country_id")',
+            self::db()->from(Order::class)->where(static fn (Order $o) => 1 !== $o->user->country?->id)->toSql()[0],
+            'a nullable foreign key is compared as null',
+        );
+    }
+
     public function testNullRelationComparesTheForeignKey(): void
     {
         self::assertSame(
@@ -121,6 +137,23 @@ final class RelationTranslationTest extends TestCase
         self::assertSame(
             [self::USERS.' WHERE EXISTS (SELECT 1 FROM "tags" s1 INNER JOIN "user_tags" s1_link ON s1_link."tag_id" = s1."id" WHERE s1_link."user_id" = t0."id" AND (s1."name" = ?))', ['math']],
             self::db()->from(User::class)->where(static fn (User $u) => array_any($u->tags, static fn (Tag $t) => 'math' === $t->name))->toSql(),
+        );
+    }
+
+    public function testTheTargetOfALinkTableIsOnlyJoinedWhenItIsRead(): void
+    {
+        $id = 2;
+        self::assertSame(
+            self::USERS.' WHERE ((SELECT COUNT(*) FROM "user_tags" s1_link WHERE s1_link."user_id" = t0."id") > 1)',
+            self::db()->from(User::class)->where(static fn (User $u) => \count($u->tags) > 1)->toSql()[0],
+        );
+        self::assertSame(
+            [self::USERS.' WHERE EXISTS (SELECT 1 FROM "user_tags" s1_link WHERE s1_link."user_id" = t0."id" AND (s1_link."tag_id" = ?))', [2]],
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->tags, static fn (Tag $t) => $t->id === $id))->toSql(),
+        );
+        self::assertSame(
+            self::USERS.' WHERE EXISTS (SELECT 1 FROM "tags" s1 INNER JOIN "user_tags" s1_link ON s1_link."tag_id" = s1."id" WHERE s1_link."user_id" = t0."id" AND ((s1_link."tag_id" > 1) AND (s1."name" = ?)))',
+            self::db()->from(User::class)->where(static fn (User $u) => array_any($u->tags, static fn (Tag $t) => $t->id > 1 && 'math' === $t->name))->toSql()[0],
         );
     }
 

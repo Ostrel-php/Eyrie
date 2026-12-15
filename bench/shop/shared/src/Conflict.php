@@ -1,0 +1,16 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Shop;
+
+/** Another request changed the same product at the same time: the client can send its request again. */
+final class Conflict extends \RuntimeException
+{
+}

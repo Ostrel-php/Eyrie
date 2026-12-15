@@ -46,10 +46,13 @@ final class User
 | `$o->user->country->code` | `LEFT JOIN` per many-to-one, then the column |
 | `$o->user?->email` | the same: a missing relation gives `NULL` |
 | `$u->country === null` | `country_id IS NULL` |
+| `$o->user->id` | `user_id`: the primary key of a related entity is the foreign key, without a join |
 | `array_any($u->orders, fn(Order $o) => ...)` | `EXISTS (SELECT 1 FROM orders ... AND ...)` |
 | `array_all($u->orders, fn(Order $o) => ...)` | `NOT EXISTS (SELECT 1 FROM orders ... AND (...) IS NOT TRUE)` |
 | `$u->profile?->bio`, `$u->profile === null` | `LEFT JOIN` on the foreign key of the other side; its primary key `IS NULL` |
 | `count($u->orders)` | `(SELECT COUNT(*) FROM orders ...)` |
+
+In a many-to-many collection, the link table is read alone when the closure only uses the primary key of the element, or with `count()`: joining the target made `count()` 18 times slower on 100,000 products.
 
 `array_any()` and `array_all()` are native since PHP 8.4: the closure stays plain PHP, autocompleted, and keeps its meaning in memory. A nested closure can use the parameters of the closures around it (correlated subquery).
 

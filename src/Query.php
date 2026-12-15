@@ -241,7 +241,7 @@ final class Query
      */
     public function sum(\Closure $selector): int|float
     {
-        return self::number($this->aggregate('SUM(v)', $selector)[0]) ?? 0;
+        return Converter::number($this->aggregate('SUM(v)', $selector)[0]) ?? 0;
     }
 
     /**
@@ -251,7 +251,7 @@ final class Query
      */
     public function average(\Closure $selector): ?float
     {
-        $average = self::number($this->aggregate('AVG(v)', $selector)[0]);
+        $average = Converter::number($this->aggregate('AVG(v)', $selector)[0]);
 
         return null === $average ? null : (float) $average;
     }
@@ -657,17 +657,7 @@ final class Query
     {
         [$value, $type] = $this->aggregate($function, $selector);
 
-        return null === $type ? self::number($value) ?? $value : Converter::fromDb($value, $type);
-    }
-
-    /** PostgreSQL returns NUMERIC values, such as averages, as strings. */
-    private static function number(int|float|string|bool|null $value): int|float|null
-    {
-        return match (true) {
-            \is_int($value), \is_float($value) => $value,
-            \is_string($value) && is_numeric($value) => str_contains($value, '.') || str_contains(strtolower($value), 'e') ? (float) $value : (int) $value,
-            default => null,
-        };
+        return null === $type ? Converter::number($value) ?? $value : Converter::fromDb($value, $type);
     }
 
     private static function columns(string $alias, Metadata $meta): string

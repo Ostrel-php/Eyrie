@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test smoke smoke-worker bench recipe docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -63,6 +63,27 @@ smoke-worker: ## Check that no state leaks between requests in worker mode, and 
 bench: ## Compare Eyrie with Doctrine ORM on the same PostgreSQL tables (bench schema)
 	$(DC) run --rm php composer install --working-dir=bench/doctrine --no-interaction --no-progress --quiet
 	$(DC) run --rm php php bench/doctrine/run.php
+
+# The same Symfony application written with Eyrie and with Doctrine: bench/shop/README.md
+SHOP = $(DC) --file bench/shop/compose.yaml
+SIZE ?= 1
+
+shop: ## Start both applications on http://localhost:8091 and 8092, with 5.5 million rows (SIZE=10: ten times more)
+	$(SHOP) run --rm php sh -ec 'for app in eyrie doctrine; do (cd $$app && composer install --no-dev --optimize-autoloader --no-interaction --no-progress); done; eyrie/bin/console eyrie:migrations:run'
+	$(SHOP) exec -T db psql --username=shop --dbname=shop --quiet --set=size=$(SIZE) --file=/data/seed.sql
+	$(SHOP) up --detach --build
+	$(SHOP) restart eyrie-fpm doctrine-fpm eyrie-worker doctrine-worker
+	$(SHOP) restart nginx
+
+shop-compare: ## Check that both applications give the same answers
+	$(SHOP) up --detach
+	$(SHOP) run --rm php php compare.php
+
+shop-bench: ## Compare their performance, one server at a time (ROUNDS=5, BENCH_ARGS="--only=export"): about 20 minutes
+	bench/shop/bench.sh $(BENCH_ARGS)
+
+shop-down: ## Remove both applications and their data
+	$(SHOP) down --volumes
 
 recipe: ## Compile the Flex recipe into var/recipes, to publish in Ostrel-php/eyrie-recipes
 	$(PHP) sh -c "rm -rf var/recipes && php recipe/compile.php var/recipes"

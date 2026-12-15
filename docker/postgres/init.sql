@@ -28,7 +28,7 @@ INSERT INTO users (email, first_name, last_name, age, status, nickname, created_
 CREATE TABLE orders (
     id         SERIAL PRIMARY KEY,
     user_id    INT NOT NULL REFERENCES users (id),
-    amount     INT NOT NULL,
+    amount     BIGINT NOT NULL,
     placed_at  TIMESTAMPTZ NOT NULL
 );
 

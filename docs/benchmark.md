@@ -40,3 +40,65 @@ Median time of one run, and peak memory of one run, on 10,000 users and 50,000 o
 - Memory is the peak of one run above the memory used before it.
 
 Absolute times depend on the machine: compare the ratios. Not measured yet: PHP 8.5 and 8.6, and runtimes other than the CLI.
+
+## In a Symfony application
+
+The measures above isolate each operation. To see what remains of them in a real request, the same shop is written twice in [`bench/shop`](https://github.com/Ostrel-php/Eyrie/tree/main/bench/shop): two Symfony 8.2 applications with the same routes and the same database, one with Eyrie, the other with Doctrine. A script checks that both give exactly the same answers.
+
+- **Data:** 5.5 million rows: 1,000,000 orders with 3,000,000 lines, 1,000,000 reviews, 200,000 customers, 100,000 products linked to 500 categories.
+- **Same way of writing:** the closures of Eyrie against the `QueryBuilder` of Doctrine, the same DTOs, the same entities, the same transactions.
+
+In each cell, Eyrie is first, Doctrine second, with 4 requests at a time.
+
+### php-fpm and nginx
+
+| Request | Processor time of PHP | Ratio | Processor time of PostgreSQL | Requests per second | Median response | Memory |
+|---|---:|---:|---:|---:|---:|---:|
+| Symfony alone | 0.49 / 0.53 ms | 1.1x | 0.00 / 0.00 ms | 4,536 / 4,239 | 0.7 / 0.8 ms | 0.5 / 0.5 MB |
+| Order with customer, lines and products | 4.07 / 4.70 ms | 1.2x | 6.44 / 6.57 ms | 303 / 277 | 12.8 / 14.0 ms | 0.6 / 0.7 MB |
+| Export 500 orders with lines and products | 10.53 / 29.02 ms | 2.8x | 14.03 / 15.65 ms | 135 / 77 | 28.6 / 50.3 ms | 3.5 / 8.5 MB |
+| Product with categories, rating and reviews | 4.21 / 4.95 ms | 1.2x | 7.49 / 7.91 ms | 273 / 245 | 14.2 / 15.7 ms | 0.6 / 0.7 MB |
+| Orders of a customer | 3.88 / 4.26 ms | 1.1x | 5.58 / 5.74 ms | 335 / 320 | 11.4 / 12.1 ms | 0.5 / 0.6 MB |
+| Products of a category, paginated | 4.14 / 4.49 ms | 1.1x | 9.03 / 9.08 ms | 248 / 241 | 15.8 / 16.1 ms | 0.6 / 0.7 MB |
+| All categories with their number of products | 4.39 / 5.11 ms | 1.2x | 15.87 / 15.88 ms | 166 / 160 | 23.6 / 24.3 ms | 0.7 / 0.7 MB |
+| Search in the product names | 4.46 / 4.89 ms | 1.1x | 43.87 / 43.20 ms | 76 / 75 | 56.5 / 57.1 ms | 0.6 / 0.7 MB |
+| Sales of a month by status | 3.91 / 4.43 ms | 1.1x | 8.67 / 8.90 ms | 254 / 242 | 15.0 / 15.9 ms | 0.5 / 0.6 MB |
+| Change a price | 3.78 / 4.19 ms | 1.1x | 4.14 / 4.09 ms | 387 / 360 | 10.0 / 10.8 ms | 0.5 / 0.7 MB |
+| Place an order of 3 products | 4.44 / 5.54 ms | 1.2x | 7.51 / 8.19 ms | 254 / 216 | 15.6 / 18.1 ms | 0.6 / 0.7 MB |
+| Import 200 reviews | 5.59 / 20.46 ms | 3.7x | 16.89 / 38.95 ms | 152 / 47 | 25.8 / 85.1 ms | 1.5 / 1.7 MB |
+
+### FrankenPHP, worker mode
+
+| Request | Processor time of PHP | Ratio | Processor time of PostgreSQL | Requests per second | Median response | Memory |
+|---|---:|---:|---:|---:|---:|---:|
+| Symfony alone | 0.21 / 0.22 ms | 1.0x | 0.00 / 0.00 ms | 11,145 / 10,829 | 0.3 / 0.3 ms | 3.1 / 3.2 MB |
+| Order with customer, lines and products | 0.48 / 0.57 ms | 1.2x | 0.57 / 0.61 ms | 2,648 / 2,450 | 1.4 / 1.5 ms | 3.2 / 3.0 MB |
+| Export 500 orders with lines and products | 7.81 / 32.67 ms | 4.2x | 5.22 / 6.74 ms | 286 / 97 | 13.4 / 40.0 ms | 4.3 / 9.8 MB |
+| Product with categories, rating and reviews | 0.56 / 0.74 ms | 1.3x | 0.78 / 0.84 ms | 2,366 / 1,953 | 1.6 / 1.9 ms | 3.2 / 5.0 MB |
+| Orders of a customer | 0.38 / 0.46 ms | 1.2x | 0.22 / 0.21 ms | 4,377 / 4,015 | 0.8 / 0.9 ms | 3.3 / 6.2 MB |
+| Products of a category, paginated | 0.50 / 0.64 ms | 1.3x | 1.83 / 1.87 ms | 1,359 / 1,283 | 2.8 / 3.0 ms | 3.4 / 5.7 MB |
+| All categories with their number of products | 0.87 / 1.45 ms | 1.7x | 9.29 / 9.34 ms | 373 / 350 | 10.3 / 11.0 ms | 3.5 / 6.1 MB |
+| Search in the product names | 0.94 / 1.22 ms | 1.3x | 33.72 / 34.56 ms | 112 / 109 | 42.5 / 43.3 ms | 2.0 / 7.4 MB |
+| Sales of a month by status | 0.41 / 0.53 ms | 1.3x | 3.39 / 3.52 ms | 944 / 883 | 4.0 / 4.2 ms | 3.4 / 6.1 MB |
+| Change a price | 0.41 / 0.46 ms | 1.1x | 0.18 / 0.17 ms | 4,456 / 4,233 | 0.8 / 0.8 ms | 3.4 / 5.6 MB |
+| Place an order of 3 products | 0.69 / 1.23 ms | 1.8x | 0.84 / 1.39 ms | 2,212 / 1,138 | 1.7 / 3.5 ms | 3.5 / 4.6 MB |
+| Import 200 reviews | 2.57 / 13.91 ms | 5.4x | 9.78 / 23.50 ms | 303 / 103 | 12.7 / 37.9 ms | 5.5 / 5.4 MB |
+
+### What it shows
+
+- **The more entities a request handles, the more the ORM matters.** The export of 500 orders with their customers, lines and products, about 4,000 objects, takes 3 to 4 times less processor time with Eyrie, and less than half the memory. The import of 200 reviews takes 4 to 5 times less, and less than half the time of PostgreSQL, with one `INSERT` instead of 200.
+- **On a page that reads a few rows, the difference is small:** Doctrine uses 10 to 30% more processor time in PHP, and up to 80% more to read a list of 500 rows or to place an order. Most of the response is the work of PostgreSQL, the same for both.
+- **On php-fpm, the connection costs more than the ORM.** Each request opens one: about 3 ms of processor time in PHP and 4 to 5 ms in PostgreSQL, that worker mode spends once. Choosing the runtime brings more than choosing the ORM there.
+- **PostgreSQL works as much for both:** the statements are equivalent. A search in the names of 100,000 products is slow with both: it needs an index, not another ORM.
+
+The first run of this application showed Eyrie 17 times slower than Doctrine to list the categories with their number of products, and a sum that failed on a `BIGINT` column. Both were fixed in 0.2.2, and the results above include the fixes.
+
+### How it is measured
+
+- **One server at a time:** each application is started alone on one runtime, measured, then stopped. Only PostgreSQL stays up. The order alternates at each round.
+- **Processor time:** the one used by the container of the application, and by the one of PostgreSQL, divided by the number of requests.
+- **Best of 5 rounds of 3 seconds:** other programs were running on the machine. They can only add time to a measure, so that the least disturbed round is the closest to the cost of the request.
+- The requests are the same for both, from a fixed random seed, sent by a third container.
+- Eyrie 0.2.2, Doctrine ORM 3.8 and DBAL 4.6, with the production setup of their Flex recipes. PHP 8.5.13 with opcache, FrankenPHP 1.14, PostgreSQL 18 with its data in memory and `synchronous_commit` off, 4 processors, in Docker (WSL2).
+
+Reproduce it with `make shop`, then `make shop-bench`.
