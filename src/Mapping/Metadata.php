@@ -87,8 +87,8 @@ final class Metadata
         $fields = $relations = $generated = [];
         $id = $version = null;
         foreach ($r->getProperties() as $p) {
-            if ($p->isStatic()) {
-                continue;
+            if ($p->isStatic() || $p->isVirtual()) {
+                continue; // a virtual property holds no value: its hooks compute it
             }
             $type = $p->getType();
             if (!$type instanceof \ReflectionNamedType) {

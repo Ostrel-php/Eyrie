@@ -150,6 +150,23 @@ final class MigrationsTest extends TestCase
         self::assertSame('A lamp', $this->database->from(After\Product::class)->select(static fn (After\Product $p) => $p->sheet?->text)->first());
     }
 
+    public function testIndexesWithOptions(): void
+    {
+        $indexes = __DIR__.'/Fixtures/Schema/Indexes';
+        $sql = $this->generate($this->migrations($indexes), 'indexes');
+
+        self::assertStringContainsString('CREATE INDEX ON "contacts" ("name", "city");', $sql);
+        self::assertMatchesRegularExpression('/CREATE INDEX "contacts_name_\w{8}" ON "contacts" \("name"\) WHERE city IS NOT NULL;/', $sql);
+        self::assertMatchesRegularExpression('/CREATE INDEX "contacts_lower_email_city_\w{8}" ON "contacts" \(lower\(email\), city\);/', $sql);
+        self::assertMatchesRegularExpression('/CREATE UNIQUE INDEX "contacts_email_\w{8}" ON "contacts" \("email"\) WHERE active;/', $sql);
+        self::assertMatchesRegularExpression('/CREATE INDEX "contacts_details_\w{8}" ON "contacts" USING gin \("details"\);/', $sql);
+        $this->migrations($indexes)->run();
+        self::assertSame([], $this->migrations($indexes)->check());
+
+        $this->database->pdo->exec('DROP INDEX '.(string) $this->database->fetchAll("SELECT indexname FROM pg_indexes WHERE indexname LIKE 'contacts_details_%'", [])[0][0]);
+        self::assertCount(1, $this->migrations($indexes)->check());
+    }
+
     public function testAnExistingDatabaseIsAdopted(): void
     {
         $this->database->pdo->exec('CREATE TABLE products (id SERIAL PRIMARY KEY, title VARCHAR(255) NOT NULL, sku VARCHAR(20) NOT NULL, stock SMALLINT NOT NULL, note TEXT); CREATE TABLE sessions (id TEXT)');

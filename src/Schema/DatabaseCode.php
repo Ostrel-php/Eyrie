@@ -92,6 +92,11 @@ final readonly class DatabaseCode
             foreach ($files as $path => $sql) {
                 $before = $this->objects();
                 $error = $this->attempt($sql);
+                // another type of result: PostgreSQL cannot replace the function, and names the one to drop in its hint
+                if (null !== $error && 1 === preg_match('/DROP (?:FUNCTION|PROCEDURE|ROUTINE) .+\)/', $error, $drop)) {
+                    $sql = "$drop[0];\n$sql";
+                    $error = $this->attempt($sql);
+                }
                 if (null !== $error) {
                     $errors[$path] = $error;
                     continue;

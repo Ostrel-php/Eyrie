@@ -96,10 +96,13 @@ See [ADR 0017](adr/0017-database-functions-and-triggers.md):
 
 ## Version 0.4.1: fixes
 
-- [ ] Refuse a value that the database cannot store: an `array` written to a text column is saved as the word `Array`, with a warning only
-- [ ] Report a property whose type cannot be read (`array`, `DateTime`, value objects) when the entity is mapped, instead of a `TypeError` at the first read
-- [ ] Two closures of the same chain on one line, such as `->where(...)->where(...)`, and a closure given to `array_map()` next to the one of a query
-- [ ] Generate the migration of a function whose return type changes, with its `DROP FUNCTION`, instead of reporting the error of PostgreSQL
+- [x] Refuse a value that the database cannot store: an `array` written to a text column is saved as the word `Array`, with a warning only
+- [x] Name the property whose type cannot be read (`array`, `DateTime`, value objects), instead of a `TypeError`
+- [x] Property hooks: the ones of a property do not run on the values of the database, and a virtual property is not a column
+- [x] Closures in a value computed in PHP: `in_array($u->id, array_map(fn(User $x) => $x->id, $users))`
+- [x] Partial, expression and `gin` indexes, with the options of `#[Index]` and `#[Unique]`
+- [x] Two closures of the same chain on one line, such as `->where(...)->where(...)`, and a closure given to `array_map()` next to the one of a query
+- [x] Generate the migration of a function whose return type changes, with its `DROP FUNCTION`, instead of reporting the error of PostgreSQL
 
 ## Version 0.5.0: types and references
 

@@ -134,17 +134,21 @@ final class EntitySchema
                 continue;
             }
             foreach ([Unique::class => true, Index::class => false] as $type => $unique) {
-                if ([] !== $property->getAttributes($type)) {
-                    $table->addIndex([$columns[$name]], $unique);
+                foreach ($property->getAttributes($type) as $attribute) {
+                    self::addIndex($table, [$columns[$name]], $unique, $attribute->newInstance());
                 }
             }
         }
         foreach ([Unique::class => true, Index::class => false] as $type => $unique) {
             foreach ($class->getAttributes($type) as $attribute) {
-                $table->addIndex(array_map(
+                $index = $attribute->newInstance();
+                if ([] === $index->properties && null === $index->expression) {
+                    throw new MappingException("An index of {$meta->class} has no property and no expression");
+                }
+                self::addIndex($table, array_map(
                     static fn (string $property) => $columns[$property] ?? throw new MappingException("{$meta->class}::\${$property} is not a column: it cannot be indexed"),
-                    $attribute->newInstance()->properties,
-                ), $unique);
+                    $index->properties,
+                ), $unique, $index);
             }
         }
         foreach ($class->getAttributes(Trigger::class) as $attribute) {
@@ -168,6 +172,14 @@ final class EntitySchema
         }
 
         return $table;
+    }
+
+    /** @param list<string> $columns */
+    private static function addIndex(Table $table, array $columns, bool $unique, Index|Unique $index): void
+    {
+        null === $index->where && null === $index->using && null === $index->expression
+            ? $table->addIndex($columns, $unique)
+            : $table->addCustomIndex($columns, $unique, $index->where, $index->using, $index->expression);
     }
 
     private static function column(Metadata $meta, string $property, string $name, bool $nullable, ?ColumnAttribute $attribute): Column

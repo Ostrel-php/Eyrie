@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
+use Eyrie\Exception\MappingException;
+
 /**
  * PHP <-> database conversions. shortcut: hard-coded types, replace with registrable types when real needs show up.
  *
@@ -37,7 +39,10 @@ final class Converter
             'string' => (string) $value,
             self::NUMBER => self::number($value),
             \DateTimeImmutable::class, \DateTimeInterface::class => new \DateTimeImmutable((string) $value)->setTimezone(self::zone()),
-            default => is_subclass_of($type, \BackedEnum::class) ? $type::from(\is_int($value) ? $value : (string) $value) : $value,
+            'mixed' => $value,
+            default => is_subclass_of($type, \BackedEnum::class)
+                ? $type::from(\is_int($value) ? $value : (string) $value)
+                : throw new MappingException("a column cannot be read into the type $type"),
         };
     }
 

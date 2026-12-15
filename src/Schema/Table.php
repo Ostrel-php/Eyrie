@@ -19,6 +19,10 @@ final class Table
     public array $primaryKey = [];
     /** @var list<array{columns: list<string>, unique: bool}> */
     public array $indexes = [];
+    /** @var array<string, array{columns: list<string>, sql: string}> CREATE INDEX statements of the ones with options, by name: it tells what they are */
+    public array $customIndexes = [];
+    /** @var list<string> names of the indexes of the database */
+    public array $indexNames = [];
     /** @var array<string, array{table: string, column: string, cascade: bool}> by column; cascade deletes the rows with their target */
     public array $foreignKeys = [];
     /** @var array<string, string> CREATE TRIGGER statements, by name */
@@ -49,6 +53,7 @@ final class Table
     {
         unset($this->columns[$column], $this->foreignKeys[$column]);
         $this->indexes = array_values(array_filter($this->indexes, static fn (array $index) => !\in_array($column, $index['columns'], true)));
+        $this->customIndexes = array_filter($this->customIndexes, static fn (array $index) => !\in_array($column, $index['columns'], true));
     }
 
     /** @param list<string> $columns */
@@ -57,5 +62,26 @@ final class Table
         if (!$this->hasIndex($columns, $unique)) {
             $this->indexes[] = ['columns' => $columns, 'unique' => $unique];
         }
+    }
+
+    /**
+     * Adds an index with options. PostgreSQL rewrites their SQL: the end of the name is a hash of the declared one, which
+     * tells whether the index exists.
+     *
+     * @param list<string> $columns
+     */
+    public function addCustomIndex(array $columns, bool $unique, ?string $where, ?string $using, ?string $expression): void
+    {
+        $target = $expression ?? '"'.implode('", "', $columns).'"';
+        $sql = (null === $using ? '' : "USING $using ")."($target)".(null === $where ? '' : " WHERE $where");
+        $label = trim((string) preg_replace('/\W+/', '_', strtolower(implode('_', [$this->name, ...(null === $expression ? $columns : [$expression])]))), '_');
+        $name = substr($label, 0, 54).'_'.substr(hash('sha256', ($unique ? 'UNIQUE ' : '').$sql), 0, 8);
+        $this->customIndexes[$name] = ['columns' => $columns, 'sql' => \sprintf('CREATE %sINDEX "%s" ON "%s" %s;', $unique ? 'UNIQUE ' : '', $name, $this->name, $sql)];
+    }
+
+    /** Whether the database has an index with options, maybe named after a previous name of the table. */
+    public function hasCustomIndex(string $name): bool
+    {
+        return array_any($this->indexNames, static fn (string $existing) => str_ends_with($existing, substr($name, -9)));
     }
 }

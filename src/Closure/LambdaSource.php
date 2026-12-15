@@ -22,6 +22,8 @@ final readonly class LambdaSource
      * @param list<string> $params  names of the parameters
      * @param list<string> $used    names of the captured variables, sorted
      * @param bool         $partial a partial function application (PHP 8.6), which has no body
+     * @param list<string> $types   types of the parameters, see type()
+     * @param int|null     $rank    position among the closures that only their order in the query tells apart
      */
     public function __construct(
         public string $file,
@@ -30,7 +32,14 @@ final readonly class LambdaSource
         public array $params,
         public array $used,
         public bool $partial = false,
+        public array $types = [],
+        public ?int $rank = null,
     ) {
+    }
+
+    public function at(int $rank): self
+    {
+        return new self($this->file, $this->startLine, $this->endLine, $this->params, $this->used, $this->partial, $this->types, $rank);
     }
 
     public static function of(\ReflectionFunction $r): self
@@ -45,12 +54,27 @@ final readonly class LambdaSource
             array_map(static fn (\ReflectionParameter $p) => $p->name, $r->getParameters()),
             $used,
             str_starts_with($r->getName(), '{closure:pfa:'),
+            array_map(static fn (\ReflectionParameter $p) => self::type((string) $p->getType()), $r->getParameters()),
         );
+    }
+
+    /** A type written in a single way: reflection gives `?string` for `null|string`. */
+    public static function type(string $type): string
+    {
+        if (str_starts_with($type, '?')) {
+            $type = substr($type, 1).'|null';
+        } elseif (!str_contains($type, '|')) {
+            return $type;
+        }
+        $types = explode('|', $type);
+        sort($types);
+
+        return implode('|', $types);
     }
 
     /** @param class-string $class */
     public function key(string $purpose, string $class, int $format): string
     {
-        return $format.':'.$this->file.':'.$this->startLine.':'.$this->endLine.':'.$purpose.':'.$class.':'.implode(',', $this->params).':'.implode(',', $this->used);
+        return $format.':'.$this->file.':'.$this->startLine.':'.$this->endLine.':'.$purpose.':'.$class.':'.implode(',', $this->params).':'.implode(',', $this->types).':'.implode(',', $this->used).':'.$this->rank;
     }
 }

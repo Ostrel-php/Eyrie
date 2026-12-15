@@ -39,6 +39,8 @@ final class Query
     private ?\Closure $projection = null;
     /** @var list<non-empty-list<\Closure>> navigation, then the navigations from the entities it reaches */
     private array $includes = [];
+    /** @var list<\Closure> every closure given to include(), here and in the query that loads this one as a collection */
+    private array $navigations = [];
     private ?int $limit = null;
     private int $offset = 0;
 
@@ -191,6 +193,7 @@ final class Query
     {
         $q = clone $this;
         $q->includes[] = [$navigation, ...array_values($then)];
+        array_push($q->navigations, $navigation, ...array_values($then));
 
         return $q;
     }
@@ -435,13 +438,13 @@ final class Query
         $whereParams = $orderParams = [];
         foreach ($this->wheres as $i => $condition) {
             $where .= 0 === $i ? ' WHERE ' : ' AND ';
-            [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class);
+            [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class, siblings: $this->wheres);
             Renderer::render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
         foreach ($this->orders as $i => [$key, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
-            [$artifact, $values] = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class);
+            [$artifact, $values] = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
             Renderer::render($artifact['parts'], $values, $order, $orderParams);
             $order .= \SortDirection::Descending === $direction ? ' DESC' : ' ASC';
             $joins += array_fill_keys($artifact['joins'], true);
@@ -515,7 +518,7 @@ final class Query
     private function load(array $include, string $alias, Metadata $meta, string $path, string &$select, array &$joins, array &$loads, int &$columns): void
     {
         $then = \array_slice($include, 1);
-        $paths = $this->db->compiler->compile($include[0], 'include', $meta->class)[0]['paths'] ?? [];
+        $paths = $this->db->compiler->compile($include[0], 'include', $meta->class, siblings: $this->navigations)[0]['paths'] ?? [];
         if ([] !== $then && 1 !== \count($paths)) {
             throw new \LogicException('include() can only continue from a single path: call it once for each path');
         }
@@ -607,6 +610,7 @@ final class Query
         }
         $query = new self($this->db, $load['relation']['target']);
         $query->includes = $load['includes'];
+        $query->navigations = $this->navigations;
         $children = $query->ownedBy($load['relation'], array_values(array_unique($ids)));
         foreach ($parents as $i => $parent) {
             Hydrator::assign($parent, $load['property'], $children[$ids[$i]] ?? []);

@@ -74,6 +74,9 @@ final readonly class DatabaseSchema
                 $tables[$table]->indexes[] = ['columns' => $columns, 'unique' => '' !== $unique];
             }
         }
+        foreach ($this->read('SELECT c.relname, x.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class x ON x.oid = i.indexrelid WHERE i.indisvalid AND '.self::TABLES.' ORDER BY x.relname', $names) as [$table, $index]) {
+            $tables[$table]->indexNames[] = $index;
+        }
         foreach ($this->read(
             "SELECT c.relname, a.attname, t.relname, b.attname, k.confdeltype
             FROM pg_constraint k

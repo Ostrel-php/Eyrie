@@ -285,7 +285,9 @@ final class Database
                 \is_int($value) => \PDO::PARAM_INT,
                 \is_bool($value) => \PDO::PARAM_BOOL,
                 null === $value => \PDO::PARAM_NULL,
-                default => \PDO::PARAM_STR,
+                \is_string($value), \is_float($value), $value instanceof \Stringable => \PDO::PARAM_STR,
+                // PDO would write the word "Array"
+                default => throw new \InvalidArgumentException(\sprintf('A value of type %s cannot be sent to the database', get_debug_type($value))),
             });
         }
         $start = hrtime(true);

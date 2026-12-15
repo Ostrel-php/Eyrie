@@ -128,6 +128,7 @@ final readonly class Warmer
                 $closure->getEndLine(),
                 array_map(static fn (Node\Param $param) => $param->var instanceof Expr\Variable && \is_string($param->var->name) ? $param->var->name : '', array_values($closure->params)),
                 $parser->usedVariables($closure),
+                types: array_map(static fn (Node\Param $param) => LambdaParser::type($param) ?? '', array_values($closure->params)),
             );
 
             yield [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])]];

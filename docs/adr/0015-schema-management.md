@@ -75,6 +75,7 @@ An application that keeps its current migration tool can use `eyrie:schema:check
 
 ## Consequences
 
+- PostgreSQL rewrites the SQL of an index with options (`where`, `using`, `expression`): it is compared by the end of its name, a hash of the declared definition. Another definition is another index.
 - Reading the catalog and writing DDL is specific to PostgreSQL: each new database needs its own part, next to its SQL translator.
 - A generated migration is a draft: renames, data and destructive changes are decisions of the developer.
 - The order of statements must handle entities that refer to each other: the foreign keys are added after the tables.

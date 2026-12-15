@@ -159,28 +159,87 @@ final class LambdaParser
             && array_map(self::name(...), $n->params) === $source->params);
         /** @var list<Expr\ArrowFunction|Expr\Closure> $candidates as filtered above */
 
-        // Several lambdas on the same lines: tell them apart by the calling operator, then by the captured variables.
+        // Several lambdas on the same lines: PHP does not tell their column. The calling operator, the captured variables
+        // and the types of the parameters tell them apart, then their order in the query when they are in one chain of calls.
         if (\count($candidates) > 1) {
             $candidates = array_values(array_filter($candidates, fn ($n) => \in_array($this->operator($n), [null, $purpose], true)
-                && $this->usedVariables($n) === $used));
+                && $this->usedVariables($n) === $used
+                && !array_any($n->params, static fn (Node\Param $param, int $i) => !\in_array(self::type($param), [null, $source->types[$i] ?? null], true))));
         }
         $bodies = array_unique(array_map(fn ($n) => $this->printer->prettyPrintExpr($n), $candidates));
-        if (1 !== \count($bodies)) {
-            throw new UntranslatableExpression(\sprintf('%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines', \count($bodies) ?: 'No', $source->startLine, $source->endLine, $file));
+        if (1 === \count($bodies)) {
+            return $candidates[0];
+        }
+        $count = \count($candidates);
+        if ($count < 2 || !self::inOneChain($candidates)) {
+            throw self::ambiguous($source, \count($bodies));
         }
 
-        return $candidates[0];
+        return $candidates[$source->rank ?? throw new AmbiguousLambda($count)];
+    }
+
+    public static function ambiguous(LambdaSource $source, int $count): UntranslatableExpression
+    {
+        return new UntranslatableExpression(\sprintf('%s lambdas have the same signature on lines %d-%d of %s: put them on separate lines', $count ?: 'No', $source->startLine, $source->endLine, $source->file));
     }
 
     /** Purpose deduced from `->where(fn...)` / `->select(fn...)`, null when the lambda is not passed directly to an operator. */
     private function operator(Node $lambda): ?string
     {
         $arg = $lambda->getAttribute('parent');
-        $call = $arg instanceof Node ? $arg->getAttribute('parent') : null;
+        $call = $arg instanceof Node\Arg ? $arg->getAttribute('parent') : null;
+        if ($call instanceof Expr\MethodCall && $call->name instanceof Node\Identifier) {
+            return 'groupBy' === $call->name->toString() ? ($call->args[0] === $arg ? 'select' : 'group') : self::OPERATORS[$call->name->toString()] ?? null;
+        }
 
-        return $arg instanceof Node\Arg && $call instanceof Expr\MethodCall && $call->name instanceof Node\Identifier
-            ? self::OPERATORS[$call->name->toString()] ?? null
-            : null;
+        // array_map(fn...): a function of PHP never gives its closure to a query
+        return $call instanceof Expr\FuncCall && true === $this->userFunction($call)?->isInternal() ? 'none' : null;
+    }
+
+    /**
+     * Whether the lambdas are all given to the calls of one chain, `->where(fn...)->where(fn...)`: the query then has them
+     * all, in this order.
+     *
+     * @param list<Expr\ArrowFunction|Expr\Closure> $lambdas in the order of the source
+     */
+    private static function inOneChain(array $lambdas): bool
+    {
+        $calls = [];
+        foreach ($lambdas as $lambda) {
+            $arg = $lambda->getAttribute('parent');
+            $call = $arg instanceof Node\Arg ? $arg->getAttribute('parent') : null;
+            if (!$call instanceof Expr\MethodCall) {
+                return false;
+            }
+            $calls[spl_object_id($call)] = $call;
+        }
+        $left = $calls;
+        for ($call = end($calls); $call instanceof Expr\MethodCall; $call = $call->var) {
+            unset($left[spl_object_id($call)]);
+        }
+
+        return [] === $left;
+    }
+
+    /** The type of a parameter as LambdaSource::type() writes it, null when it cannot be compared with the one of reflection. */
+    public static function type(Node\Param $param): ?string
+    {
+        $name = static fn (?Node $type): ?string => match (true) {
+            $type instanceof Node\Identifier => 'iterable' === $type->toLowerString() ? null : $type->toLowerString(),
+            $type instanceof Node\Name => $type->isSpecialClassName() ? null : $type->toString(),
+            default => null,
+        };
+        $type = $param->type;
+        if (null === $type) {
+            return '';
+        }
+        $names = match (true) {
+            $type instanceof Node\NullableType => [$name($type->type), 'null'],
+            $type instanceof Node\UnionType => array_map($name, $type->types),
+            default => [$name($type)],
+        };
+
+        return null !== $param->default || \in_array(null, $names, true) ? null : LambdaSource::type(implode('|', $names));
     }
 
     /**
@@ -639,19 +698,7 @@ final class LambdaParser
     /** $x becomes $__v['x']: the values come from ReflectionFunction::getClosureUsedVariables(). */
     private function rewriteVariables(Expr $e): Expr
     {
-        // shortcut: also renames the parameters of a closure nested in the local expression (array_map(fn($x) => ...)), rare in a predicate; track bound names when it matters.
-        $rewriter = new class extends NodeVisitorAbstract {
-            public function leaveNode(Node $node): ?Node
-            {
-                if ($node instanceof Expr\Variable && \is_string($node->name) && 'this' !== $node->name) {
-                    return new Expr\ArrayDimFetch(new Expr\Variable('__v'), new Node\Scalar\String_($node->name));
-                }
-
-                return null;
-            }
-        };
-
-        return self::expression(new NodeTraverser(new CloningVisitor(), $rewriter)->traverse([$e])[0]);
+        return self::expression(new NodeTraverser(new CloningVisitor(), new VariableRewriter())->traverse([$e])[0]);
     }
 
     private function dependsOnParam(Expr $e): bool

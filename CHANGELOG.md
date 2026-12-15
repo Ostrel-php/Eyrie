@@ -2,6 +2,21 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Indexes:** `#[Index]` and `#[Unique]` take the options `where`, `using` and `expression`, for partial, `gin` and expression indexes: `#[Index(expression: 'lower(email)')]`.
+
+### Fixed
+
+- An `array` sent to the database was saved as the word `Array`, with a warning only: it is refused.
+- The hooks of a property ran again on the values read from the database, and the result of its `get` hook was written. The table now holds the raw value. A virtual property was mapped to a column.
+- The closures of one chain on the same line, `->where(...)->where(...)`, or next to the one of `array_map()`, were refused.
+- A closure in a value computed in PHP, as in `in_array($u->id, array_map(fn(User $x) => $x->id, $users))`, produced invalid code.
+- The return type of an SQL function can change: the migration drops it first, instead of failing.
+- A column that its property cannot hold is reported with the name of the property, instead of a `TypeError`.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

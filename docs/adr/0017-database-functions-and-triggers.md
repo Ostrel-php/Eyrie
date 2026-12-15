@@ -96,7 +96,7 @@ $inactive = $db->from(Customer::class, function: 'inactive_customers', arguments
 - The new tables and columns are created in the cancelled transaction, for the functions that use them, but not the indexes nor the changes of type, which may take long on a large table.
 - The attributes `#[Trigger]`, `#[Generated]` and `#[SqlFunction]`, and the `database/` directory, enter the public API ([ADR 0014](0014-public-api-and-compatibility.md)).
 - The check needs the right to create functions and triggers, and locks the tables of the triggers for the time of its transaction: it is meant for development and CI, not for production under load.
-- PostgreSQL refuses to change the return type of a function with `CREATE OR REPLACE`: the migration then needs a `DROP FUNCTION`, left to the developer.
+- PostgreSQL refuses to change the return type of a function with `CREATE OR REPLACE`, and names the function to drop: the migration starts with this `DROP FUNCTION`. It fails when something else depends on the function, which is left to the developer.
 - A procedure that commits by itself cannot run in `transaction()`: PostgreSQL refuses it.
 - A trigger slows down every write of its table, and its logic is out of reach of the PHP tests: the guide will advise it for the integrity of the data, not for the rules of the application.
 - MySQL and SQLite need their own version of this: their triggers hold their code, instead of calling a function.

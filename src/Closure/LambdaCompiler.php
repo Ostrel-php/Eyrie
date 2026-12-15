@@ -28,15 +28,15 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, chain?: int<2, max>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, chain?: int<2, max>, mtime: int|false, bind: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 14;
+    private const int FORMAT = 15;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -53,16 +53,21 @@ final class LambdaCompiler
     /**
      * @param Purpose      $purpose
      * @param class-string $class
-     * @param Results|null $results what the closure receives after groupBy(), instead of the entity
+     * @param Results|null $results  what the closure receives after groupBy(), instead of the entity
+     * @param array<mixed> $siblings what the query received for the same purpose, in order: it tells apart the closures of one line
      *
      * @return array{0: Artifact, 1: list<mixed>} compiled artifact, captured values
      */
-    public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null): array
+    public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null, array $siblings = []): array
     {
         $r = new \ReflectionFunction($closure);
         /** @var array<string, mixed> $used */
         $used = $r->getClosureUsedVariables();
-        $artifact = $this->artifact(LambdaSource::of($r), $purpose, $class, $results);
+        $source = LambdaSource::of($r);
+        $artifact = $this->artifact($source, $purpose, $class, $results);
+        if (isset($artifact['chain'])) {
+            $artifact = $this->artifact($source->at(self::rank($closure, $source, $siblings, $artifact['chain'])), $purpose, $class, $results);
+        }
 
         $extract = $artifact['bind']
             ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()->name ?? 'static')
@@ -71,6 +76,21 @@ final class LambdaCompiler
         $values = ($extract ?? throw new \LogicException('The value extractor cannot be bound to the closure scope'))($used);
 
         return [$artifact, $values];
+    }
+
+    /**
+     * The position of a closure among the ones of its chain of calls.
+     *
+     * @param array<mixed> $siblings
+     */
+    private static function rank(\Closure $closure, LambdaSource $source, array $siblings, int $count): int
+    {
+        $key = $source->key('', self::class, 0);
+        $same = array_values(array_filter($siblings, static fn (mixed $sibling) => $sibling instanceof \Closure && LambdaSource::of(new \ReflectionFunction($sibling))->key('', self::class, 0) === $key));
+        $rank = array_search($closure, $same, true);
+
+        // another number of closures: the chain was run several times, or is not the one of this query
+        return $count === \count($same) && false !== $rank ? $rank : throw LambdaParser::ambiguous($source, $count);
     }
 
     /**
@@ -87,7 +107,10 @@ final class LambdaCompiler
             $keyType = ($this->artifact($grouping[0], 'select', $class)['plan']['args'][0] ?? null)[2] ?? null;
             $results = SqlTranslator::results($this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new \LogicException('A projection has a plan'), $keyType);
         }
-        $this->artifact($source, $purpose, $class, $results);
+        $chain = $this->artifact($source, $purpose, $class, $results)['chain'] ?? 0;
+        for ($rank = 0; $rank < $chain; ++$rank) {
+            $this->artifact($source->at($rank), $purpose, $class, $results);
+        }
     }
 
     /**
@@ -149,7 +172,11 @@ final class LambdaCompiler
     private function translate(LambdaSource $source, string $purpose, string $class, ?array $results): array
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
-        $lambda = new LambdaParser()->parse($source, $purpose);
+        try {
+            $lambda = new LambdaParser()->parse($source, $purpose);
+        } catch (AmbiguousLambda $e) {
+            return ['lambda' => new ParsedLambda(new ArrayLiteral([]), [], false), 'sql' => ['parts' => [], 'joins' => [], 'chain' => $e->count]];
+        }
         if ('include' === $purpose) {
             // the relations are resolved by Query, which also loads them
             $paths = [];

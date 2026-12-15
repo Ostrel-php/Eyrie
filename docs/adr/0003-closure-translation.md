@@ -18,7 +18,7 @@ C# compiles a lambda passed as `Expression<Func<T, bool>>` into an expression tr
 ### From closure to tree
 
 1. `ReflectionFunction` gives the file and the lines of the closure. The file is parsed with [nikic/php-parser][php-parser], with its names resolved.
-2. The closure node is the arrow function or closure on these lines, with the same parameter names. When several match, Eyrie keeps the one passed to the calling operator (`where`, `orderBy`, `select`), then the one capturing the same variables. Identical closures are interchangeable. Otherwise, the query throws and asks to put the closures on separate lines.
+2. The closure node is the arrow function or closure on these lines, with the same parameter names. When several match, Eyrie keeps the one passed to the calling operator (`where`, `orderBy`, `select`), then the one capturing the same variables. Identical closures are interchangeable. The closures of one chain, `->where(fn...)->where(fn...)`, are told apart by their order in the query, which holds exactly as many of them. Otherwise, the query throws and asks to put the closures on separate lines: reflection gives the line of a closure, never its column.
 3. The body must be a single expression: an arrow function, or a closure with a single `return`.
 4. The body is converted to a database-independent expression tree (`Eyrie\Expression`): members of the parameter, operators, canonical functions (`startsWith`, `in`, `lower`...), conditionals and projections.
 

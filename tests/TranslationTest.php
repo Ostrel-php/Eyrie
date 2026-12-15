@@ -11,11 +11,14 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use App\AdultUsers;
+use App\Order;
 use App\User;
 use App\UserStatus;
 use App\UserSummary;
+use Eyrie\Database;
 use Eyrie\Exception\MappingException;
 use Eyrie\Exception\UntranslatableExpression;
+use Eyrie\Query;
 
 final class TranslationTest extends QueryTestCase
 {
@@ -289,11 +292,57 @@ final class TranslationTest extends QueryTestCase
         $this->users()->where(static fn (User $u) => 'x' === $u->password)->toSql();
     }
 
-    public function testDifferentLambdasOnSameLineAreRejected(): void
+    public function testTheClosuresOfAChainAreToldApartByTheirOrder(): void
+    {
+        $query = fn (): Query => $this->users()->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9)->orderBy(static fn (User $u) => $u->age)->orderByDescending(static fn (User $u) => $u->id);
+
+        $sql = 'WHERE (t0."age" > 1) AND (t0."age" < 9) ORDER BY t0."age" ASC, t0."id" DESC';
+        self::assertStringEndsWith($sql, $query()->toSql()[0]);
+        self::assertStringEndsWith($sql, $query()->toSql()[0], 'from the cache');
+        self::assertStringEndsWith($sql, new Database(new \PDO('sqlite::memory:'), self::cacheDir())->from(User::class)->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9)->orderBy(static fn (User $u) => $u->age)->orderByDescending(static fn (User $u) => $u->id)->toSql()[0]);
+    }
+
+    public function testTheNavigationsOfAChainAreToldApart(): void
+    {
+        $sql = $this->db()->from(Order::class)->include(static fn (Order $o) => $o->user)->include(static fn (Order $o) => $o->user->country)->toSql()[0];
+
+        self::assertStringContainsString('"t0.user.country"."code"', $sql);
+    }
+
+    public function testClosuresGivenToPhpOrWithAnotherTypeAreNotConfused(): void
+    {
+        $users = [];
+        self::assertSame([[], '(t0."age" > 1)'], [array_map(static fn (User $u) => $u->email, $users), explode(' WHERE ', $this->users()->where(static fn (User $u) => $u->age > 1)->toSql()[0])[1]]);
+        self::assertStringNotContainsString($this->db()->from(Order::class)->where(static fn (Order $x) => $x->amount > 1)->toSql()[0], $this->users()->where(static fn (User $x) => $x->age > 1)->toSql()[0]);
+    }
+
+    public function testClosuresNestedInAComputedValueKeepTheirVariables(): void
+    {
+        $users = [(object) ['id' => 3], (object) ['id' => 5]];
+        $min = 2;
+        self::assertWhere('(t0."id" = ANY(?))', ['{3,5}'], $this->users()->where(static fn (User $u) => \in_array($u->id, array_map(static fn (object $x) => $x->id, $users), true)));
+        self::assertWhere('(t0."id" = ANY(?))', ['{3}'], $this->users()->where(static fn (User $u) => \in_array($u->id, array_filter([1, 2, 3], static function (int $i) use ($min): bool {
+            $twice = array_sum(array_map(static fn (int $x) => $x * $min, [$i]));
+
+            return $twice > $min * 2;
+        }), true)));
+    }
+
+    public function testClosuresOfTwoQueriesOnSameLineAreRejected(): void
     {
         $this->expectException(UntranslatableExpression::class);
         $this->expectExceptionMessageMatches('/put them on separate lines/');
-        $this->users()->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9)->toSql();
+        [$this->users()->where(static fn (User $u) => $u->age > 1)->toSql(), $this->users()->where(static fn (User $u) => $u->age < 9)->toSql()];
+    }
+
+    public function testAChainRunInALoopIsRejected(): void
+    {
+        $query = $this->users();
+        foreach ([1, 2] as $_) {
+            $query = $query->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9);
+        }
+        $this->expectException(UntranslatableExpression::class);
+        $query->toSql();
     }
 
     public function testSameLineLambdasAreDisambiguatedByCapturedVariables(): void

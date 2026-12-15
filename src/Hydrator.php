@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\SqlTranslator;
@@ -67,18 +68,51 @@ final class Hydrator
     private static function accessors(string $class): array
     {
         if (!isset(self::$accessors[$class])) {
+            $hooked = self::hooked($class);
             /** @var \Closure(object): array<string, mixed> $values get_object_vars() in the entity scope sees private properties */
             $values = \Closure::bind(static fn (object $entity): array => get_object_vars($entity), null, $class);
             self::$accessors[$class] = [
-                \Closure::bind(static function (object $entity, string $property, mixed $value): void {
-                    $entity->$property = $value;
+                \Closure::bind(static function (object $entity, string $property, mixed $value) use ($hooked): void {
+                    isset($hooked[$property]) ? $hooked[$property]->setRawValue($entity, $value) : $entity->$property = $value;
                 }, null, $class),
-                \Closure::bind(static fn (object $entity, string $property): mixed => $entity->$property, null, $class),
-                $values,
+                \Closure::bind(static fn (object $entity, string $property): mixed => isset($hooked[$property]) ? $hooked[$property]->getRawValue($entity) : $entity->$property, null, $class),
+                [] === $hooked ? $values : self::rawValues(...),
             ];
         }
 
         return self::$accessors[$class];
+    }
+
+    /**
+     * The properties with hooks. They are read and written without them: a hook changes what the application sees, and
+     * must not run again on a value that went through the database.
+     *
+     * @param class-string $class
+     *
+     * @return array<string, \ReflectionProperty>
+     */
+    private static function hooked(string $class): array
+    {
+        $hooked = [];
+        foreach (new \ReflectionClass($class)->getProperties() as $property) {
+            if ($property->hasHooks()) {
+                $hooked[$property->name] = $property;
+            }
+        }
+
+        return $hooked;
+    }
+
+    /** @return array<string, mixed> */
+    private static function rawValues(object $entity): array
+    {
+        $values = [];
+        foreach (get_mangled_object_vars($entity) as $name => $value) {
+            $name = (string) $name;
+            $values[substr($name, (int) strrpos("\0".$name, "\0"))] = $value; // "\0Class\0name" for a private property
+        }
+
+        return $values;
     }
 
     /**
@@ -122,14 +156,26 @@ final class Hydrator
     private static function build(Metadata $meta): \Closure
     {
         $r = new \ReflectionClass($meta->class);
-        $props = array_keys($meta->fields);
+        $names = array_keys($meta->fields);
         $types = array_column($meta->fields, 'type');
+        $hooked = array_intersect_key(self::hooked($meta->class), $meta->fields);
+        $props = array_diff($names, array_keys($hooked));
+        $hooked = array_combine(array_map(static fn (string $name) => (int) array_search($name, $names, true), array_keys($hooked)), $hooked);
 
-        $hydrate = static function (array $row) use ($r, $props, $types): object {
+        $hydrate = static function (array $row) use ($r, $props, $types, $hooked): object {
             /** @var list<int|float|string|bool|null> $row a row fetched by Database::fetchAll() */
             $entity = $r->newInstanceWithoutConstructor();
-            foreach ($props as $i => $prop) {
-                $entity->$prop = Converter::fromDb($row[$i], $types[$i]);
+            $prop = '';
+            try {
+                foreach ($props as $i => $prop) {
+                    $entity->$prop = Converter::fromDb($row[$i], $types[$i]);
+                }
+                foreach ($hooked as $i => $property) {
+                    $prop = $property->name;
+                    $property->setRawValue($entity, Converter::fromDb($row[$i], $types[$i]));
+                }
+            } catch (MappingException $e) {
+                throw new MappingException("{$r->name}::\${$prop}: {$e->getMessage()}", previous: $e);
             }
 
             return $entity;

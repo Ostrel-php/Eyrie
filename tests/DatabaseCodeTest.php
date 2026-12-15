@@ -158,6 +158,18 @@ final class DatabaseCodeTest extends TestCase
         self::assertSame([[12]], $this->database->fetchAll('SELECT quadruple(3)', []));
     }
 
+    public function testAFunctionWhoseReturnTypeChangesIsDropped(): void
+    {
+        $this->write('double', 'CREATE OR REPLACE FUNCTION double(i INT) RETURNS INT LANGUAGE sql AS $$ SELECT i * 2 $$');
+        $this->install();
+        $this->write('double', $changed = 'CREATE OR REPLACE FUNCTION double(i INT) RETURNS BIGINT LANGUAGE sql AS $$ SELECT i * 2::bigint $$');
+
+        self::assertSame(["DROP FUNCTION double(integer);\n$changed;"], $this->migrations(self::BEFORE)->check());
+        $this->generate(self::BEFORE, 'type');
+        $this->migrations(self::BEFORE)->run();
+        self::assertSame([], $this->migrations(self::BEFORE)->check());
+    }
+
     public function testAnInvalidFileIsReported(): void
     {
         $this->write('broken', 'CREATE FUNCTION broken() RETURNS INT LANGUAGE sql AS $$ SELECT missing $$');

@@ -1,7 +1,7 @@
 ---
 title: Übersetzungsregeln
 description: Was eine Closure enthalten darf und wie Eyrie sie in SQL übersetzt.
-source_blob: e477bf20b865
+source_blob: a5f5af874c80
 ---
 
 Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird nie aufgerufen. Diese Seite listet auf, was darin geschrieben werden kann.
@@ -111,4 +111,4 @@ Ersatzweise wird nichts im Speicher ausgewertet: Eine Abfrage läuft entweder in
 Aktuelle Einschränkungen:
 
 - Die Closure hat genau einen Parameter, und ihr Rumpf ist ein einzelner Ausdruck (eine Arrow Function oder eine Closure mit einem einzigen `return`).
-- Zwei verschiedene Closures mit denselben Parametern und denselben Variablen dürfen nicht in derselben Zeile stehen: Schreibe sie in getrennte Zeilen.
+- Zwei Abfragen in derselben Zeile können keine unterschiedlichen Closures mit demselben Operator, denselben Parametern und denselben Variablen haben: PHP nennt nur die Zeile einer Closure. Schreibe sie in getrennte Zeilen.

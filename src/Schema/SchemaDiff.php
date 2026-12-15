@@ -119,6 +119,7 @@ final class SchemaDiff
                 $this->statements[] = self::index($table, $index['columns']);
             }
         }
+        array_push($this->statements, ...array_column($table->customIndexes, 'sql'));
     }
 
     private function alter(Table $actual, Table $table): void
@@ -141,6 +142,11 @@ final class SchemaDiff
             // the unique constraint of a new column is written with it
             if (!$actual->hasIndex($index['columns'], $index['unique']) && !($index['unique'] && 1 === \count($index['columns']) && isset($added[$index['columns'][0]]))) {
                 $this->statements[] = $index['unique'] ? \sprintf('ALTER TABLE "%s" ADD UNIQUE (%s);', $table->name, self::columns($index['columns'])) : self::index($table, $index['columns']);
+            }
+        }
+        foreach ($table->customIndexes as $name => $index) {
+            if (!$actual->hasCustomIndex($name)) {
+                $this->statements[] = $index['sql'];
             }
         }
         foreach (array_diff_key($table->foreignKeys, $added) as $column => $key) {
@@ -195,6 +201,11 @@ final class SchemaDiff
             // dropped with the column; the unique constraint of a single column is in its definition
             if (\in_array($column->name, $index['columns'], true) && !($index['unique'] && 1 === \count($index['columns']))) {
                 $statements[] = $index['unique'] ? \sprintf('ALTER TABLE "%s" ADD UNIQUE (%s);', $table->name, self::columns($index['columns'])) : self::index($table, $index['columns']);
+            }
+        }
+        foreach ($table->customIndexes as $index) {
+            if (\in_array($column->name, $index['columns'], true)) {
+                $statements[] = $index['sql'];
             }
         }
         $this->statements[] = null !== $actual->generated

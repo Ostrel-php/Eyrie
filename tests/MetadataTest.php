@@ -11,7 +11,9 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use Eyrie\Exception\MappingException;
+use Eyrie\Hydrator;
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Index;
 use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Mapping\ReferencedBy;
@@ -24,6 +26,26 @@ final class MetadataTest extends TestCase
     public function testSelfIsTheClassOfTheEntity(): void
     {
         self::assertSame(['kind' => 'many-to-one', 'target' => Category::class, 'column' => 'parent_id', 'nullable' => true], Metadata::for(Category::class)->relation('parent'));
+    }
+
+    public function testAnUnknownOptionOfAnIndexIsRejected(): void
+    {
+        $this->expectException(MappingException::class);
+        $this->expectExceptionMessage('Unknown option of an index: wher');
+        new Index('name', wher: 'active');
+    }
+
+    public function testAColumnThatCannotBeReadNamesItsProperty(): void
+    {
+        $entity = new #[Entity] class {
+            public int $id = 1;
+            public ?\stdClass $tags = null;
+        };
+        self::assertNull(Hydrator::for($entity::class)([1, null])->tags);
+
+        $this->expectException(MappingException::class);
+        $this->expectExceptionMessageMatches('/::\$tags: a column cannot be read into the type stdClass/');
+        Hydrator::for($entity::class)([1, '{}']);
     }
 
     /** @return iterable<string, array{object, string}> */
