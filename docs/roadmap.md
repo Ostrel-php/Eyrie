@@ -145,6 +145,16 @@ See [ADR 0021](adr/0021-properties-of-several-columns.md):
 - [x] Relations to an entity with a composite primary key
 - [x] `insert()` sorts the entities by their relations, and `delete()` in the other direction
 
+## Version 0.10.0: Doctrine and SQLite
+
+- [ ] Rector: convert the Doctrine attributes of an entity to the ones of Eyrie, to ease a migration
+
+Planned, see [ADR 0022](adr/0022-sqlite.md):
+
+- [ ] Queries and writes on SQLite, with the meaning they have on PostgreSQL
+- [ ] `createTables()`, for tests without migrations, on both databases
+- [ ] The integration tests on both databases in CI
+
 ## Version 1.0.0
 
 - [ ] Trial in a real project: the applications written so far are the ones of this repository
@@ -158,8 +168,8 @@ See [ADR 0021](adr/0021-properties-of-several-columns.md):
 
 ## Later
 
-- SQLite, also for tests without a server, then MySQL
-- Rector: convert the Doctrine attributes of an entity to the ones of Eyrie, to ease a migration
+- MySQL
+- Generated migrations for SQLite
 - Rector: fix the closures that have a translatable equivalent, such as `substr()` with `mb_substr()`
 - A document mapper (ODM) for MongoDB
 
