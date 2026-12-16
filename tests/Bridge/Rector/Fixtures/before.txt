@@ -1,0 +1,23 @@
+<?php
+
+namespace App;
+
+use Eyrie\Database;
+use Eyrie\Query;
+
+/** @param Query<User> $query */
+function queries(Database $db, Query $query, \Eyrie\Tests\Fixtures\Filter $filter): array
+{
+    $filter->where(fn (User $u) => $u->age > 18)->where(fn (User $u) => $u->age < 60);
+
+    return [
+        $db->from(User::class)->where(fn (User $u) => $u->age > 18)->first(),
+        $db->from(User::class)->take(10)->where(fn (User $u) => $u->age > 18)->select(static fn (User $u) => $u->email)->toList(),
+        $query->where(fn (User $u) => $u->age > 18)->orderBy(function (User $u) {
+            // the youngest first
+            return $u->age;
+        })->first()?->email,
+        $db->transaction(fn (Database $db) => [$db->from(User::class)->where(fn (User $u) => $u->age > 18)->count(), $db->from(User::class)->where(fn (User $u) => $u->age < 18)->count()]),
+        $db->from(User::class)->where(fn (User $u) => $db->from(Order::class)->where(fn (Order $o) => $o->user->id === $u->id)->any(fn (Order $o) => $o->amount > 100)),
+    ];
+}

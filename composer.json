@@ -16,12 +16,13 @@
         "symfony/polyfill-php86": "^1.44"
     },
     "require-dev": {
-        "friendsofphp/php-cs-fixer": "^3.95",
+        "friendsofphp/php-cs-fixer": "^3.95.5",
         "laravel/framework": "^13.46",
         "maglnet/composer-require-checker": "^4.25",
         "ostrel-php/ostrel": "^1.0",
         "phpstan/phpstan": "^2.4",
         "phpunit/phpunit": "^13.5",
+        "rector/rector": "^2.9.3",
         "symfony/framework-bundle": "^8.2",
         "symfony/twig-bundle": "^8.2",
         "symfony/uid": "^8.2",
@@ -35,8 +36,9 @@
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": {
-        "branch-alias": { "dev-main": "0.7.x-dev" },
-        "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] }
+        "branch-alias": { "dev-main": "0.8.x-dev" },
+        "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] },
+        "phpstan": { "includes": ["extension.neon"] }
     },
     "config": { "sort-packages": true, "platform": { "php": "8.4.28" } }
 }

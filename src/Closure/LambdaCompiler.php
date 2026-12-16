@@ -49,7 +49,8 @@ final class LambdaCompiler
     public array $stats = ['memory' => 0, 'file' => 0, 'compiled' => 0];
 
     public function __construct(
-        private readonly string $cacheDir,
+        /** null: nothing is written, to check the closures without running them */
+        private readonly ?string $cacheDir,
         /** In development: compiles again when the source file changed. Disable in production (clear the cache on deployment). */
         private readonly bool $autoReload = true,
     ) {
@@ -155,6 +156,9 @@ final class LambdaCompiler
      */
     private function load(string $key, LambdaSource $source, string $purpose, string $class, ?array $results): array
     {
+        if (null === $this->cacheDir) {
+            return $this->translate($source, $purpose, $class, $results)['sql'] + ['mtime' => false, 'bind' => false, 'queries' => false, 'extract' => static fn (): array => []];
+        }
         $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
         $mtime = $this->autoReload ? filemtime($source->file) : 0;
 
@@ -169,7 +173,7 @@ final class LambdaCompiler
         }
 
         ++$this->stats['compiled'];
-        $this->write($path, $this->translate($source, $purpose, $class, $results), $mtime, $source);
+        $this->write($this->cacheDir, $path, $this->translate($source, $purpose, $class, $results), $mtime, $source);
         /** @var Artifact $artifact written by write() */
         $artifact = require $path;
 
@@ -237,7 +241,7 @@ final class LambdaCompiler
     }
 
     /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */
-    private function write(string $path, array $compiled, int|false $mtime, LambdaSource $source): void
+    private function write(string $cacheDir, string $path, array $compiled, int|false $mtime, LambdaSource $source): void
     {
         $lambda = $compiled['lambda'];
         $code = \sprintf(
@@ -251,11 +255,11 @@ final class LambdaCompiler
             implode(', ', $lambda->slots),
         );
 
-        if (!is_dir($this->cacheDir)) {
-            @mkdir($this->cacheDir, 0o775, true);
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0o775, true);
         }
         // atomic write: several FPM workers can compile the same lambda at the same time
-        $tmp = tempnam($this->cacheDir, 'tmp') ?: throw new \RuntimeException("Cannot write in the cache directory {$this->cacheDir}");
+        $tmp = tempnam($cacheDir, 'tmp') ?: throw new \RuntimeException("Cannot write in the cache directory $cacheDir");
         file_put_contents($tmp, $code);
         chmod($tmp, 0o664);
         rename($tmp, $path);

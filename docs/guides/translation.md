@@ -110,4 +110,4 @@ Nothing is evaluated in memory instead: a query either runs in the database or f
 Current limits:
 
 - The closure has exactly one parameter, and its body is a single expression (an arrow function, or a closure with a single `return`).
-- Two queries on the same line cannot have different closures with the same operator, parameters and variables: PHP only tells the line of a closure. Put them on separate lines.
+- Two queries on the same line cannot have different closures with the same operator, parameters and variables: PHP only tells the line of a closure. Put them on separate lines, or let [PHP-CS-Fixer or Rector](code-tools.md) do it.

@@ -35,7 +35,7 @@ use PhpParser\ParserFactory;
 final readonly class Warmer
 {
     /** Query operator => purpose of its closure */
-    private const array OPERATORS = [
+    public const array OPERATORS = [
         'where' => 'where', 'any' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order',
         'select' => 'select', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select',
         'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'update' => 'update', 'groupBy' => 'select',
@@ -56,18 +56,36 @@ final readonly class Warmer
         $errors = [];
         foreach ($paths as $path) {
             foreach (self::files($path) as $file) {
-                foreach ($this->lambdas($file) as [$source, $purpose, $class, $grouping]) {
-                    try {
-                        $this->compiler->warm($source, $purpose, $class, $grouping);
+                foreach ($this->translate($file) as [$line, $error]) {
+                    if (null === $error) {
                         ++$compiled;
-                    } catch (UntranslatableExpression|MappingException $e) {
-                        $errors[] = $e->getMessage();
+                    } else {
+                        $errors[] = str_contains($error, $file) ? $error : "$error ($file:$line)";
                     }
                 }
             }
         }
 
         return ['compiled' => $compiled, 'errors' => $errors];
+    }
+
+    /**
+     * Translates the closures of a file: for each one, by position in the file, its line and why it cannot be translated.
+     *
+     * @return iterable<int, array{int, string|null}>
+     */
+    public function translate(string $file): iterable
+    {
+        foreach ($this->lambdas($file) as $position => [$source, $purpose, $class, $grouping]) {
+            $error = null;
+            try {
+                $this->compiler->warm($source, $purpose, $class, $grouping);
+            } catch (UntranslatableExpression|MappingException|\Error $e) { // \Error: an attribute of the entity with a wrong argument
+                $error = $e->getMessage();
+            }
+
+            yield $position => [$source->startLine, $error];
+        }
     }
 
     /** @return iterable<string> */
@@ -87,9 +105,9 @@ final readonly class Warmer
     }
 
     /**
-     * The query closures of a file, with their purpose and entity, and for the ones after a groupBy(), its closures.
+     * The query closures of a file by position, with their purpose and entity, and for the ones after a groupBy(), its closures.
      *
-     * @return iterable<array{LambdaSource, 'where'|'order'|'select'|'include'|'update'|'group', class-string, array{LambdaSource, LambdaSource}|null}>
+     * @return iterable<int, array{LambdaSource, 'where'|'order'|'select'|'include'|'update'|'group', class-string, array{LambdaSource, LambdaSource}|null}>
      */
     private function lambdas(string $file): iterable
     {
@@ -134,7 +152,7 @@ final readonly class Warmer
                 types: array_map(static fn (Node\Param $param) => LambdaParser::type($param) ?? '', array_values($closure->params)),
             );
 
-            yield [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])]];
+            yield $lambda->getStartFilePos() => [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])]];
         }
     }
 

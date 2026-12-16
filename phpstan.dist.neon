@@ -1,3 +1,6 @@
+includes:
+  # The rule of Eyrie, on the queries of its own tests
+  - extension.neon
 parameters:
   level: max
   # Analyse against the minimum supported version
@@ -14,3 +17,15 @@ parameters:
     # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
     - tests/Php85
     - tests/Php86
+    # Analysed by its own test
+    - tests/Bridge/PhpStan/Fixtures
+  ignoreErrors:
+    # Closures that the tests expect to be refused
+    - identifier: eyrie.untranslatable
+      paths:
+        - tests/DatabaseCodeTest.php
+        - tests/DatabaseFunctionsIntegrationTest.php
+        - tests/Fixtures/Untranslatable/BrokenQuery.php
+        - tests/QueriesIntegrationTest.php
+        - tests/RelationTranslationTest.php
+        - tests/TranslationTest.php

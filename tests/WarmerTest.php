@@ -37,4 +37,13 @@ final class WarmerTest extends TestCase
         self::assertCount(1, $result['errors']);
         self::assertMatchesRegularExpression('/Expression cannot be translated to SQL: `\$u->fullName\(\)` \(.*BrokenQuery\.php:\d+\)/', $result['errors'][0]);
     }
+
+    public function testEveryErrorHasItsFileAndLine(): void
+    {
+        $file = __DIR__.'/Bridge/PhpStan/Fixtures/Queries.php';
+        $errors = self::db()->warm([$file])['errors'];
+
+        self::assertContains("App\User::\$orders is a collection: use array_any(), array_all() or count() ($file:49)", $errors);
+        self::assertContains("Unknown named parameter \$colunm ($file:67)", $errors, 'a wrong attribute does not stop the others');
+    }
 }

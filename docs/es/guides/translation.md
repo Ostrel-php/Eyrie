@@ -1,7 +1,7 @@
 ---
 title: Reglas de traducción
 description: Lo que puede contener una closure y cómo Eyrie la traduce a SQL.
-source_blob: a5f5af874c80
+source_blob: 7f1107fc90b5
 ---
 
 Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llama. Esta página enumera lo que se puede escribir en ella.
@@ -111,4 +111,4 @@ Nada se evalúa en memoria en su lugar: una consulta o se ejecuta en la base de 
 Límites actuales:
 
 - La closure tiene exactamente un parámetro, y su cuerpo es una única expresión (una arrow function, o una closure con un único `return`).
-- Dos consultas en la misma línea no pueden tener closures distintas con el mismo operador, los mismos parámetros y las mismas variables: PHP solo indica la línea de una closure. Ponlas en líneas separadas.
+- Dos consultas en la misma línea no pueden tener closures distintas con el mismo operador, los mismos parámetros y las mismas variables: PHP solo indica la línea de una closure. Ponlas en líneas separadas, o deja que lo hagan [PHP-CS-Fixer o Rector](code-tools.md).

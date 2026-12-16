@@ -1,0 +1,74 @@
+---
+title: Ferramentas de qualidade do código
+description: "Verificar e formatar as consultas com PHPStan, PHP-CS-Fixer e Rector."
+source_blob: 980aa799f723
+---
+
+O Eyrie traz uma regra para o PHPStan, uma para o PHP-CS-Fixer e uma para o Rector. Não há outro pacote para instalar, e cada regra só é carregada pela sua ferramenta.
+
+| Ferramenta | O que a regra faz | Versão |
+|---|---|---|
+| [PHPStan](#phpstan) | aponta as closures de consulta que não podem ser traduzidas para SQL | 2.4 ou posterior |
+| [PHP-CS-Fixer](#php-cs-fixer) | escreve uma consulta com uma chamada por linha | 3.95.5 ou posterior |
+| [Rector](#rector) | escreve uma consulta com uma chamada por linha | 2.9.3 ou posterior |
+
+## PHPStan
+
+Com o [phpstan/extension-installer][installer], não há nada a fazer. Sem ele, inclua a extensão:
+
+```yaml
+# phpstan.neon
+includes:
+    - vendor/ostrel-php/eyrie/extension.neon
+```
+
+Os erros das consultas aparecem então no editor e na CI, sem iniciar a aplicação:
+
+```
+Query closure: Expression cannot be translated to SQL: `$u->fullName()`
+```
+
+As closures são traduzidas pelo mesmo código usado na execução da consulta. Uma entidade mal declarada também é apontada, onde uma consulta a utiliza.
+
+Como no `eyrie:lint`, a closure deve estar escrita na chamada, e seu parâmetro tipado com a entidade: `->where(fn(User $u) => ...)`. Para ignorar um erro, seu identificador é `eyrie.untranslatable`.
+
+## PHP-CS-Fixer
+
+O PHP informa apenas a linha de uma closure: nem sempre é possível distinguir duas consultas na mesma linha ([limites](translation.md#erros)). A regra quebra a linha a cada chamada quando as closures de duas chamadas dividem uma linha. As outras consultas ficam como foram escritas.
+
+```php
+// .php-cs-fixer.dist.php
+return (new PhpCsFixer\Config())
+    ->registerCustomFixers([new Eyrie\Bridge\PhpCsFixer\OneQueryClosurePerLineFixer()])
+    ->setRules([
+        '@Symfony' => true,
+        'Eyrie/one_query_closure_per_line' => true,
+    ]);
+```
+
+```diff
+-$names = $db->from(User::class)->where(fn (User $u) => $u->active)->select(fn (User $u) => $u->name)->toList();
++$names = $db->from(User::class)
++    ->where(fn (User $u) => $u->active)
++    ->select(fn (User $u) => $u->name)
++    ->toList();
+```
+
+O PHP-CS-Fixer não conhece os tipos: uma cadeia de outra biblioteca com os mesmos métodos, como `->where(fn ...)->sum(fn ...)`, também é formatada.
+
+## Rector
+
+A mesma regra, para um projeto que usa o Rector:
+
+```php
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class]);
+```
+
+O Rector conhece os tipos: só as consultas do Eyrie mudam. Execute sua ferramenta de estilo depois dele: o Rector escreve `fn(` sem espaço. Ele não consegue quebrar a linha entre uma variável e sua primeira chamada: o PHPStan aponta as consultas que continuam ambíguas.
+
+[installer]: https://github.com/phpstan/extension-installer

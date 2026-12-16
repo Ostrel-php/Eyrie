@@ -1,0 +1,5 @@
+# Only the rules of Eyrie
+includes:
+    - ../../../extension.neon
+parameters:
+    customRulesetUsed: true

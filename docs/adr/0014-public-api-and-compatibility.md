@@ -21,6 +21,7 @@ The public API is what the user documentation describes:
 | Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException` and `MigrationException` |
 | Extension | The `QueryLogger` interface |
 | Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm`, `eyrie:clear`, `eyrie:migrations:*` and `eyrie:schema:check`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
+| Code tools | `extension.neon` and the `eyrie.untranslatable` identifier, `OneQueryClosurePerLineFixer` and its name, `OneQueryClosurePerLineRector` |
 
 Everything else is marked `@internal`: the expression tree, the parser, the compiler and its cache format, the SQL translator, the hydrator, the persister and the classes behind the commands and the profiler. PHPStan reports their use in applications.
 

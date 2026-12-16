@@ -2,6 +2,17 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **PHPStan extension:** reports the query closures that cannot be translated to SQL, with the engine that runs them. It is loaded by `phpstan/extension-installer`, or with `vendor/ostrel-php/eyrie/extension.neon` (ADR 0020).
+- **PHP-CS-Fixer and Rector rules:** `OneQueryClosurePerLineFixer` and `OneQueryClosurePerLineRector` write a query with one call per line when the closures of two calls share a line.
+
+### Fixed
+
+- `eyrie:lint` and `eyrie:warm` gave no file and line for some errors, such as a collection used as a value. A wrong argument in the attribute of an entity stopped them, instead of being listed.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

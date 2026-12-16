@@ -130,16 +130,22 @@ See [ADR 0019](adr/0019-streaming-locks-and-subqueries.md):
 - [x] Propose to remove an index, a unique constraint or a default value that the entity no longer declares
 - [x] Composite primary keys
 
+## Version 0.8.0: code tools
+
+See [ADR 0020](adr/0020-code-tools.md):
+
+- [x] PHPStan extension reporting the closures that cannot be translated
+- [x] The same formatting rule for PHP-CS-Fixer and Rector: one call per line when closures share one
+
 ## Known limits
 
 - No relation refers to an entity with a composite primary key ([ADR 0009](adr/0009-relations.md))
 - Value objects spread over several columns, and PostgreSQL arrays ([ADR 0018](adr/0018-property-types-and-references.md))
-- Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure
+- Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure. PHPStan reports them, PHP-CS-Fixer and Rector separate them ([ADR 0020](adr/0020-code-tools.md))
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
 
 ## Later
 
-- PHPStan extension reporting untranslatable closures
 - MySQL and SQLite
 - A document mapper (ODM) for MongoDB
 

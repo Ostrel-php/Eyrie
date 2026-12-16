@@ -1,0 +1,74 @@
+---
+title: Werkzeuge für die Codequalität
+description: "Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
+source_blob: 980aa799f723
+---
+
+Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Rector mit. Es muss kein weiteres Paket installiert werden, und jede Regel wird nur von ihrem Werkzeug geladen.
+
+| Werkzeug | Was die Regel tut | Version |
+|---|---|---|
+| [PHPStan](#phpstan) | meldet die Abfrage-Closures, die nicht in SQL übersetzt werden können | 2.4 oder neuer |
+| [PHP-CS-Fixer](#php-cs-fixer) | schreibt eine Abfrage mit einem Aufruf pro Zeile | 3.95.5 oder neuer |
+| [Rector](#rector) | schreibt eine Abfrage mit einem Aufruf pro Zeile | 2.9.3 oder neuer |
+
+## PHPStan
+
+Mit [phpstan/extension-installer][installer] ist nichts zu tun. Ohne ihn binde die Erweiterung ein:
+
+```yaml
+# phpstan.neon
+includes:
+    - vendor/ostrel-php/eyrie/extension.neon
+```
+
+Die Fehler der Abfragen erscheinen dann im Editor und in der CI, ohne die Anwendung zu starten:
+
+```
+Query closure: Expression cannot be translated to SQL: `$u->fullName()`
+```
+
+Die Closures werden vom selben Code übersetzt wie beim Ausführen der Abfrage. Auch eine falsch deklarierte Entität wird gemeldet, dort wo eine Abfrage sie verwendet.
+
+Wie bei `eyrie:lint` muss die Closure im Aufruf stehen und ihr Parameter mit der Entität typisiert sein: `->where(fn(User $u) => ...)`. Um einen Fehler zu ignorieren, lautet sein Bezeichner `eyrie.untranslatable`.
+
+## PHP-CS-Fixer
+
+PHP nennt nur die Zeile einer Closure: Zwei Abfragen in derselben Zeile lassen sich nicht immer unterscheiden ([Grenzen](translation.md#fehler)). Die Regel bricht die Zeile bei jedem Aufruf um, wenn sich die Closures zweier Aufrufe eine Zeile teilen. Die anderen Abfragen bleiben, wie sie geschrieben sind.
+
+```php
+// .php-cs-fixer.dist.php
+return (new PhpCsFixer\Config())
+    ->registerCustomFixers([new Eyrie\Bridge\PhpCsFixer\OneQueryClosurePerLineFixer()])
+    ->setRules([
+        '@Symfony' => true,
+        'Eyrie/one_query_closure_per_line' => true,
+    ]);
+```
+
+```diff
+-$names = $db->from(User::class)->where(fn (User $u) => $u->active)->select(fn (User $u) => $u->name)->toList();
++$names = $db->from(User::class)
++    ->where(fn (User $u) => $u->active)
++    ->select(fn (User $u) => $u->name)
++    ->toList();
+```
+
+PHP-CS-Fixer kennt die Typen nicht: Auch eine Kette einer anderen Bibliothek mit denselben Methoden, etwa `->where(fn ...)->sum(fn ...)`, wird formatiert.
+
+## Rector
+
+Dieselbe Regel für ein Projekt, das Rector verwendet:
+
+```php
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class]);
+```
+
+Rector kennt die Typen: Nur die Abfragen von Eyrie ändern sich. Führe danach dein Werkzeug für den Codestil aus: Rector schreibt `fn(` ohne Leerzeichen. Zwischen einer Variablen und ihrem ersten Aufruf kann es nicht umbrechen: PHPStan meldet die Abfragen, die mehrdeutig bleiben.
+
+[installer]: https://github.com/phpstan/extension-installer
