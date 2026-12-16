@@ -61,7 +61,8 @@ final readonly class Renderer
             }
             if ('zone' === $part[0]) {
                 $sql .= '?';
-                $params[] = self::zone(null === $part[1] ? Converter::zone() : $slots[$part[1]], $part[2] ?? false);
+                $zone = null === $part[1] ? Converter::zone() : $slots[$part[1]];
+                $params[] = $zone instanceof \DateTimeZone ? $this->dialect->zone($zone) : throw new \InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
                 continue;
             }
             if ('shift' === $part[0]) {
@@ -129,6 +130,10 @@ final readonly class Renderer
                         'text' => self::text($value),
                         'concat' => \is_float($value) ? (string) $value : $value, // as PHP writes it
                         'duration' => self::duration($value)->text,
+                        'months' => self::duration($value)->months,
+                        'days' => self::duration($value)->days,
+                        'seconds' => self::duration($value)->seconds,
+                        'trim', 'ltrim', 'rtrim' => MysqlTranslator::pattern($part[2], self::characters($value)),
                     };
                     break;
                 case 'eq':
@@ -139,7 +144,7 @@ final readonly class Renderer
                         $sql .= $negated ? ' IS NOT NULL)' : ' IS NULL)';
                         break;
                     }
-                    $sql .= $negated ? ' <> ?' : ' = ?';
+                    $sql .= ($negated ? ' <> ' : ' = ').(\is_array($slots[$part[1]]) ? $this->dialect->json() : '?');
                     $params[] = $value;
                     if ($compensate) {
                         $sql .= ' OR ';
@@ -163,7 +168,7 @@ final readonly class Renderer
                     $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
                     $this->render($part[2], $slots, $sql, $params);
-                    $sql .= $this->dialect->in();
+                    $sql .= $this->dialect->in($list);
                     $params[] = $this->dialect->list($list);
                     if (\count($list) < \count($values)) {
                         $sql .= ' OR ';
@@ -239,18 +244,6 @@ final readonly class Renderer
         $sql .= ')';
     }
 
-    /**
-     * The name of a time zone. PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does.
-     *
-     * @param bool $php the name is read by PHP
-     */
-    private static function zone(mixed $zone, bool $php): string
-    {
-        $name = $zone instanceof \DateTimeZone ? $zone->getName() : throw new \InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
-
-        return !$php && 1 === preg_match('/^[+-]\d/', $name) ? strtr($name, '+-', '-+') : $name;
-    }
-
     private static function duration(mixed $text): Duration
     {
         return (\is_string($text) ? Duration::parse($text) : null) ?? throw new \InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
@@ -298,17 +291,27 @@ final readonly class Renderer
      */
     private function substring(array $subject, array $start, ?array $length, array $slots, string &$sql, array &$params): void
     {
-        $number = static function (?array $argument, int $number) use (&$params): string {
+        $number = function (?array $argument, int $number) use (&$params): string {
             if (null === ($argument['slot'] ?? null)) {
                 return (string) $number;
             }
             $params[] = $number;
 
-            return 'CAST(? AS INTEGER)';
+            return $this->dialect->integer();
         };
         $from = self::integer($start, $slots) ?? 0;
         $count = self::integer($length, $slots);
         $cut = null !== $count && (0 > $count || 0 > $from);
+        if (null !== $count && 0 > $count && 'mysql' === $this->dialect->driver()) {
+            // its LEFT() has no negative length: what is left of the text is counted
+            $text = '';
+            $own = [];
+            $this->substring($subject, $start, null, $slots, $text, $own);
+            $sql .= "LEFT($text, GREATEST(CHAR_LENGTH($text) - ?, 0))";
+            array_push($params, ...$own, ...$own, ...[-$count]);
+
+            return;
+        }
         $sql .= ($cut ? 'LEFT(' : '').(0 > $from ? 'RIGHT(' : 'SUBSTRING(');
         $this->render($subject, $slots, $sql, $params);
         $sql .= 0 > $from ? ', '.$number($start, -$from) : ' FROM '.$number($start, $from + 1);

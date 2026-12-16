@@ -5,6 +5,8 @@ description: Generate SQL migrations from the entities, run them, and check the 
 
 Eyrie compares the entities with the database, and writes the difference as an SQL migration. The entities are the only description of the schema.
 
+This page shows the SQL of PostgreSQL. [MySQL](mysql.md#changing-the-tables) and [SQLite](sqlite.md#changing-the-tables) have their own types and limits.
+
 ## Describing the tables
 
 The PHP types give most of the schema:

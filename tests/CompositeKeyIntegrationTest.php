@@ -39,8 +39,8 @@ final class CompositeKeyIntegrationTest extends TestCase
     {
         $this->database = self::database(seeded: false);
         $this->database->pdo->beginTransaction();
-        self::isSqlite() || $this->database->pdo->exec('CREATE SCHEMA composite; SET LOCAL search_path TO composite, public');
-        $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
+        self::isPostgres() && $this->database->pdo->exec('CREATE SCHEMA composite; SET LOCAL search_path TO composite, public');
+        self::isMysql() ? self::tables($this->database, __DIR__.'/Fixtures/Composite') : $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
         [$pen, $ink, $pad] = [new Article('pen', 2), new Article('ink', 9), new Article('pad', 5)];
         $this->database->insert(
             $this->basket = new Basket('first'), $this->other = new Basket('second'), $pen, $ink, $pad,

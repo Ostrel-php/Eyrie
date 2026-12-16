@@ -164,7 +164,27 @@ final class Sqlite implements Dialect
         }, $sql);
     }
 
-    public function in(): string
+    public function type(string $phpType, ?string $sqlType): string
+    {
+        return $phpType;
+    }
+
+    public function json(): string
+    {
+        return '?';
+    }
+
+    public function zone(\DateTimeZone $zone): string
+    {
+        return $zone->getName();
+    }
+
+    public function integer(): string
+    {
+        return '?';
+    }
+
+    public function in(array $values): string
     {
         return ' IN (SELECT value FROM json_each(?))';
     }
@@ -193,9 +213,26 @@ final class Sqlite implements Dialect
     }
 
     /** For SQLite, null is the smallest value. */
-    public function direction(bool $descending, bool $nullable): string
+    public function sort(string $sql, array $own, bool $descending, bool $nullable, array &$params): string
     {
-        return $descending ? ($nullable ? ' DESC NULLS FIRST' : ' DESC') : ($nullable ? ' ASC NULLS LAST' : ' ASC');
+        array_push($params, ...$own);
+
+        return $sql.($descending ? ($nullable ? ' DESC NULLS FIRST' : ' DESC') : ($nullable ? ' ASC NULLS LAST' : ' ASC'));
+    }
+
+    public function average(string $sql): string
+    {
+        return "AVG($sql)";
+    }
+
+    public function among(string $keys, string $select): string
+    {
+        return "($keys) IN ($select)";
+    }
+
+    public function refusesItself(string $where, string $table): bool
+    {
+        return false;
     }
 
     public function page(?int $limit, int $offset): string
@@ -213,6 +250,21 @@ final class Sqlite implements Dialect
     public function insertedRows(int $columns): int
     {
         return 1;
+    }
+
+    public function returns(): bool
+    {
+        return true;
+    }
+
+    public function defaults(): string
+    {
+        return 'DEFAULT VALUES';
+    }
+
+    public function link(string $table, string $column, string $targetColumn, int $count): string
+    {
+        return \sprintf('INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING', $table, $column, $targetColumn, implode(', ', array_fill(0, $count, '(?, ?)')));
     }
 
     public function maxParameters(): int

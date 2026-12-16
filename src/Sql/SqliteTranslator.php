@@ -100,7 +100,7 @@ final class SqliteTranslator extends SqlTranslator
             return $this->zone($n->args[0]);
         }
 
-        return [['zone', $n instanceof E\Call && 'setTimezone' === $n->function && $argument instanceof E\Captured ? $argument->slot : null, true]];
+        return [['zone', $n instanceof E\Call && 'setTimezone' === $n->function && $argument instanceof E\Captured ? $argument->slot : null]];
     }
 
     protected function concat(E\Node $n): array
@@ -130,11 +130,6 @@ final class SqliteTranslator extends SqlTranslator
         return $value instanceof E\Captured || !$this->isDate($value) || $this->localType($value) === self::zoneless($sqlType)
             ? $parts
             : self::merge('eyrie_date(', $parts, null === self::zoneless($sqlType) ? ')' : ", '".self::zoneless($sqlType)."')");
-    }
-
-    private function isDate(E\Node $n): bool
-    {
-        return is_a($this->type($n) ?? '', \DateTimeInterface::class, true);
     }
 
     protected function databaseFunction(E\DatabaseFunction $n): array

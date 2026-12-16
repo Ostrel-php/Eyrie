@@ -63,6 +63,26 @@ jobs:
       - run: make install
       - run: make test-sqlite-lowest
 
+  mysql:
+    name: Tests (PHP 8.4, MySQL ${{ matrix.mysql }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ["8.4", "9.7"]
+    env:
+      PHP_VERSION: "8.4"
+      RUNTIME: fpm
+      MYSQL_VERSION: ${{ matrix.mysql }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - run: make up
+      - run: make test-mysql
+      - run: make down
+        if: always()
+
   tests:
     name: Tests (PHP ${{ matrix.php }}, ${{ matrix.runtime }})
     runs-on: ubuntu-latest

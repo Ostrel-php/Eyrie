@@ -1,10 +1,12 @@
 ---
 title: Migrações
 description: Gerar migrações SQL a partir das entidades, executá-las e verificar o banco de dados na CI.
-source_blob: 6f43f541cabf
+source_blob: 29e3c987af5e
 ---
 
 O Eyrie compara as entidades com o banco de dados e escreve a diferença como uma migração SQL. As entidades são a única descrição do esquema.
+
+Esta página mostra o SQL do PostgreSQL. O [MySQL](mysql.md#alterando-as-tabelas) e o [SQLite](sqlite.md#alterando-as-tabelas) têm seus próprios tipos e limites.
 
 ## Descrevendo as tabelas
 

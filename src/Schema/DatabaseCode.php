@@ -12,6 +12,7 @@ namespace Eyrie\Schema;
 
 use Eyrie\Database;
 use Eyrie\Exception\MigrationException;
+use Eyrie\Mapping\Trigger;
 
 /**
  * The functions and procedures of the `.sql` files, and the triggers of the entities, compared with the database.
@@ -50,8 +51,8 @@ final readonly class DatabaseCode
      */
     public function diff(array $structure, array $tables, string $migrations): array
     {
-        $files = $this->files();
-        $triggers = array_merge(...array_values(array_map(static fn (Table $table) => array_values($table->triggers), $tables)));
+        $files = self::files($this->directory);
+        $triggers = array_merge(...array_values(array_map(static fn (Table $table) => array_map(static fn (Trigger $trigger) => self::trigger($table->name, $trigger), array_values($table->triggers)), $tables)));
         preg_match_all('/CREATE\s+(?:OR\s+REPLACE\s+)?(FUNCTION|PROCEDURE|TRIGGER)\s+(?:"?\w+"?\.)?"?([\w$]+)"?/i', $migrations, $matches, \PREG_SET_ORDER);
         $created = array_map(static fn (array $match) => strtoupper($match[1]).' '.strtolower($match[2]), $matches);
         if ([] === $files && [] === $triggers && [] === $created) {
@@ -168,14 +169,28 @@ final readonly class DatabaseCode
         return $objects;
     }
 
-    /** @return array<string, string> SQL by path */
-    private function files(): array
+    private static function trigger(string $table, Trigger $trigger): string
     {
-        if (null === $this->directory || !is_dir($this->directory)) {
+        return \sprintf(
+            "CREATE OR REPLACE TRIGGER \"%s\" %s %s ON \"%s\"\n    FOR EACH %s%s EXECUTE FUNCTION %s();",
+            $trigger->name,
+            [] === $trigger->before ? 'AFTER' : 'BEFORE',
+            strtoupper(implode(' OR ', [...$trigger->before, ...$trigger->after])),
+            $table,
+            strtoupper($trigger->each),
+            null === $trigger->when ? '' : " WHEN ({$trigger->when})",
+            $trigger->function,
+        );
+    }
+
+    /** @return array<string, string> SQL by path */
+    public static function files(?string $directory): array
+    {
+        if (null === $directory || !is_dir($directory)) {
             return [];
         }
         $files = [];
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file instanceof \SplFileInfo && 'sql' === $file->getExtension()) {
                 $files[$file->getPathname()] = (string) file_get_contents($file->getPathname());
             }

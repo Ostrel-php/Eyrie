@@ -2,6 +2,18 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **MySQL 8.4 or later:** the same entities and closures, with the same meaning, such as texts compared exactly. `new Database(..., driver: 'mysql')`, a `mysql://` URL in Symfony, a `mysql` connection in Laravel (ADR 0024).
+- **Migrations for MySQL:** generated, checked, and run statement by statement. One that fails keeps what it did, and continues from the statement that failed once its file is fixed.
+- **Triggers, functions and procedures of MySQL:** kept in `.sql` files and followed by the migrations, as on PostgreSQL. `call()` returns their `OUT` and `INOUT` parameters.
+
+### Changed
+
+- The translated closures are compiled again after the update: clear and warm up the cache on deployment, as usual.
+
 ## [0.10.0] - 2026-12-16
 
 ### Added

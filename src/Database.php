@@ -17,9 +17,11 @@ use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\EntitySchema;
 use Eyrie\Schema\History;
+use Eyrie\Schema\MysqlSchema;
 use Eyrie\Schema\SchemaDiff;
 use Eyrie\Schema\SqliteSchema;
 use Eyrie\Sql\Dialect;
+use Eyrie\Sql\Mysql;
 use Eyrie\Sql\Postgres;
 use Eyrie\Sql\Renderer;
 use Eyrie\Sql\Sqlite;
@@ -51,6 +53,8 @@ final class Database
     private readonly Persister $persister;
     /** Depth of the running transaction() calls. */
     private int $depth = 0;
+    /** MySQL cancelled the whole transaction after a deadlock: a statement run before its end would be saved alone. */
+    private bool $isCancelled = false;
     /** Number of cursors opened by batches(): each one has its name. */
     private int $cursors = 0;
     /** @var array<int, bool> options of every statement */
@@ -59,7 +63,7 @@ final class Database
     /**
      * @param \PDO|(\Closure(): \PDO) $pdo    a closure creating the connection is called for the first statement, and lets a
      *                                        worker open it again when it is lost
-     * @param string                  $driver the one of the connection that the closure creates: `pgsql` or `sqlite`
+     * @param string                  $driver the one of the connection that the closure creates: `pgsql`, `mysql` or `sqlite`
      */
     public function __construct(
         \PDO|\Closure $pdo,
@@ -88,7 +92,8 @@ final class Database
         return match ($driver) {
             'pgsql' => new Postgres(),
             'sqlite' => new Sqlite(),
-            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
+            'mysql' => new Mysql(),
+            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL, MySQL and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
         };
     }
 
@@ -103,8 +108,8 @@ final class Database
      */
     public function from(string $class, ?string $function = null, array $arguments = []): Query
     {
-        if (null !== $function) {
-            $this->dialect->needsStoredCode('from(function: ...)');
+        if (null !== $function && 'pgsql' !== $this->dialect->driver()) {
+            throw new \LogicException('from(function: ...) needs PostgreSQL: the other databases have no function that returns rows');
         }
         /** @var Query<T, T> $query without select(), the results are the entities */
         $query = new Query($this, $class, $function, $arguments);
@@ -142,7 +147,15 @@ final class Database
             foreach ($tables as $table) {
                 [] === $table->triggers || throw new \LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
             }
-            $statements = new SchemaDiff([], $tables, [], new History(''))->required();
+            $statements = 'mysql' === $this->dialect->driver() ? MysqlSchema::create($tables) : new SchemaDiff([], $tables, [], new History(''))->required();
+        }
+        if ('mysql' === $this->dialect->driver()) {
+            if ($this->pdo->inTransaction()) {
+                throw new \LogicException('createTables() cannot run in a transaction: MySQL commits it when a table is created');
+            }
+            array_walk($statements, fn (string $sql) => $this->pdo->exec($sql));
+
+            return;
         }
         $this->transaction(static function (self $db) use ($statements): void {
             array_walk($statements, static fn (string $sql) => $db->pdo->exec($sql));
@@ -260,6 +273,9 @@ final class Database
      */
     public function call(string $procedure, mixed ...$arguments): array
     {
+        if ($this->dialect instanceof Mysql) {
+            return $this->dialect->call($this, $procedure, $arguments);
+        }
         $this->dialect->needsStoredCode('call()');
         $list = [];
         foreach (array_keys($arguments) as $name) {
@@ -299,6 +315,7 @@ final class Database
         try {
             null === $savepoint ? $pdo->beginTransaction() : $pdo->exec("SAVEPOINT $savepoint");
             $result = $work($this);
+            $this->checkTransaction();
             null === $savepoint ? $pdo->commit() : $pdo->exec("RELEASE SAVEPOINT $savepoint");
 
             return $result;
@@ -311,6 +328,14 @@ final class Database
             throw $e;
         } finally {
             --$this->depth;
+            $this->isCancelled = $this->isCancelled && 0 < $this->depth;
+        }
+    }
+
+    private function checkTransaction(): void
+    {
+        if ($this->isCancelled) {
+            throw new \PDOException('MySQL cancelled the transaction after a deadlock: run it again from its beginning');
         }
     }
 
@@ -401,12 +426,20 @@ final class Database
      */
     public function execute(string $sql, array $params): int
     {
-        return $this->run($sql, $params)->rowCount();
+        $statement = $this->run($sql, $params);
+        $count = $statement->rowCount();
+        if ('mysql' === $this->dialect->driver()) {
+            while ($statement->nextRowset()) { // a procedure may fail after its first result
+            }
+        }
+
+        return $count;
     }
 
     /** @param list<mixed> $params */
     private function run(string $sql, array $params): \PDOStatement
     {
+        $this->checkTransaction();
         $pdo = $this->connection();
         // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
         $this->statementOptions ??= 'pgsql' === $this->dialect->driver() ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
@@ -430,6 +463,7 @@ final class Database
             $statement->execute();
         } catch (\PDOException $e) {
             $this->suspect = true;
+            $this->isCancelled = 0 < $this->depth && '40001' === $e->getCode() && 'mysql' === $this->dialect->driver();
             throw $e;
         }
         $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);

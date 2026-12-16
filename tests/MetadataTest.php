@@ -23,6 +23,7 @@ use Eyrie\Mapping\PrimaryKey;
 use Eyrie\Mapping\ReferencedBy;
 use Eyrie\Mapping\ValueObject;
 use Eyrie\Mapping\Version;
+use Eyrie\Sql\Postgres;
 use Eyrie\Tests\Fixtures\Category;
 use Eyrie\Tests\Fixtures\Email;
 use Eyrie\Tests\Fixtures\Several\Invoice;
@@ -51,11 +52,11 @@ final class MetadataTest extends TestCase
             /** @var list<string>|null */
             public ?array $tags = null;
         };
-        self::assertNull(Hydrator::for($entity::class)([1, null])->tags);
+        self::assertNull(Hydrator::for($entity::class, new Postgres())([1, null])->tags);
 
         $this->expectException(MappingException::class);
         $this->expectExceptionMessageMatches('/::\$tags: the column does not hold JSON/');
-        Hydrator::for($entity::class)([1, '{a,b}']);
+        Hydrator::for($entity::class, new Postgres())([1, '{a,b}']);
     }
 
     /** @return iterable<string, array{object, string}> */

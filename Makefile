@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -21,7 +21,7 @@ up: ## Start the database and the runtime (RUNTIME=fpm|frankenphp|frankenphp-wor
 	$(DC) up --detach --build --wait db $(UP_SERVICES)
 
 down: ## Stop the stack
-	$(DC) down --remove-orphans
+	$(DC) --profile '*' down --remove-orphans
 
 install: ## Install Composer dependencies
 	$(DC) run --rm --no-deps php composer install --no-interaction --no-progress
@@ -56,6 +56,10 @@ test: ## Run the test suite in the runtime container
 
 test-sqlite: ## Run the test suite on SQLite, in the version of PHP
 	$(DC) exec -T --user $(UID):$(GID) --env DB_DSN=sqlite::memory: $(RUNTIME) vendor/bin/phpunit
+
+test-mysql: ## Run the test suite on MySQL (MYSQL_VERSION=8.4|9.7)
+	$(DC) up --detach --wait mysql
+	$(DC) exec -T --user $(UID):$(GID) --env DB_DSN='mysql:host=mysql;dbname=eyrie;charset=utf8mb4' --env DB_USER=root --env DB_PASSWORD=eyrie $(RUNTIME) vendor/bin/phpunit $(TEST_ARGS)
 
 # The image of Debian 12 has the lowest supported version of SQLite, and no pdo_pgsql extension
 test-sqlite-lowest: ## Run the database tests on SQLite 3.40

@@ -162,12 +162,12 @@ See [ADR 0022](adr/0022-sqlite.md):
 
 ## Version 0.11.0: MySQL
 
-Planned, see [ADR 0024](adr/0024-mysql.md):
+See [ADR 0024](adr/0024-mysql.md):
 
-- [ ] Queries and writes on MySQL 8.4 and 9.7, with the meaning they have on PostgreSQL
-- [ ] Generated migrations, which continue where they failed
-- [ ] Triggers, functions and procedures
-- [ ] The integration tests on the three databases in CI
+- [x] Queries and writes on MySQL 8.4 and 9.7, with the meaning they have on PostgreSQL
+- [x] Generated migrations, which continue where they failed
+- [x] Triggers, functions and procedures
+- [x] The integration tests on the three databases in CI
 
 ## Version 0.12.0: MariaDB
 

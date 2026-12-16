@@ -21,7 +21,7 @@ final class TestKernel extends Kernel
     use MicroKernelTrait;
 
     /** @param list<string> $paths */
-    public function __construct(private readonly array $paths, bool $debug = true, private readonly string $host = 'db', private readonly ?string $url = null)
+    public function __construct(private readonly array $paths, bool $debug = true, private readonly string $url = '')
     {
         parent::__construct('test', $debug);
     }
@@ -39,7 +39,7 @@ final class TestKernel extends Kernel
 
     public function getCacheDir(): string
     {
-        return sys_get_temp_dir().'/eyrie-symfony-'.getmypid().'/'.md5(implode(',', [$this->host, $this->url, ...$this->paths])).($this->debug ? '-debug' : '');
+        return sys_get_temp_dir().'/eyrie-symfony-'.getmypid().'/'.md5(implode(',', [$this->url, ...$this->paths])).($this->debug ? '-debug' : '');
     }
 
     public function getLogDir(): string
@@ -51,7 +51,7 @@ final class TestKernel extends Kernel
     {
         $container->extension('framework', ['test' => true, 'secret' => 'test', 'http_method_override' => false]);
         $container->extension('eyrie', [
-            'url' => $this->url ?? \sprintf('postgresql://%s:%s@%s:5432/eyrie', getenv('DB_USER') ?: 'eyrie', getenv('DB_PASSWORD') ?: 'eyrie', $this->host),
+            'url' => $this->url,
             'paths' => $this->paths,
             'ignored_tables' => ['ignored_*'],
             'ignored_columns' => ['users.ignored_*'],

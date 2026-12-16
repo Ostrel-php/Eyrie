@@ -90,6 +90,9 @@ final readonly class Migrations
      */
     public function run(?\Closure $onRun = null): array
     {
+        if ('mysql' === $this->db->dialect->driver()) {
+            return $this->runOnMysql($onRun);
+        }
         $sqlite = $this->isSqlite();
         if ($sqlite) { // it has a single writer
             $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" TEXT PRIMARY KEY, "checksum" TEXT NOT NULL, "run_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT');
@@ -121,12 +124,22 @@ final readonly class Migrations
      * The migrations by name, in order. `changed`: the file is not the one that was run. `missing`: it was run and has
      * no file, such as a migration of another branch.
      *
-     * @return array<string, 'run'|'pending'|'changed'|'missing'>
+     * `failed`, on MySQL: the statements before the one that failed are kept, and run() continues from it.
+     *
+     * @return array<string, 'run'|'pending'|'changed'|'missing'|'failed'>
      */
     public function status(): array
     {
-        $run = [];
-        if (null !== ($this->db->fetchAll($this->isSqlite() ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?" : 'SELECT to_regclass(?)::text', [self::TABLE])[0][0] ?? null)) {
+        $run = $failed = [];
+        $exists = match ($this->db->dialect->driver()) {
+            'sqlite' => "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            'mysql' => 'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            default => 'SELECT to_regclass(?)::text',
+        };
+        if (null !== ($this->db->fetchAll($exists, [self::TABLE])[0][0] ?? null)) {
+            if ('mysql' === $this->db->dialect->driver()) {
+                $failed = array_column($this->db->fetchAll('SELECT "name" FROM "'.self::TABLE.'" WHERE "done" IS NOT NULL', []), 0, 0);
+            }
             foreach ($this->db->fetchAll('SELECT "name", "checksum" FROM "'.self::TABLE.'"', []) as [$name, $checksum]) {
                 $run[(string) $name] = $checksum;
             }
@@ -134,7 +147,8 @@ final readonly class Migrations
         $states = array_fill_keys(array_keys($run), 'missing');
         foreach (glob($this->directory.'/*.sql') ?: [] as $path) {
             $name = basename($path, '.sql');
-            $states[$name] = match ($run[$name] ?? null) {
+            $states[$name] = match (isset($failed[$name]) ? false : $run[$name] ?? null) {
+                false => 'failed',
                 null => 'pending',
                 self::checksum($this->read($name)) => 'run',
                 default => 'changed',
@@ -165,10 +179,14 @@ final readonly class Migrations
     {
         $expected = $this->expected();
         $migrations = $this->generated();
-        preg_match_all('/(?:CREATE TABLE|RENAME TO) "([^"]+)"/', $migrations, $matches);
+        preg_match_all('/(?:CREATE TABLE|RENAME TO) ["`]([^"`]+)["`]/', $migrations, $matches);
         $created = array_values(array_unique($matches[1]));
         $compared = fn (string $table): bool => self::TABLE !== $table && !self::matches($this->ignoredTables, $table);
-        $database = $this->isSqlite() ? new SqliteSchema($this->db) : new DatabaseSchema($this->db);
+        $database = match ($this->db->dialect->driver()) {
+            'sqlite' => new SqliteSchema($this->db),
+            'mysql' => new MysqlSchema($this->db),
+            default => new DatabaseSchema($this->db),
+        };
         $names = array_values(array_filter(array_unique([...array_keys($expected), ...$created, ...($everyTable ? $database->names() : [])]), $compared));
         $expected = array_filter($expected, $compared, \ARRAY_FILTER_USE_KEY);
         if ($database instanceof SqliteSchema) {
@@ -177,6 +195,13 @@ final readonly class Migrations
             }
 
             return ['code' => []] + $database->compare($expected, $names, $created, new History($migrations), fn (string $table, string $column) => self::matches($this->ignoredColumns, $table.'.'.$column));
+        }
+        if ($database instanceof MysqlSchema) {
+            $sql = str_replace('`', '"', $migrations);
+            $diff = $database->compare($expected, $names, $created, new History($sql), fn (string $table, string $column) => self::matches($this->ignoredColumns, $table.'.'.$column));
+            $code = new MysqlCode($this->db, $this->functions, $this->ignoredFunctions)->diff($expected, $sql);
+
+            return ['required' => [...$diff['required'], ...$code['required']], 'code' => $code['removed']] + $diff;
         }
         $actual = $database->tables($names);
         $ignored = fn (Table $table): array => array_filter(array_keys($table->columns), fn (string $column) => self::matches($this->ignoredColumns, $table->name.'.'.$column));
@@ -224,6 +249,67 @@ final readonly class Migrations
         $tables = EntitySchema::fromPaths(array_filter($this->paths, file_exists(...)));
 
         return [] !== $tables ? $tables : throw new MigrationException('No entity found in '.implode(', ', $this->paths));
+    }
+
+    /**
+     * MySQL commits after each CREATE or ALTER: the statements are run one by one, and the number of the ones that succeeded
+     * is kept with a hash of them, until the last one.
+     *
+     * @param (\Closure(string): void)|null $onRun
+     *
+     * @return list<string>
+     */
+    private function runOnMysql(?\Closure $onRun): array
+    {
+        $this->db->fetchAll("SELECT GET_LOCK(CONCAT('eyrie ', SHA2(DATABASE(), 224)), -1)", []);
+        try {
+            $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" VARCHAR(255) COLLATE utf8mb4_0900_bin PRIMARY KEY, "checksum" CHAR(64) NOT NULL, "done" INT NULL, "run_at" DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6))');
+            $run = [];
+            foreach ($this->status() as $name => $state) {
+                $name = (string) $name;
+                if ('changed' === $state) {
+                    throw new MigrationException("The migration $name was changed after it was run: restore it, and write the change in a new migration");
+                }
+                if ('pending' === $state || 'failed' === $state) {
+                    $this->runStatements($name);
+                    $run[] = $name;
+                    null === $onRun || $onRun($name);
+                }
+            }
+
+            return $run;
+        } finally {
+            $this->db->fetchAll("SELECT RELEASE_LOCK(CONCAT('eyrie ', SHA2(DATABASE(), 224)))", []);
+        }
+    }
+
+    private function runStatements(string $name): void
+    {
+        $sql = $this->read($name);
+        $statements = Statements::split($sql);
+        if ([] === $statements) {
+            throw new MigrationException("The migration $name only has comments: complete it, or delete it");
+        }
+        $count = \count($statements);
+        [$done, $checksum] = $this->db->fetchAll('SELECT "done", "checksum" FROM "'.self::TABLE.'" WHERE "name" = ?', [$name])[0] ?? [0, null];
+        $done = (int) $done;
+        $hash = static fn (int $done): string => self::checksum(implode(";\n", \array_slice($statements, 0, $done)));
+        if (null !== $checksum && $checksum !== $hash($done)) {
+            throw new MigrationException("The migration $name failed after $done statement(s), which MySQL kept: they must stay as they were in its file");
+        }
+        $save = fn (?int $done, string $checksum): int => $this->db->execute('INSERT INTO "'.self::TABLE.'" ("name", "checksum", "done") VALUES (?, ?, ?) AS new ON DUPLICATE KEY UPDATE "checksum" = new."checksum", "done" = new."done"', [$name, $checksum, $done]);
+        for (; $done < $count; ++$done) {
+            $save($done, $hash($done)); // before the statement: this process may be stopped while it runs
+            try {
+                // not prepared: a label of a procedure looks like a parameter; every result is read, the last one may be an error
+                $result = $this->db->pdo->query($statements[$done]);
+                while (false !== $result && $result->nextRowset()) {
+                }
+            } catch (\PDOException $e) {
+                throw new MigrationException(\sprintf('The migration %s failed at its statement %d of %d: %s%s. MySQL keeps the ones before it: fix the file from this statement, then run it again', $name, $done + 1, $count, $e->getMessage(), 1419 === ($e->errorInfo[1] ?? null) ? '. With its binary log, MySQL only lets an administrator create a trigger or a function, unless log_bin_trust_function_creators is on' : ''), previous: $e);
+            }
+        }
+        $save(null, self::checksum($sql));
     }
 
     /** @param list<string> $patterns */

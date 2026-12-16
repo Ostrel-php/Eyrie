@@ -110,8 +110,8 @@ final class GroupsIntegrationTest extends TestCase
             ->take(10)
             ->toSql();
 
-        self::isSqlite() || self::assertSame('SELECT * FROM (SELECT t0."user_id", SUM((t0."amount" * ?)) FROM "orders" t0 WHERE (t0."placed_at" >= ?) GROUP BY 1) AS g (c0, c1) WHERE (g.c1 > ?) ORDER BY g.c1 DESC, g.c0 ASC LIMIT 10', $sql);
-        self::assertSame([2, '2026-01-01 00:00:00.000000+00:00', 10], $params);
+        !self::isPostgres() || self::assertSame('SELECT * FROM (SELECT t0."user_id", SUM((t0."amount" * ?)) FROM "orders" t0 WHERE (t0."placed_at" >= ?) GROUP BY 1) AS g (c0, c1) WHERE (g.c1 > ?) ORDER BY g.c1 DESC, g.c0 ASC LIMIT 10', $sql);
+        self::assertSame([2, '2026-01-01 00:00:00.000000'.(self::isMysql() ? '' : '+00:00'), 10], $params);
     }
 
     /** @return iterable<string, array{\Closure(OrderSummary): mixed, string}> */

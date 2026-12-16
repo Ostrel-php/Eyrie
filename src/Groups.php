@@ -119,7 +119,7 @@ final class Groups
     {
         [$sql, $params, $plan, $slots, $keyType] = $this->compile();
         /** @var list<S> $results */
-        $results = Hydrator::project($this->db->iterate($sql, $params), $plan, $slots, $keyType);
+        $results = Hydrator::project($this->db->iterate($sql, $params), $plan, $slots, $this->db->dialect, $keyType);
 
         return $results;
     }
@@ -134,24 +134,28 @@ final class Groups
     private function compile(): array
     {
         [$sql, $params, $plan, $slots, $keyType] = ($this->rows)();
-        $order = '1';
-        if ([] !== $this->wheres || [] !== $this->orders) {
+        $dialect = $this->db->dialect;
+        $order = '';
+        if ([] !== $this->wheres || [] !== $this->orders || 'mysql' === $dialect->driver()) { // MySQL cannot set apart the null of a column given by its position
             // the results are named, so that each aggregate is written once, with its parameters
             $results = SqlTranslator::results($plan, $keyType);
             $columns = 1 + \count(array_filter($plan['args'], static fn (array $argument) => 'c' === $argument[0]));
-            $sql = 'SELECT * FROM '.$this->db->dialect->subquery($sql, 'g', array_map(static fn (int $i) => 'c'.$i, range(0, $columns - 1)));
+            $sql = 'SELECT * FROM '.$dialect->subquery($sql, 'g', array_map(static fn (int $i) => 'c'.$i, range(0, $columns - 1)));
             foreach ($this->wheres as $i => $predicate) {
                 $sql .= 0 === $i ? ' WHERE ' : ' AND ';
                 $this->render($predicate, 'where', $results, $sql, $params);
             }
-            $order = '';
             foreach ($this->orders as [$key, $direction]) {
-                $this->render($key, 'order', $results, $order, $params);
-                $order .= $this->db->dialect->direction(\SortDirection::Descending === $direction, true).', ';
+                $value = '';
+                $own = [];
+                $this->render($key, 'order', $results, $value, $own);
+                $order .= $dialect->sort($value, $own, \SortDirection::Descending === $direction, true, $params).', ';
             }
-            $order .= 'g.c0';
+            $order .= $dialect->sort('g.c0', [], false, true, $params);
+        } else {
+            $order = $dialect->sort('1', [], false, true, $params);
         }
-        $sql .= ' ORDER BY '.$order.$this->db->dialect->direction(false, true).$this->db->dialect->page($this->limit, $this->offset);
+        $sql .= ' ORDER BY '.$order.$dialect->page($this->limit, $this->offset);
 
         return [$sql, $params, $plan, $slots, $keyType];
     }

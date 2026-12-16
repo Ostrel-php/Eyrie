@@ -12,6 +12,7 @@ namespace Eyrie\Tests;
 
 use Eyrie\Database;
 use Eyrie\QueryLogger;
+use Eyrie\Schema\EntitySchema;
 
 abstract class TestCase extends \PHPUnit\Framework\TestCase
 {
@@ -32,18 +33,75 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         return str_starts_with((string) getenv('DB_DSN'), 'sqlite:');
     }
 
-    /** @param bool $seeded with the rows of docker/postgres/init.sql */
-    protected static function database(?QueryLogger $logger = null, bool $seeded = true): Database
+    protected static function isPostgres(): bool
+    {
+        return str_starts_with((string) getenv('DB_DSN'), 'pgsql:');
+    }
+
+    protected static function isMysql(): bool
+    {
+        return str_starts_with((string) getenv('DB_DSN'), 'mysql:');
+    }
+
+    private static function connection(): \PDO
     {
         if (false === $dsn = getenv('DB_DSN')) {
             self::markTestSkipped('DB_DSN missing: run with make test');
         }
-        $database = new Database(new \PDO($dsn, getenv('DB_USER') ?: null, getenv('DB_PASSWORD') ?: null), static::cacheDir(), logger: $logger);
-        if ($seeded && self::isSqlite()) {
-            $database->createTables([\dirname(__DIR__).'/app']);
+
+        return \PDO::connect($dsn, getenv('DB_USER') ?: null, getenv('DB_PASSWORD') ?: null, self::isMysql() ? [\Pdo\Mysql::ATTR_FOUND_ROWS => true] : []);
+    }
+
+    /**
+     * Creates the tables of entities for a test, which rolls its transaction back. On MySQL, they are created again by
+     * another connection: this one would commit.
+     */
+    protected static function tables(Database $database, string ...$paths): void
+    {
+        if (!self::isMysql()) {
+            $database->createTables($paths);
+
+            return;
+        }
+        $other = new Database(self::connection(), static::cacheDir());
+        $other->pdo->exec('SET SESSION foreign_key_checks = 0');
+        foreach (array_keys(EntitySchema::fromPaths($paths)) as $table) {
+            $other->pdo->exec("DROP TABLE IF EXISTS `$table`");
+        }
+        $other->createTables($paths);
+    }
+
+    /** The database of the bridges: the one of the tests, or PostgreSQL when it is in memory. */
+    protected static function url(): string
+    {
+        return self::isMysql() ? \sprintf('mysql://%s:%s@mysql/eyrie?serverVersion=8.4', getenv('DB_USER'), getenv('DB_PASSWORD')) : \sprintf('postgresql://%s:%s@db:5432/eyrie', getenv('DB_USER') ?: 'eyrie', getenv('DB_PASSWORD') ?: 'eyrie');
+    }
+
+    /** Closes the connection on the side of the server. */
+    protected static function disconnect(Database $database): void
+    {
+        try {
+            $database->fetchAll(self::isMysql() ? 'KILL CONNECTION_ID()' : 'SELECT pg_terminate_backend(pg_backend_pid())', []);
+        } catch (\PDOException) {
+        }
+    }
+
+    /** Whether the tables and the rows of the application are in MySQL, for every test of the process. */
+    private static bool $isFilled = false;
+
+    /** @param bool $seeded with the rows of docker/postgres/init.sql */
+    protected static function database(?QueryLogger $logger = null, bool $seeded = true): Database
+    {
+        $database = new Database(self::connection(), static::cacheDir(), logger: $logger);
+        if ($seeded && (self::isSqlite() || (self::isMysql() && !self::$isFilled))) {
+            self::tables($database, \dirname(__DIR__).'/app');
+            self::$isFilled = true;
             preg_match_all('/^INSERT INTO .*?;$/ms', (string) file_get_contents(\dirname(__DIR__).'/docker/postgres/init.sql'), $rows);
-            // the dates as Eyrie stores them: their order is the one of the texts
-            $database->pdo->exec((string) preg_replace("/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\+00'/", "'$1.000000+00:00'", implode("\n", $rows[0])));
+            // the dates as Eyrie stores them
+            $date = self::isSqlite() ? "'$1.000000+00:00'" : "'$1'";
+            foreach ($rows[0] as $sql) {
+                $database->pdo->exec((string) preg_replace("/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\+00'/", $date, $sql));
+            }
         }
 
         return $database;
@@ -51,7 +109,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
 
     protected static function needsPostgres(string $reason = 'PostgreSQL only'): void
     {
-        if (!str_starts_with((string) getenv('DB_DSN'), 'pgsql:')) {
+        if (!self::isPostgres()) {
             self::markTestSkipped($reason);
         }
     }

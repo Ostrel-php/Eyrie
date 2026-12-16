@@ -13,6 +13,7 @@ namespace Eyrie;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Sql\Dialect;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -22,7 +23,7 @@ use Eyrie\Sql\SqlTranslator;
  */
 final class Hydrator
 {
-    /** @var array<class-string, \Closure(list<int|float|string|bool|null>): object> bounded by the number of entities */
+    /** @var array<string, array<class-string, \Closure(list<int|float|string|bool|null>): object>> by driver and class, bounded by the number of entities */
     private static array $hydrators = [];
     /** @var array<string, \Closure(list<int|float|string|bool|null>, int, bool=): ?object> bounded by the number of properties holding a value object */
     private static array $objects = [];
@@ -36,9 +37,9 @@ final class Hydrator
      *
      * @return \Closure(list<int|float|string|bool|null>): T
      */
-    public static function for(string $class): \Closure
+    public static function for(string $class, Dialect $dialect): \Closure
     {
-        return self::$hydrators[$class] ??= self::build(Metadata::for($class));
+        return self::$hydrators[$dialect->driver()][$class] ??= self::build(Metadata::for($class), $dialect);
     }
 
     /**
@@ -164,7 +165,7 @@ final class Hydrator
      *
      * @return list<mixed>
      */
-    public static function project(iterable $rows, array $plan, array $slots, ?string $keyType = null): array
+    public static function project(iterable $rows, array $plan, array $slots, Dialect $dialect, ?string $keyType = null): array
     {
         $out = [];
         foreach ($rows as $row) {
@@ -179,7 +180,7 @@ final class Hydrator
                     continue;
                 }
                 if ('o' === $arg[0]) {
-                    $values[$key] = self::object($arg[2], $arg[3])($row, $arg[1], $arg[4]);
+                    $values[$key] = self::object($arg[2], $arg[3], $dialect)($row, $arg[1], $arg[4]);
                     continue;
                 }
                 $value = $row[$arg[1]];
@@ -229,13 +230,13 @@ final class Hydrator
      *
      * @return \Closure(list<int|float|string|bool|null>, int, bool=): ?object
      */
-    private static function object(string $entity, string $path): \Closure
+    private static function object(string $entity, string $path, Dialect $dialect): \Closure
     {
-        return self::$objects["$entity.$path"] ??= self::buildObject(Metadata::for($entity), $path);
+        return self::$objects["{$dialect->driver()} $entity.$path"] ??= self::buildObject(Metadata::for($entity), $path, $dialect);
     }
 
     /** @return \Closure(list<int|float|string|bool|null>, int, bool=): ?object */
-    private static function buildObject(Metadata $meta, string $path): \Closure
+    private static function buildObject(Metadata $meta, string $path, Dialect $dialect): \Closure
     {
         ['class' => $class, 'nullable' => $nullable, 'properties' => $properties, 'required' => $required] = $meta->objects[$path];
         $r = new \ReflectionClass($class);
@@ -244,8 +245,8 @@ final class Hydrator
         $values = $objects = [];
         foreach ($properties as $property) {
             isset($fields[$property])
-                ? $values[$property] = [$fields[$property], $meta->fields["$path.$property"]['type']]
-                : $objects[$property] = [self::position($meta, "$path.$property") - self::position($meta, $path), self::object($meta->class, "$path.$property")];
+                ? $values[$property] = [$fields[$property], $dialect->type($meta->fields["$path.$property"]['type'], $meta->fields["$path.$property"]['sqlType'])]
+                : $objects[$property] = [self::position($meta, "$path.$property") - self::position($meta, $path), self::object($meta->class, "$path.$property", $dialect)];
         }
         $hooks = [] !== self::hooked($class);
         $hydrate = static function (array $row, int $start, bool $missing = false) use ($r, $nullable, $required, $values, $objects, $class, $hooks): ?object {
@@ -278,18 +279,18 @@ final class Hydrator
         return \Closure::bind($hydrate, null, $class);
     }
 
-    private static function build(Metadata $meta): \Closure
+    private static function build(Metadata $meta, Dialect $dialect): \Closure
     {
         $r = new \ReflectionClass($meta->class);
         $names = array_keys($meta->fields);
-        $types = array_column($meta->fields, 'type');
+        $types = array_map(static fn (array $field) => $dialect->type($field['type'], $field['sqlType']), array_values($meta->fields));
         $hooked = array_intersect_key(self::hooked($meta->class), $meta->fields);
         $props = array_filter(array_diff($names, array_keys($hooked)), static fn (string $name) => !str_contains($name, '.'));
         $hooked = array_combine(array_map(static fn (string $name) => (int) array_search($name, $names, true), array_keys($hooked)), $hooked);
         $objects = [];
         foreach (array_keys($meta->objects) as $property) {
             if (!str_contains($property, '.')) {
-                $objects[$property] = [self::position($meta, $property), self::object($meta->class, $property)];
+                $objects[$property] = [self::position($meta, $property), self::object($meta->class, $property, $dialect)];
             }
         }
         // the relations of the primary key, whose columns come after the fields

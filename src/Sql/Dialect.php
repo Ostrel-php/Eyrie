@@ -49,8 +49,24 @@ interface Dialect
      */
     public function statement(string $sql, array $params): string;
 
-    /** The condition on a value, written after it, with the parameter of list(). */
-    public function in(): string;
+    /** The type that reads a value into a property: see Converter::fromDb(). */
+    public function type(string $phpType, ?string $sqlType): string;
+
+    /** The parameter compared with a JSON column. */
+    public function json(): string;
+
+    /** The name of a time zone of PHP, as the database reads it. */
+    public function zone(\DateTimeZone $zone): string;
+
+    /** A parameter given to a function that expects an integer. */
+    public function integer(): string;
+
+    /**
+     * The condition on a value, written after it, with the parameter of list().
+     *
+     * @param array<mixed> $values the ones given to list()
+     */
+    public function in(array $values): string;
 
     /**
      * The values of in(), in a single parameter: no limit on their number, and the same SQL for every number.
@@ -77,19 +93,39 @@ interface Dialect
     public function subquery(string $select, string $alias, array $columns): string;
 
     /**
-     * The direction of a sort, where null comes after every value.
+     * An item of ORDER BY, where null comes after every value.
      *
-     * @param bool $nullable whether the sorted value can be null
+     * @param list<mixed> $own      the parameters of the sorted value
+     * @param bool        $nullable whether it can be null
+     * @param list<mixed> $params
      */
-    public function direction(bool $descending, bool $nullable): string;
+    public function sort(string $sql, array $own, bool $descending, bool $nullable, array &$params): string;
+
+    /** The average of a column, as a floating point number. */
+    public function average(string $sql): string;
+
+    /** The condition on the keys of rows to change, from a query that may read the same table. */
+    public function among(string $keys, string $select): string;
+
+    /** Whether the condition of a statement that changes a table cannot read this table. */
+    public function refusesItself(string $where, string $table): bool;
 
     public function page(?int $limit, int $offset): string;
 
     /** The clause that locks the rows of a SELECT. */
     public function lock(bool $skipLocked): string;
 
-    /** The number of rows inserted at once by a statement that returns their keys. */
+    /** The number of rows inserted at once by a statement that gives their keys. */
     public function insertedRows(int $columns): int;
+
+    /** Whether INSERT and UPDATE return the columns that the database computed. */
+    public function returns(): bool;
+
+    /** What follows INSERT INTO for a row of default values. */
+    public function defaults(): string;
+
+    /** The statement that adds the links that do not exist, with two parameters for each. */
+    public function link(string $table, string $column, string $targetColumn, int $count): string;
 
     public function maxParameters(): int;
 

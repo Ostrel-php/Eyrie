@@ -58,8 +58,8 @@ final readonly class SqliteSchema
         return [self::definition($table, $table->name, array_map(self::foreignKey(...), $table->foreignKeys)), ...array_values(self::indexes($table))];
     }
 
-    /** A key that a sequence numbers is numbered by SQLite, which has no sequence. */
-    private static function numberKeys(Table $table): void
+    /** A key that a sequence numbers is numbered by the database itself, when it has no sequence. */
+    public static function numberKeys(Table $table, string $database = 'SQLite'): void
     {
         foreach ($table->columns as $name => $column) {
             if (1 === preg_match('/^nextval\(/i', $column->default ?? '')) {

@@ -44,7 +44,30 @@ final class Postgres implements Dialect
         return $sql;
     }
 
-    public function in(): string
+    public function type(string $phpType, ?string $sqlType): string
+    {
+        return $phpType;
+    }
+
+    public function json(): string
+    {
+        return '?';
+    }
+
+    /** PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does. */
+    public function zone(\DateTimeZone $zone): string
+    {
+        $name = $zone->getName();
+
+        return 1 === preg_match('/^[+-]\d/', $name) ? strtr($name, '+-', '-+') : $name;
+    }
+
+    public function integer(): string
+    {
+        return 'CAST(? AS INTEGER)';
+    }
+
+    public function in(array $values): string
     {
         return ' = ANY(?)';
     }
@@ -68,9 +91,26 @@ final class Postgres implements Dialect
         return "($select) AS $alias (".implode(', ', $columns).')';
     }
 
-    public function direction(bool $descending, bool $nullable): string
+    public function sort(string $sql, array $own, bool $descending, bool $nullable, array &$params): string
     {
-        return $descending ? ' DESC' : ' ASC';
+        array_push($params, ...$own);
+
+        return $sql.($descending ? ' DESC' : ' ASC');
+    }
+
+    public function average(string $sql): string
+    {
+        return "AVG($sql)";
+    }
+
+    public function among(string $keys, string $select): string
+    {
+        return "($keys) IN ($select)";
+    }
+
+    public function refusesItself(string $where, string $table): bool
+    {
+        return false;
     }
 
     public function page(?int $limit, int $offset): string
@@ -87,6 +127,21 @@ final class Postgres implements Dialect
     public function insertedRows(int $columns): int
     {
         return intdiv($this->maxParameters(), max(1, $columns));
+    }
+
+    public function returns(): bool
+    {
+        return true;
+    }
+
+    public function defaults(): string
+    {
+        return 'DEFAULT VALUES';
+    }
+
+    public function link(string $table, string $column, string $targetColumn, int $count): string
+    {
+        return \sprintf('INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING', $table, $column, $targetColumn, implode(', ', array_fill(0, $count, '(?, ?)')));
     }
 
     /** The parameters of a statement are numbered with 16 bits. */

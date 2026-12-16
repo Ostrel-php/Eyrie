@@ -14,6 +14,7 @@ use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\Dialect;
+use Eyrie\Sql\Mysql;
 
 /**
  * Writes entities by primary key. Stateless: only the given entities are written.
@@ -194,7 +195,7 @@ final readonly class Persister
         $keys = array_values(array_diff($meta->keys, array_keys($meta->relations)));
         $returned = [...$keys, ...$meta->generated];
         $sql = [] === $columns
-            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES', $meta->table)
+            ? \sprintf('INSERT INTO "%s" %s', $meta->table, $this->db->dialect->defaults())
             : \sprintf('INSERT INTO "%s" ("%s") VALUES %s', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)));
         $params = [];
         foreach ($batch as [, $row]) {
@@ -205,17 +206,66 @@ final readonly class Persister
 
             return;
         }
+        if (!$this->db->dialect->returns()) {
+            $this->insertNumbered($meta, $batch, $sql, $params);
+
+            return;
+        }
         // in the order of the values: see Dialect::insertedRows()
         $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($returned, $meta), $params);
         foreach ($batch as $i => [$entity]) {
             $row = $rows[$i] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
-            self::assign($entity, $meta, \array_slice($row, \count($keys)));
+            $this->assign($entity, $meta, \array_slice($row, \count($keys)));
             foreach ($keys as $k => $property) {
                 if (!\array_key_exists($property, Hydrator::values($entity))) {
-                    Hydrator::assign($entity, $property, Converter::fromDb($row[$k], $meta->fields[$property]['type']));
+                    Hydrator::assign($entity, $property, $this->fromDb($row[$k], $meta, $property));
                 }
             }
         }
+    }
+
+    /**
+     * Without RETURNING: the database only tells the first key that it numbered, and the others follow it.
+     *
+     * @param list<array{0: object, 1: array<string, mixed>}> $batch
+     * @param list<mixed>                                     $params
+     */
+    private function insertNumbered(Metadata $meta, array $batch, string $sql, array $params): void
+    {
+        $missing = array_values(array_filter($meta->keys, static fn (string $property) => isset($meta->fields[$property]) && !\array_key_exists($property, Hydrator::values($batch[0][0]))));
+        $refused = static fn () => new \LogicException("{$meta->class}::\${$missing[0]} has no value: MySQL only tells the keys that it numbers, give the other ones in PHP");
+        if (1 < \count($missing) || ([] !== $missing && 'int' !== $meta->fields[$missing[0]]['type'])) {
+            throw $refused();
+        }
+        $this->db->execute($sql, $params);
+        if ([] !== $missing) {
+            [$first, $step] = $this->db->dialect instanceof Mysql ? $this->db->dialect->numbered() : [0, 1];
+            foreach ($batch as $i => [$entity]) {
+                Hydrator::assign($entity, $missing[0], 0 < $first ? $first + $i * $step : throw $refused());
+            }
+        }
+        if ([] !== $meta->generated) {
+            foreach ($batch as [$entity]) {
+                $this->assign($entity, $meta, $this->computed($entity, $meta));
+            }
+        }
+    }
+
+    /**
+     * The values that the database computed for an entity, read after it was written.
+     *
+     * @return list<int|float|string|bool|null>
+     */
+    private function computed(object $entity, Metadata $meta): array
+    {
+        [$where, $params] = $this->identity($entity, $meta, null);
+
+        return $this->db->fetchAll(\sprintf('SELECT %s FROM "%s" WHERE %s', self::returning($meta->generated, $meta), $meta->table, $where), $params)[0] ?? [];
+    }
+
+    private function fromDb(int|float|string|bool|null $value, Metadata $meta, string $property): mixed
+    {
+        return Converter::fromDb($value, $this->db->dialect->type($meta->fields[$property]['type'], $meta->fields[$property]['sqlType']));
     }
 
     /**
@@ -245,12 +295,15 @@ final readonly class Persister
         [$where, $params] = $this->identity($entity, $meta, $version);
         $sql = \sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where);
         $params = [...array_values($row), ...$params];
-        if ([] === $meta->generated) {
+        if ([] === $meta->generated || !$this->db->dialect->returns()) {
             $updated = $this->db->execute($sql, $params);
+            if ([] !== $meta->generated && 0 < $updated) {
+                $this->assign($entity, $meta, $this->computed($entity, $meta));
+            }
         } else {
             $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($meta->generated, $meta), $params);
             $updated = \count($rows);
-            self::assign($entity, $meta, $rows[0] ?? []);
+            $this->assign($entity, $meta, $rows[0] ?? []);
         }
         if (null !== $version) {
             if (0 === $updated) {
@@ -290,10 +343,7 @@ final readonly class Persister
             foreach ($chunk as $target) {
                 array_push($params, $id, $this->target($target, $relation));
             }
-            $added += $this->db->execute(\sprintf(
-                'INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING',
-                $relation['table'], $relation['column'], $relation['targetColumn'], implode(', ', array_fill(0, \count($chunk), '(?, ?)')),
-            ), $params);
+            $added += $this->db->execute($this->db->dialect->link($relation['table'], $relation['column'], $relation['targetColumn'], \count($chunk)), $params);
         }
 
         return $added;
@@ -307,9 +357,11 @@ final readonly class Persister
      */
     public function unlink(object $entity, array $relation, array $targets): int
     {
+        $keys = array_map(fn (object $target) => $this->target($target, $relation), $targets);
+
         return $this->db->execute(
-            \sprintf('DELETE FROM "%s" WHERE "%s" = ? AND "%s"%s', $relation['table'], $relation['column'], $relation['targetColumn'], $this->db->dialect->in()),
-            [$this->id($entity), $this->db->dialect->list(array_map(fn (object $target) => $this->target($target, $relation), $targets))],
+            \sprintf('DELETE FROM "%s" WHERE "%s" = ? AND "%s"%s', $relation['table'], $relation['column'], $relation['targetColumn'], $this->db->dialect->in($keys)),
+            [$this->id($entity), $this->db->dialect->list($keys)],
         );
     }
 
@@ -429,11 +481,11 @@ final readonly class Persister
      *
      * @param list<int|float|string|bool|null> $values in the order of Metadata::$generated
      */
-    private static function assign(object $entity, Metadata $meta, array $values): void
+    private function assign(object $entity, Metadata $meta, array $values): void
     {
         foreach ($values as $i => $value) {
             $property = $meta->generated[$i];
-            Hydrator::assign($entity, $property, Converter::fromDb($value, $meta->fields[$property]['type']));
+            Hydrator::assign($entity, $property, $this->fromDb($value, $meta, $property));
         }
     }
 

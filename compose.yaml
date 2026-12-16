@@ -18,6 +18,19 @@ services:
       interval: 2s
       retries: 15
 
+  # make test-mysql (MYSQL_VERSION=8.4 or 9.7). Its data is in memory: the tests create their tables
+  mysql:
+    image: mysql:${MYSQL_VERSION:-8.4}
+    profiles: [mysql]
+    environment:
+      MYSQL_ROOT_PASSWORD: eyrie
+      MYSQL_DATABASE: eyrie
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysql", "--host=127.0.0.1", "--user=root", "--password=eyrie", "--execute=SELECT 1", "eyrie"]
+      interval: 2s
+      retries: 60
+
   # Tools: docker compose run --rm php composer install | vendor/bin/phpunit | php bench/compile.php
   php:
     image: eyrie-php:${PHP_VERSION:-8.4}-cli

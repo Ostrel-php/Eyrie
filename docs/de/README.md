@@ -1,4 +1,4 @@
-<!-- source_blob: 0e45d05fbef3 -->
+<!-- source_blob: f7c6baed4dc7 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -42,7 +42,7 @@ Ab PHP 8.5 funktioniert auch der Pipe-Operator in Abfragen:
 ## Voraussetzungen
 
 - PHP 8.4.28 oder höher im 8.4-Zweig, 8.5.13 oder höher im 8.5-Zweig oder PHP 8.6
-- PostgreSQL mit der Erweiterung `pdo_pgsql`, oder [SQLite](https://ostrel-php.github.io/Eyrie/de/guides/sqlite/) 3.40 mit `pdo_sqlite` (MySQL folgt)
+- PostgreSQL mit der Erweiterung `pdo_pgsql`, [MySQL](https://ostrel-php.github.io/Eyrie/de/guides/mysql/) 8.4 mit `pdo_mysql`, oder [SQLite](https://ostrel-php.github.io/Eyrie/de/guides/sqlite/) 3.40 mit `pdo_sqlite`
 - Die Erweiterung `mbstring`
 - Optional: Symfony 8.2, Laravel 13 oder Ostrel 1.0
 

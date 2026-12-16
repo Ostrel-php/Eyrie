@@ -30,8 +30,15 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
     protected function setUp(): void
     {
         $this->database = self::database();
+        if (self::isMysql()) {
+            // the functions that PostgreSQL has; they are created before the transaction, which they would commit
+            foreach (['initcap(t TEXT) RETURNS TEXT' => 'CONCAT(UPPER(LEFT(t, 1)), LOWER(SUBSTRING(t, 2)))', 'strpos(t TEXT, n TEXT) RETURNS INT' => 'LOCATE(n, t)'] as $function => $body) {
+                $this->database->pdo->exec('DROP FUNCTION IF EXISTS '.strstr($function, '(', true));
+                $this->database->pdo->exec("CREATE FUNCTION $function DETERMINISTIC RETURN $body");
+            }
+        }
         $this->database->pdo->beginTransaction();
-        self::isSqlite() || $this->database->pdo->exec(<<<'SQL'
+        self::isPostgres() && $this->database->pdo->exec(<<<'SQL'
             CREATE FUNCTION older_than(min INT) RETURNS SETOF users LANGUAGE sql STABLE AS $$ SELECT * FROM users WHERE age > min $$;
             CREATE PROCEDURE raise_amounts(percent INT, INOUT changed INT DEFAULT 0) LANGUAGE plpgsql AS $$
             BEGIN

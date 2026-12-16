@@ -1,10 +1,12 @@
 ---
 title: Migrationen
 description: SQL-Migrationen aus den Entitäten generieren, ausführen und die Datenbank in der CI prüfen.
-source_blob: 6f43f541cabf
+source_blob: 29e3c987af5e
 ---
 
 Eyrie vergleicht die Entitäten mit der Datenbank und schreibt den Unterschied als SQL-Migration. Die Entitäten sind die einzige Beschreibung des Schemas.
+
+Diese Seite zeigt das SQL von PostgreSQL. [MySQL](mysql.md#die-tabellen-ändern) und [SQLite](sqlite.md#die-tabellen-ändern) haben eigene Typen und Grenzen.
 
 ## Die Tabellen beschreiben
 

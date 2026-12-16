@@ -315,7 +315,7 @@ final class Query implements \IteratorAggregate
      */
     public function average(\Closure $selector): ?float
     {
-        $average = Converter::number($this->aggregate('AVG(v)', $selector)[0]);
+        $average = Converter::number($this->aggregate($this->db->dialect->average('v'), $selector)[0]);
 
         return null === $average ? null : (float) $average;
     }
@@ -369,7 +369,7 @@ final class Query implements \IteratorAggregate
         $i = 0;
         foreach ($this->db->batches($sql, $params, self::BATCH) as $rows) {
             /** @var list<R> $results */
-            $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
+            $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots, $this->db->dialect);
             foreach ($results as $result) {
                 yield $i++ => $result;
             }
@@ -384,7 +384,7 @@ final class Query implements \IteratorAggregate
         $rows = $this->db->iterate($sql, $params);
 
         /** @var list<R> $results the entities without select(), the projections with it */
-        $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
+        $results = null === $plan ? $this->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots, $this->db->dialect);
 
         return $results;
     }
@@ -422,7 +422,7 @@ final class Query implements \IteratorAggregate
         $this->db->renderer->render($artifact['parts'], $slots, $sql, $params);
         [$table, $where, $whereParams] = $this->target();
 
-        return $this->db->execute('UPDATE '.$table.' SET '.$sql.$where, [...$params, ...$whereParams]);
+        return $this->db->execute('UPDATE '.$table.$sql.$where, [...$params, ...$whereParams]);
     }
 
     private function checkLock(): void
@@ -513,7 +513,7 @@ final class Query implements \IteratorAggregate
                 yield $row;
             }
         })();
-        $read = static fn (): array => null === $plan ? $query->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots);
+        $read = fn (): array => null === $plan ? $query->hydrate($rows, $loads) : Hydrator::project($rows, $plan, $slots, $this->db->dialect);
         try {
             /** @var list<R> $items */
             $items = null !== $position && $this->db->pdo->inTransaction() ? $this->db->transaction($read) : $read();
@@ -595,12 +595,12 @@ final class Query implements \IteratorAggregate
         $meta = Metadata::for($this->class);
         $table = '"'.$meta->table.'" AS t0';
         $c = $this->clauses();
-        if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset) {
+        if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset && !$this->db->dialect->refusesItself($c['where'], $meta->table)) {
             return [$table, $c['where'], $c['params']];
         }
         $key = implode(', ', SqlTranslator::names('t0', $meta->keyColumns()));
 
-        return [$table, ' WHERE ('.$key.') IN (SELECT '.$key.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
+        return [$table, ' WHERE '.$this->db->dialect->among($key, 'SELECT '.$key.' FROM '.$this->source($meta).$this->tail($c)), $c['params']];
     }
 
     /**
@@ -693,8 +693,10 @@ final class Query implements \IteratorAggregate
         foreach ($this->orders as $i => [, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
             [$artifact, $values] = $this->order($i);
-            $this->db->renderer->render($artifact['parts'], $values, $order, $orderParams);
-            $order .= $this->db->dialect->direction(\SortDirection::Descending === $direction, $artifact['nullable'] ?? true);
+            $value = '';
+            $own = [];
+            $this->db->renderer->render($artifact['parts'], $values, $value, $own);
+            $order .= $this->db->dialect->sort($value, $own, \SortDirection::Descending === $direction, $artifact['nullable'] ?? true, $orderParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
 
@@ -818,7 +820,13 @@ final class Query implements \IteratorAggregate
      */
     private function hydrate(iterable $rows, array $loads): array
     {
-        $root = Hydrator::for($this->class);
+        $root = Hydrator::for($this->class, $this->db->dialect);
+        $hydrators = [];
+        foreach ($loads as $key => $load) {
+            if ('one' === $load['kind']) {
+                $hydrators[$key] = Hydrator::for($load['class'], $this->db->dialect);
+            }
+        }
         $count = \count(Metadata::for($this->class)->selected());
         $results = $entities = [];
         foreach ($rows as $row) {
@@ -828,7 +836,7 @@ final class Query implements \IteratorAggregate
                 if ('one' !== $load['kind']) {
                     continue;
                 }
-                $object = null === $row[$load['id']] ? null : Hydrator::for($load['class'])(\array_slice($row, $load['offset'], $load['count']));
+                $object = null === $row[$load['id']] ? null : $hydrators[$key](\array_slice($row, $load['offset'], $load['count']));
                 $objects[$key] = $object;
                 if (null !== $objects[$load['parent']]) {
                     Hydrator::assign($objects[$load['parent']], $load['property'], $object);
@@ -891,8 +899,9 @@ final class Query implements \IteratorAggregate
         $where = '';
         $params = [];
         if (1 === \count($columns)) {
-            $owned = $columns[0].$this->db->dialect->in();
-            $params[] = $this->db->dialect->list(array_column($keys, 0));
+            $values = array_column($keys, 0);
+            $owned = $columns[0].$this->db->dialect->in($values);
+            $params[] = $this->db->dialect->list($values);
         } else {
             $owned = $this->db->dialect->tuples($columns, SqlTranslator::keyTypes($owner), $keys, $params);
         }

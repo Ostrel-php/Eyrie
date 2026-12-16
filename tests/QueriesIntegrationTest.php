@@ -35,7 +35,8 @@ final class QueriesIntegrationTest extends TestCase
     public function testResultsAreReadByBatches(): void
     {
         $this->database->transaction(function (Database $db): void {
-            $db->pdo->exec('CREATE TEMP TABLE countries '.(self::isSqlite() ? '' : 'ON COMMIT DROP ')."AS WITH RECURSIVE s (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2500) SELECT i AS id, CAST(i AS TEXT) AS code, 'c' || i AS name FROM s");
+            self::isMysql() && $db->pdo->exec('SET SESSION cte_max_recursion_depth = 10000');
+            $db->pdo->exec('CREATE '.(self::isMysql() ? 'TEMPORARY' : 'TEMP').' TABLE countries '.(self::isPostgres() ? 'ON COMMIT DROP ' : '').'AS WITH RECURSIVE s (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2500) SELECT i AS id, CAST(i AS '.(self::isMysql() ? 'CHAR' : 'TEXT').") AS code, 'c' || i AS name FROM s");
             $max = 2400;
             $query = $db->from(Country::class)->where(static fn (Country $c) => $c->id <= $max)->orderBy(static fn (Country $c) => $c->id);
             $ids = [];
@@ -44,7 +45,7 @@ final class QueriesIntegrationTest extends TestCase
                 $ids[$i] = $country->id;
             }
             self::assertSame(range(1, 2400), $ids);
-            self::assertCount(self::isSqlite() ? 0 : 4, array_filter($this->log->statements, static fn (string $sql) => str_contains($sql, 'eyrie_cursor_1')), 'one DECLARE, three FETCH');
+            self::assertCount(self::isPostgres() ? 4 : 0, array_filter($this->log->statements, static fn (string $sql) => str_contains($sql, 'eyrie_cursor_1')), 'one DECLARE, three FETCH');
             self::assertSame(['c1', 'c2'], iterator_to_array($query->take(2)->select(static fn (Country $c) => $c->name)));
         });
     }
@@ -58,12 +59,12 @@ final class QueriesIntegrationTest extends TestCase
             self::assertSame(1, $user->id);
             break;
         }
-        self::isSqlite() || self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM pg_cursors WHERE name LIKE \'eyrie%\'', []));
+        self::isPostgres() && self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM pg_cursors WHERE name LIKE \'eyrie%\'', []));
     }
 
     public function testLockedRowsAreSkipped(): void
     {
-        self::needsPostgres('SQLite locks the whole database');
+        self::isSqlite() && self::markTestSkipped('SQLite locks the whole database');
         $other = self::database();
         $jobs = static fn (Database $db): Query => $db->from(User::class)->include(static fn (User $u) => $u->country)->orderBy(static fn (User $u) => $u->id)->take(2);
         $this->database->transaction(static function (Database $db) use ($jobs, $other): void {
@@ -199,7 +200,7 @@ final class QueriesIntegrationTest extends TestCase
         self::assertSame(1, $orders->count());
 
         $elsewhere = self::database()->from(Order::class)->where(static fn (Order $o) => $o->amount > 100);
-        self::assertStringContainsString(self::isSqlite() ? 'json_each(?)' : '= ANY(?)', $users->where(static fn (User $u) => \in_array($u->id, $elsewhere->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0], 'another connection: its list is sent');
+        self::assertStringContainsString(self::isSqlite() ? 'json_each(?)' : (self::isMysql() ? 'JSON_TABLE(?' : '= ANY(?)'), $users->where(static fn (User $u) => \in_array($u->id, $elsewhere->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0], 'another connection: its list is sent');
     }
 
     public function testACorrelatedQueryReadsTheSameDatabase(): void

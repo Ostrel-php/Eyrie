@@ -44,7 +44,7 @@ final class ConnectionFactoryTest extends TestCase
     public function testAnotherDatabaseIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Eyrie supports PostgreSQL and SQLite');
-        ConnectionFactory::fromUrl('mysql://root@localhost/app');
+        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL and SQLite');
+        ConnectionFactory::fromUrl('mariadb://root@localhost/app');
     }
 }

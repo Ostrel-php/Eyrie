@@ -1,4 +1,4 @@
-<!-- source_blob: 0e45d05fbef3 -->
+<!-- source_blob: f7c6baed4dc7 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -42,7 +42,7 @@ A partir de PHP 8.5, el operador pipe también funciona dentro de las consultas:
 ## Requisitos
 
 - PHP 8.4.28 o superior en la rama 8.4, 8.5.13 o superior en la rama 8.5, o PHP 8.6
-- PostgreSQL con la extensión `pdo_pgsql`, o [SQLite](https://ostrel-php.github.io/Eyrie/es/guides/sqlite/) 3.40 con `pdo_sqlite` (le seguirá MySQL)
+- PostgreSQL con la extensión `pdo_pgsql`, [MySQL](https://ostrel-php.github.io/Eyrie/es/guides/mysql/) 8.4 con `pdo_mysql`, o [SQLite](https://ostrel-php.github.io/Eyrie/es/guides/sqlite/) 3.40 con `pdo_sqlite`
 - La extensión `mbstring`
 - Opcional: Symfony 8.2, Laravel 13 u Ostrel 1.0
 

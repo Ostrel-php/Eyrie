@@ -19,6 +19,7 @@
         "PHPStan\\Rules\\RuleErrorBuilder",
         "PHPStan\\Type\\Type",
         "PHPStan\\Type\\TypeCombinator",
+        "Pdo\\Mysql",
         "Pdo\\Pgsql",
         "Pdo\\Sqlite",
         "PhpCsFixer\\FixerDefinition\\CodeSample",

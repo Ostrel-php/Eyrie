@@ -1,10 +1,12 @@
 ---
 title: Migrazioni
 description: Generare migrazioni SQL dalle entità, eseguirle e verificare il database in CI.
-source_blob: 6f43f541cabf
+source_blob: 29e3c987af5e
 ---
 
 Eyrie confronta le entità con il database e scrive la differenza come migrazione SQL. Le entità sono l'unica descrizione dello schema.
+
+Questa pagina mostra l'SQL di PostgreSQL. [MySQL](mysql.md#modificare-le-tabelle) e [SQLite](sqlite.md#modificare-le-tabelle) hanno i propri tipi e limiti.
 
 ## Descrivere le tabelle
 

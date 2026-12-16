@@ -14,7 +14,7 @@ use App\User;
 use Eyrie\Bridge\Symfony\Profiler\EyrieDataCollector;
 use Eyrie\Bridge\Symfony\Profiler\QueryLog;
 use Eyrie\Database;
-use PHPUnit\Framework\TestCase;
+use Eyrie\Tests\TestCase;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -27,8 +27,14 @@ final class EyrieBundleTest extends TestCase
     private const string QUERIES = __DIR__.'/../../Fixtures/WarmedQueries.php';
     private const string BROKEN = __DIR__.'/../../Fixtures/Untranslatable';
 
+    public static function setUpBeforeClass(): void
+    {
+        self::isMysql() && self::database(); // its tables and rows
+    }
+
     public static function tearDownAfterClass(): void
     {
+        parent::tearDownAfterClass();
         new Filesystem()->remove(sys_get_temp_dir().'/eyrie-symfony-'.getmypid());
     }
 
@@ -43,10 +49,7 @@ final class EyrieBundleTest extends TestCase
 
         // the service opens a new connection when a worker loses its own
         $lost = $database->pdo;
-        try {
-            $database->fetchAll('SELECT pg_terminate_backend(pg_backend_pid())', []);
-        } catch (\PDOException) {
-        }
+        self::disconnect($database);
         self::assertSame(5, $database->from(User::class)->count());
         self::assertNotSame($lost, $database->pdo);
     }
@@ -95,7 +98,7 @@ final class EyrieBundleTest extends TestCase
         $tester = new CommandTester(new Application(self::boot([\dirname(__DIR__, 2).'/Fixtures/Schema/Before']))->find('eyrie:schema:check'));
 
         self::assertSame(1, $tester->execute([]));
-        self::assertStringContainsString('CREATE TABLE "products"', $tester->getDisplay());
+        self::assertStringContainsString(self::isMysql() ? 'CREATE TABLE `products`' : 'CREATE TABLE "products"', $tester->getDisplay());
     }
 
     public function testProfilerCollectsTheStatements(): void
@@ -118,7 +121,7 @@ final class EyrieBundleTest extends TestCase
 
     public function testProfilerDoesNotNeedTheDatabase(): void
     {
-        $kernel = new TestKernel([self::QUERIES], host: 'unreachable.invalid');
+        $kernel = new TestKernel([self::QUERIES], true, (self::isMysql() ? 'mysql' : 'postgresql').'://eyrie@unreachable.invalid/eyrie');
         $kernel->boot();
         $database = $kernel->getContainer()->get(Database::class);
         self::assertInstanceOf(Database::class, $database);
@@ -135,14 +138,14 @@ final class EyrieBundleTest extends TestCase
     public function testTheUrlMayBeKnownLater(): void
     {
         unset($_ENV['EYRIE_TEST_URL'], $_SERVER['EYRIE_TEST_URL']);
-        $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, url: '%env(EYRIE_TEST_URL)%');
+        $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, '%env(EYRIE_TEST_URL)%');
         $kernel->boot();
         new CommandTester(new Application($kernel)->find('cache:warmup'))->execute([]);
         self::assertCount(7, glob($kernel->getCacheDir().'/eyrie/*.php') ?: [], 'an image is built without the URL of its database');
 
         $_ENV['EYRIE_TEST_URL'] = 'sqlite:///:memory:';
         try {
-            $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, url: '%env(EYRIE_TEST_URL)%');
+            $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, '%env(EYRIE_TEST_URL)%');
             $kernel->boot();
             $database = $kernel->getContainer()->get(Database::class);
             self::assertInstanceOf(Database::class, $database);
@@ -156,7 +159,7 @@ final class EyrieBundleTest extends TestCase
     /** @param list<string> $paths */
     private static function boot(array $paths, bool $debug = true): TestKernel
     {
-        $kernel = new TestKernel(array_map(static fn (string $path) => (string) realpath($path), $paths), $debug);
+        $kernel = new TestKernel(array_map(static fn (string $path) => (string) realpath($path), $paths), $debug, self::url());
         $kernel->boot();
 
         return $kernel;

@@ -29,9 +29,9 @@ final class FunctionsIntegrationTest extends TestCase
         date_default_timezone_set('Europe/Paris');
         $this->database = self::database();
         // the time zone of the session must not matter
-        self::isSqlite() || $this->database->pdo->exec("SET TIME ZONE 'Asia/Tokyo'");
+        self::isPostgres() && $this->database->pdo->exec("SET TIME ZONE 'Asia/Tokyo'");
         $this->database->pdo->beginTransaction();
-        $this->database->createTables([__DIR__.'/Fixtures/Sample.php']);
+        self::tables($this->database, __DIR__.'/Fixtures/Sample.php');
         $random = new \Random\Randomizer(new \Random\Engine\Mt19937(3));
         $dates = array_map(static fn (string $date) => new \DateTimeImmutable($date), ['2024-01-31 10:00', '2024-02-29 23:59:59', '2026-03-28 12:00', '2026-03-29 12:00', '2026-10-24 12:00', '2026-10-25 12:00', '2026-12-31 23:30', '2027-01-01 00:15', '2023-08-31 00:00']);
         while (\count($dates) < 200) {

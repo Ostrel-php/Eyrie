@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Schema;
 
+use Eyrie\Mapping\Trigger;
+
 /** @internal */
 final class Table
 {
@@ -29,7 +31,7 @@ final class Table
     public array $foreignKeys = [];
     /** @var list<string> columns whose value is computed by the database without a known expression: by a trigger */
     public array $computed = [];
-    /** @var array<string, string> CREATE TRIGGER statements, by name */
+    /** @var array<string, Trigger> by name */
     public array $triggers = [];
 
     public function __construct(public readonly string $name)

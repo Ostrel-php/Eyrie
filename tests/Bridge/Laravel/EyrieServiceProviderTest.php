@@ -16,13 +16,13 @@ use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Bridge\Laravel\EyrieServiceProvider;
 use Eyrie\Database;
 use Eyrie\Tests\Fixtures\WarmedQueries;
+use Eyrie\Tests\TestCase;
 use Illuminate\Config\Repository;
 use Illuminate\Console\Application as Artisan;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -34,6 +34,11 @@ final class EyrieServiceProviderTest extends TestCase
     private const string BROKEN = __DIR__.'/../../Fixtures/Untranslatable';
 
     private string $cachePath;
+
+    public static function setUpBeforeClass(): void
+    {
+        self::isMysql() && self::database(); // its tables and rows
+    }
 
     protected function setUp(): void
     {
@@ -56,10 +61,7 @@ final class EyrieServiceProviderTest extends TestCase
 
         // the service opens a new connection when a worker loses its own
         $lost = $database->pdo;
-        try {
-            $database->fetchAll('SELECT pg_terminate_backend(pg_backend_pid())', []);
-        } catch (\PDOException) {
-        }
+        self::disconnect($database);
         self::assertSame(5, $database->from(User::class)->count());
         self::assertNotSame($lost, $database->pdo);
     }
@@ -104,6 +106,12 @@ final class EyrieServiceProviderTest extends TestCase
         self::assertContains('eyrie:clear', ServiceProvider::$optimizeClearCommands);
     }
 
+    public function testAnotherDriverIsRefused(): void
+    {
+        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL and SQLite');
+        $this->app([self::QUERIES], ['driver' => 'mariadb'])->make(Database::class)->from(User::class)->count();
+    }
+
     public function testASqliteConnection(): void
     {
         $app = $this->app([self::QUERIES], ['driver' => 'sqlite', 'database' => ':memory:']);
@@ -125,7 +133,7 @@ final class EyrieServiceProviderTest extends TestCase
         $app->instance('config', new Repository([
             'app' => ['debug' => false],
             'database' => ['default' => 'pgsql', 'connections' => ['pgsql' => $connection ?? [
-                'driver' => 'pgsql', 'host' => 'db', 'port' => 5432, 'database' => 'eyrie',
+                'driver' => self::isMysql() ? 'mysql' : 'pgsql', 'host' => self::isMysql() ? 'mysql' : 'db', 'port' => self::isMysql() ? '3306' : 5432, 'database' => 'eyrie',
                 'username' => getenv('DB_USER') ?: 'eyrie', 'password' => getenv('DB_PASSWORD') ?: 'eyrie',
             ]]],
             'eyrie' => ['paths' => array_map(static fn (string $path) => (string) realpath($path), $paths), 'cache_path' => $this->cachePath, 'migrations' => $this->cachePath.'/migrations', 'ignored_tables' => ['ignored_*'], 'ignored_columns' => ['users.ignored_*']],

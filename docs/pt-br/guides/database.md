@@ -1,10 +1,12 @@
 ---
 title: Funções e triggers
 description: Manter as funções, os procedimentos e os triggers do PostgreSQL com o código, e usá-los a partir das entidades e das consultas.
-source_blob: 3db1cecd19aa
+source_blob: 2eed3e1d904f
 ---
 
 Algumas regras são mais bem garantidas pelo banco de dados, como um total que deve estar correto, seja quem for que grave a linha. O Eyrie mantém o SQL delas no seu projeto, acompanha suas alterações nas migrações e permite que as entidades e as closures as usem.
+
+Esta página mostra o SQL do PostgreSQL. [No MySQL](mysql.md#funções-procedimentos-e-triggers), os arquivos são escritos de outra forma; o SQLite não tem código armazenado.
 
 ## Funções e procedimentos
 

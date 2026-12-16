@@ -14,12 +14,13 @@ use App\Country;
 use App\User;
 use Eyrie\Database;
 
-/** A worker keeps its connection for hours: PostgreSQL may close it in the meantime. */
+/** A worker keeps its connection for hours: the server may close it in the meantime. */
 final class LostConnectionTest extends TestCase
 {
     protected function setUp(): void
     {
-        self::needsPostgres();
+        self::isSqlite() && self::markTestSkipped('SQLite has no server');
+        self::isMysql() && self::database(); // its tables and rows
     }
 
     public function testConnectionIsOpenedByTheFirstStatement(): void
@@ -29,7 +30,7 @@ final class LostConnectionTest extends TestCase
             ++$opened;
 
             return self::connect();
-        }, self::cacheDir());
+        }, self::cacheDir(), driver: self::driver());
         $database->from(User::class)->where(static fn (User $u) => $u->age > 30)->toSql();
         self::assertSame(0, $opened, 'the SQL is translated without a database');
 
@@ -42,23 +43,22 @@ final class LostConnectionTest extends TestCase
     public function testAPersistentConnectionIsResetAndChecked(): void
     {
         $persistent = static fn () => new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD'), [\PDO::ATTR_PERSISTENT => true]);
-        $pid = static fn (Database $db) => $db->fetchAll('SELECT pg_backend_pid()', [])[0][0];
-        $first = new Database($persistent, self::cacheDir());
-        $backend = $pid($first);
-        $first->pdo->exec("SET TIME ZONE 'Asia/Tokyo'; CREATE TEMP TABLE leaked (id INT)");
+        $first = new Database($persistent, self::cacheDir(), driver: self::driver());
+        $backend = self::pid($first);
+        $first->pdo->exec(self::isMysql() ? "SET time_zone = '+09:00'" : "SET TIME ZONE 'Asia/Tokyo'; CREATE TEMP TABLE leaked (id INT)");
         unset($first);
 
         // as the next request of the same php-fpm process
-        $second = new Database($persistent, self::cacheDir());
-        self::assertSame($backend, $pid($second), 'the connection is kept');
-        self::assertNotSame('Asia/Tokyo', $second->fetchAll('SHOW TIME ZONE', [])[0][0], 'not its settings');
-        self::assertNull($second->fetchAll("SELECT to_regclass('leaked')::text", [])[0][0]);
+        $second = new Database($persistent, self::cacheDir(), driver: self::driver());
+        self::assertSame($backend, self::pid($second), 'the connection is kept');
+        self::assertNotContains($second->fetchAll(self::isMysql() ? 'SELECT @@time_zone' : 'SHOW TIME ZONE', [])[0][0], ['Asia/Tokyo', '+09:00'], 'not its settings');
+        self::isMysql() || self::assertNull($second->fetchAll("SELECT to_regclass('leaked')::text", [])[0][0]);
 
         self::terminate($second);
         unset($second);
-        $third = new Database($persistent, self::cacheDir());
+        $third = new Database($persistent, self::cacheDir(), driver: self::driver());
         self::assertSame(5, $third->from(User::class)->count(), 'a connection lost between two requests is opened again');
-        self::assertNotSame($backend, $pid($third));
+        self::assertNotSame($backend, self::pid($third));
 
         self::terminate($third);
         usleep(1_100_000);
@@ -67,6 +67,7 @@ final class LostConnectionTest extends TestCase
 
     public function testTheSessionOfAGivenConnectionIsKept(): void
     {
+        self::needsPostgres('Eyrie sets the session of MySQL');
         $pdo = new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD'), [\PDO::ATTR_PERSISTENT => true]);
         $pdo->exec("SET TIME ZONE 'Asia/Tokyo'");
         self::assertSame([['Asia/Tokyo']], new Database($pdo, self::cacheDir())->fetchAll('SHOW TIME ZONE', []));
@@ -75,7 +76,7 @@ final class LostConnectionTest extends TestCase
 
     public function testIdleConnectionIsOpenedAgain(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         self::terminate($database);
         usleep(1_100_000);
 
@@ -84,7 +85,7 @@ final class LostConnectionTest extends TestCase
 
     public function testTransactionStartsOnANewConnection(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         self::terminate($database);
         usleep(1_100_000);
 
@@ -94,7 +95,7 @@ final class LostConnectionTest extends TestCase
 
     public function testConnectionIsOpenedAgainAfterAFailure(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         self::terminate($database);
 
         self::assertFails($database);
@@ -103,7 +104,7 @@ final class LostConnectionTest extends TestCase
 
     public function testTransactionNeverContinuesOnANewConnection(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         try {
             $database->transaction(static function (Database $db): void {
                 $db->insert(new Country('FR', 'France'));
@@ -113,7 +114,7 @@ final class LostConnectionTest extends TestCase
             });
             self::fail('The transaction is lost with its connection');
         } catch (\PDOException $e) {
-            self::assertStringContainsString('connection', $e->getMessage(), 'the cause, not the failure of the rollback');
+            self::assertStringContainsString('server', $e->getMessage(), 'the cause, not the failure of the rollback');
         }
 
         self::assertSame(3, $database->from(Country::class)->count());
@@ -121,7 +122,7 @@ final class LostConnectionTest extends TestCase
 
     public function testTransactionOpenedOnThePdoIsNotReplaced(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         $database->pdo->beginTransaction();
         self::terminate($database);
         usleep(1_100_000);
@@ -131,7 +132,8 @@ final class LostConnectionTest extends TestCase
 
     public function testAbortedTransactionKeepsItsConnection(): void
     {
-        $database = new Database(self::connect(...), self::cacheDir());
+        self::needsPostgres('only PostgreSQL rejects every statement after an error');
+        $database = new Database(self::connect(...), self::cacheDir(), driver: self::driver());
         $pdo = $database->pdo;
         $pdo->beginTransaction();
         foreach (['SELECT unknown_column', 'SELECT 1'] as $sql) {
@@ -163,14 +165,29 @@ final class LostConnectionTest extends TestCase
             $database->from(User::class)->count();
             self::fail('The connection should be lost');
         } catch (\PDOException $e) {
-            self::assertStringContainsString('connection', $e->getMessage());
+            self::assertStringContainsString('server', $e->getMessage());
         }
     }
 
     private static function terminate(Database $database): void
     {
-        $pid = $database->fetchAll('SELECT pg_backend_pid()', [])[0][0] ?? null;
-        self::connect()->prepare('SELECT pg_terminate_backend(?, 5000)')->execute([$pid]);
+        $pid = self::pid($database);
+        if (self::isMysql()) {
+            self::connect()->exec("KILL $pid");
+            usleep(50_000); // it does not wait for the end of the connection
+        } else {
+            self::connect()->prepare('SELECT pg_terminate_backend(?, 5000)')->execute([$pid]);
+        }
+    }
+
+    private static function driver(): string
+    {
+        return self::isMysql() ? 'mysql' : 'pgsql';
+    }
+
+    private static function pid(Database $database): int
+    {
+        return (int) $database->fetchAll(self::isMysql() ? 'SELECT CONNECTION_ID()' : 'SELECT pg_backend_pid()', [])[0][0];
     }
 
     private static function connect(): \PDO

@@ -49,7 +49,7 @@ export default defineConfig({
                 {
                     label: 'Guides',
                     translations: { fr: 'Guides', es: 'Guías', it: 'Guide', de: 'Anleitungen', 'pt-BR': 'Guias' },
-                    items: ['guides/queries', 'guides/relations', 'guides/writes', 'guides/types', 'guides/migrations', 'guides/database', 'guides/sqlite', 'guides/translation', 'guides/runtimes', 'guides/code-tools', 'guides/doctrine'],
+                    items: ['guides/queries', 'guides/relations', 'guides/writes', 'guides/types', 'guides/migrations', 'guides/database', 'guides/mysql', 'guides/sqlite', 'guides/translation', 'guides/runtimes', 'guides/code-tools', 'guides/doctrine'],
                 },
                 {
                     label: 'Integrations',

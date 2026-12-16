@@ -5,6 +5,8 @@ description: Keep functions, procedures and triggers of PostgreSQL with the code
 
 Some rules are better kept by the database, such as a total that must stay right whatever writes the row. Eyrie keeps their SQL in your project, follows their changes in the migrations, and lets entities and closures use them.
 
+This page shows the SQL of PostgreSQL. [On MySQL](mysql.md#functions-procedures-and-triggers), the files are written in another way; SQLite has no stored code.
+
 ## Functions and procedures
 
 Write each one in an `.sql` file of the `database/` directory (`functions` in the configuration), with `CREATE OR REPLACE`:

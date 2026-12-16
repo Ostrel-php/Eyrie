@@ -43,7 +43,7 @@ use Eyrie\Sql\SqlTranslator;
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 19;
+    private const int FORMAT = 20;
 
     /** @var array<string, Artifact> */
     private array $memory = [];

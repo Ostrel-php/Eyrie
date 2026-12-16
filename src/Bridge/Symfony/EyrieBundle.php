@@ -42,7 +42,7 @@ final class EyrieBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->scalarNode('url')
-                    ->info('Connection URL, such as "postgresql://user:password@host:5432/database" or "sqlite:///:memory:".')
+                    ->info('Connection URL, such as "postgresql://user:password@host:5432/database", "mysql://user:password@host:3306/database" or "sqlite:///:memory:".')
                     ->defaultValue('%env(DATABASE_URL)%')
                     ->cannotBeEmpty()
                 ->end()

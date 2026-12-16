@@ -44,7 +44,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
  * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int, 2?: true}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -104,7 +104,9 @@ class SqlTranslator
                 default => $names[$key] ?? null,
             };
             if (null !== $name && 'v' !== $argument[0] && 'o' !== $argument[0]) {
-                $columns[$name] = 'k' === $argument[0] ? ['sql' => 'g.c0', 'type' => $keyType] : ['sql' => 'g.c'.$argument[1], 'type' => $argument[2]];
+                $columns[$name] = 'k' === $argument[0]
+                    ? ['sql' => 'g.c0', 'type' => null === $keyType ? null : Converter::phpType($keyType)]
+                    : ['sql' => 'g.c'.$argument[1], 'type' => null === $argument[2] ? null : Converter::phpType($argument[2])];
             }
         }
 
@@ -262,7 +264,7 @@ class SqlTranslator
                 $plan[$key] = ['k']; // the key of the group is the first column
                 continue;
             }
-            $plan[$key] = ['c', $firstColumn + \count($columns), $this->type($item)];
+            $plan[$key] = ['c', $firstColumn + \count($columns), $this->read($item)];
             $columns[] = $this->expression($item);
         }
 
@@ -280,8 +282,14 @@ class SqlTranslator
         ]];
     }
 
+    /** The type that reads a selected value: see Dialect::type(). */
+    protected function read(E\Node $n): ?string
+    {
+        return $this->type($n);
+    }
+
     /**
-     * The SET list of a set-based update: `fn(User $u) => ['age' => $u->age + 1]` becomes `"age" = (t0."age" + 1)`.
+     * The changes of a set-based update: `fn(User $u) => ['age' => $u->age + 1]` becomes ` SET "age" = (t0."age" + 1)`.
      *
      * @return Parts
      */
@@ -291,7 +299,7 @@ class SqlTranslator
             throw new UntranslatableExpression("update() expects an array of new values by property, such as fn(User \$u) => ['age' => \$u->age + 1]");
         }
         $meta = $this->scopes[0]->meta();
-        $parts = [];
+        $values = [];
         foreach ($n->items as $property => $value) {
             if (!\is_string($property)) {
                 throw new UntranslatableExpression('update() expects property names as keys');
@@ -302,7 +310,7 @@ class SqlTranslator
             if (!isset($meta->fields[$property]) && !isset($meta->objects[$property]) && 'many-to-one' !== $meta->relation($property)['kind']) {
                 throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is not a column of the entity");
             }
-            $parts = self::merge($parts, [] === $parts ? '' : ', ', $this->assignment($meta, $property, $value));
+            array_push($values, ...$this->assignment($meta, $property, $value));
         }
         if ([] !== $this->scopes[0]->joins) {
             throw new UntranslatableExpression('update() can only compute new values from the columns of the entity itself');
@@ -310,7 +318,22 @@ class SqlTranslator
         if (null !== $meta->version && !isset($n->items[$meta->version])) {
             // the entities loaded before this update are stale
             $column = $meta->fields[$meta->version]['column'];
-            $parts = self::merge($parts, \sprintf(', "%s" = t0."%1$s" + 1', $column));
+            $values[] = [$column, ["t0.\"$column\" + 1"]];
+        }
+
+        return $this->set($meta, $values);
+    }
+
+    /**
+     * @param list<array{string, Parts}> $values the new ones by column
+     *
+     * @return Parts
+     */
+    protected function set(Metadata $meta, array $values): array
+    {
+        $parts = [];
+        foreach ($values as [$column, $value]) {
+            $parts = self::merge($parts, [] === $parts ? ' SET ' : ', ', "\"$column\" = ", $value);
         }
 
         return $parts;
@@ -319,7 +342,7 @@ class SqlTranslator
     /**
      * The new value of a property, column by column.
      *
-     * @return Parts
+     * @return list<array{string, Parts}>
      */
     private function assignment(Metadata $meta, string $path, E\Node $value): array
     {
@@ -335,16 +358,16 @@ class SqlTranslator
         if (null === $several && null !== $source && !$value instanceof E\Captured && !self::isNull($value) && (1 < \count($columns) || 'object' === $source[0])) {
             throw new UntranslatableExpression("update() needs an object for {$meta->class}::\$$path, or the same property of the entity");
         }
-        $parts = [];
+        $values = [];
         foreach (array_keys($columns) as $i => $column) {
-            $parts = self::merge($parts, 0 === $i ? '' : ', ', '"'.$columns[$column].'" = ', match (true) {
-                null !== $several => $several['columns'][$column]['sql'],
+            $values[] = [$columns[$column], match (true) {
+                null !== $several => [$several['columns'][$column]['sql']],
                 $value instanceof E\Captured && null !== $source => [['part', $value->slot, $source, $i]],
                 default => $this->assigned($value, $meta->fields[$path]['sqlType'] ?? null),
-            });
+            }];
         }
 
-        return $parts;
+        return $values;
     }
 
     /**
@@ -363,7 +386,7 @@ class SqlTranslator
      * `new Money($o->total->amount * 2, $o->total->currency)`: the parameters of the constructor are the properties with
      * the same names.
      *
-     * @return Parts
+     * @return list<array{string, Parts}>
      */
     private function newValue(Metadata $meta, string $path, E\NewObject $value): array
     {
@@ -378,12 +401,8 @@ class SqlTranslator
         if (\count($arguments) !== \count($value->args) || [] !== array_diff($properties, array_keys($arguments)) || [] !== array_diff(array_keys($arguments), $properties)) {
             throw new UntranslatableExpression(\sprintf('update() needs new %s() with every argument, and parameters that have the names of its properties: %s', new \ReflectionClass($class)->getShortName(), implode(', ', $properties)));
         }
-        $parts = [];
-        foreach ($properties as $property) {
-            $parts = self::merge($parts, [] === $parts ? '' : ', ', $this->assignment($meta, $path.'.'.$property, $arguments[$property]));
-        }
 
-        return $parts;
+        return array_merge(...array_map(fn (string $property) => $this->assignment($meta, $path.'.'.$property, $arguments[$property]), $properties));
     }
 
     /** @return Parts */
@@ -428,18 +447,25 @@ class SqlTranslator
         }
         // PHP: null !== 'x' is true and null === null too; SQL: both are unknown
         if ($right instanceof E\Captured) {
-            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left), $this->related($left), $this->localType($left)]];
+            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left), $this->related($left), $this->hint($left)]];
         }
         [$l, $r] = [$this->nullable($left), $this->nullable($right)];
-        $operator = match (true) {
-            $negated && ($l || $r) => ' IS DISTINCT FROM ',
-            $l && $r => ' IS NOT DISTINCT FROM ',
-            default => self::OPERATORS[$n->op->name],
-        };
-
         [$left, $right] = $this->comparable($left, $right);
 
-        return self::merge('(', $left, $operator, $right, ')');
+        return $negated && ($l || $r) || $l && $r ? $this->same($left, $right, $negated) : self::merge('(', $left, self::OPERATORS[$n->op->name], $right, ')');
+    }
+
+    /**
+     * Whether two values are the same, where null is a value.
+     *
+     * @param string|Parts $left
+     * @param string|Parts $right
+     *
+     * @return Parts
+     */
+    protected function same(string|array $left, string|array $right, bool $negated): array
+    {
+        return self::merge('(', $left, $negated ? ' IS DISTINCT FROM ' : ' IS NOT DISTINCT FROM ', $right, ')');
     }
 
     /**
@@ -450,8 +476,8 @@ class SqlTranslator
     protected function comparable(E\Node $left, E\Node $right): array
     {
         return [
-            $left instanceof E\Captured ? self::captured($left, $this->localType($right)) : $this->expression($left),
-            $right instanceof E\Captured ? self::captured($right, $this->localType($left)) : $this->expression($right),
+            $left instanceof E\Captured ? self::captured($left, $this->hint($right)) : $this->expression($left),
+            $right instanceof E\Captured ? self::captured($right, $this->hint($left)) : $this->expression($right),
         ];
     }
 
@@ -493,13 +519,11 @@ class SqlTranslator
         $conditions = [];
         foreach ($left['columns'] as $path => ['sql' => $sql, 'nullable' => $nullable]) {
             $other = $right['columns'][$path];
-            $conditions[] = $sql.match (true) {
-                $nullable || $other['nullable'] => $negated ? ' IS DISTINCT FROM ' : ' IS NOT DISTINCT FROM ',
-                default => $negated ? ' <> ' : ' = ',
-            }.$other['sql'];
+            $condition = $nullable || $other['nullable'] ? $this->same($sql, $other['sql'], $negated) : [$sql.($negated ? ' <> ' : ' = ').$other['sql']];
+            $conditions = self::merge($conditions, [] === $conditions ? '(' : ($negated ? ' OR ' : ' AND '), $condition);
         }
 
-        return ['('.implode($negated ? ' OR ' : ' AND ', $conditions).')'];
+        return self::merge($conditions, ')');
     }
 
     /**
@@ -791,8 +815,19 @@ class SqlTranslator
             'any' => self::merge('EXISTS (SELECT 1', $from),
             'count' => self::merge('(SELECT COUNT(*)', $from),
             'sum' => self::merge('(SELECT COALESCE(SUM(', $value, '), 0)', $from),
-            default => self::merge('(SELECT '.('average' === $n->function ? 'AVG' : strtoupper($n->function)).'(', $value, ')', $from),
+            'average' => self::merge('(SELECT ', $this->average($value), $from),
+            default => self::merge('(SELECT '.strtoupper($n->function).'(', $value, ')', $from),
         };
+    }
+
+    /**
+     * @param Parts $value
+     *
+     * @return Parts
+     */
+    protected function average(array $value): array
+    {
+        return self::merge('AVG(', $value, ')');
     }
 
     /** @return Parts */
@@ -815,7 +850,7 @@ class SqlTranslator
                 : throw new UntranslatableExpression('in_array() cannot compare a value object of several columns: use array_any($values, fn(...) => ... == ...)');
         }
 
-        return [['in', $value->slot, $this->expression($n->args[0]), $this->related($n->args[0]), $this->nullable($n->args[0]), $this->localType($n->args[0])]];
+        return [['in', $value->slot, $this->expression($n->args[0]), $this->related($n->args[0]), $this->nullable($n->args[0]), $this->hint($n->args[0])]];
     }
 
     /**
@@ -888,11 +923,65 @@ class SqlTranslator
         $format = $n->args[1] ?? null;
 
         return match ($n->function) {
-            'format' => self::merge('TO_CHAR(', $this->local($n->args[0])[0], ', \''.str_replace("'", "''", DateFormat::toChar($format instanceof E\Literal && \is_string($format->value) ? $format->value : throw new UntranslatableExpression('The pattern of format() must be a literal'))).'\')'),
+            'format' => $this->formatted($this->local($n->args[0])[0], $format instanceof E\Literal && \is_string($format->value) ? $format->value : throw new UntranslatableExpression('The pattern of format() must be a literal')),
             // whole days of the local time, as PHP: 23 or 25 hours count for one day when the time changes
-            'days' => self::merge('CAST(ABS(EXTRACT(DAY FROM (', $this->local($n->args[0])[0], ' - ', $this->local($n->args[1])[0], '))) AS INTEGER)'),
+            'days' => $this->daysBetween($this->local($n->args[0])[0], $this->local($n->args[1])[0]),
             default => $this->instant($n),
         };
+    }
+
+    /**
+     * A local time as a text.
+     *
+     * @param Parts $local
+     *
+     * @return Parts
+     */
+    protected function formatted(array $local, string $format): array
+    {
+        return self::merge('TO_CHAR(', $local, ', \''.str_replace("'", "''", DateFormat::toChar($format)).'\')');
+    }
+
+    /**
+     * @param Parts $from
+     * @param Parts $to
+     *
+     * @return Parts
+     */
+    protected function daysBetween(array $from, array $to): array
+    {
+        return self::merge('CAST(ABS(EXTRACT(DAY FROM (', $from, ' - ', $to, '))) AS INTEGER)');
+    }
+
+    /**
+     * A local time after a duration.
+     *
+     * @param Parts $local
+     *
+     * @return Parts
+     */
+    protected function shifted(array $local, int $slot): array
+    {
+        return [['shift', $slot, $local]];
+    }
+
+    /**
+     * The local time of an instant in a time zone, or the instant of a local time.
+     *
+     * @param Parts $date
+     * @param Parts $zone
+     *
+     * @return Parts
+     */
+    protected function atZone(array $date, array $zone, bool $toLocal): array
+    {
+        return self::merge('(', $date, ' AT TIME ZONE ', $zone, ')');
+    }
+
+    /** The type of CAST for a date, with or without time zone. */
+    protected function dateType(bool $local): string
+    {
+        return $local ? 'TIMESTAMP' : 'TIMESTAMPTZ';
     }
 
     /**
@@ -900,18 +989,18 @@ class SqlTranslator
      *
      * @return array{Parts, Parts}
      */
-    private function local(E\Node $n): array
+    protected function local(E\Node $n): array
     {
         $argument = $n instanceof E\Call ? $n->args[1] ?? null : null;
         if ($n instanceof E\Call && 'modify' === $n->function && $argument instanceof E\Captured) {
             [$local, $zone] = $this->local($n->args[0]);
 
-            return [[['shift', $argument->slot, $local]], $zone];
+            return [$this->shifted($local, $argument->slot), $zone];
         }
         $zone = [['zone', $n instanceof E\Call && 'setTimezone' === $n->function && $argument instanceof E\Captured ? $argument->slot : null]];
 
         return [
-            $n instanceof E\Member && $this->isLocal($n) ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMP)') : self::merge('(', $this->instant($n), ' AT TIME ZONE ', $zone, ')'),
+            $n instanceof E\Member && $this->isLocal($n) ? self::merge('CAST(', $this->expression($n), ' AS '.$this->dateType(true).')') : $this->atZone($this->instant($n), $zone, true),
             $zone,
         ];
     }
@@ -921,7 +1010,7 @@ class SqlTranslator
      *
      * @return Parts
      */
-    private function instant(E\Node $n): array
+    protected function instant(E\Node $n): array
     {
         if ($n instanceof E\Call && 'setTimezone' === $n->function) {
             return $this->instant($n->args[0]);
@@ -929,11 +1018,16 @@ class SqlTranslator
         if ($n instanceof E\Call && 'modify' === $n->function || $n instanceof E\Member && $this->isLocal($n)) {
             [$local, $zone] = $this->local($n);
 
-            return self::merge('(', $local, ' AT TIME ZONE ', $zone, ')');
+            return $this->atZone($local, $zone, false);
         }
         $this->checkDate($n);
 
-        return $n instanceof E\Captured ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMPTZ)') : $this->expression($n);
+        return $n instanceof E\Captured ? self::merge('CAST(', $this->expression($n), ' AS '.$this->dateType(false).')') : $this->expression($n);
+    }
+
+    protected function isDate(E\Node $n): bool
+    {
+        return is_a($this->type($n) ?? '', \DateTimeInterface::class, true);
     }
 
     protected function checkDate(E\Node $n): void
@@ -950,6 +1044,12 @@ class SqlTranslator
         return \in_array($this->localType($n), ['timestamp without time zone', 'date'], true);
     }
 
+    /** The type of the column that a captured value is compared with, when it changes how this value is sent: see Dialect::value(). */
+    protected function hint(E\Node $n): ?string
+    {
+        return $this->localType($n);
+    }
+
     /** The type of the column of a date or a time without time zone, null for any other value. */
     protected function localType(E\Node $n): ?string
     {
@@ -962,7 +1062,7 @@ class SqlTranslator
     }
 
     /** A type of column without time zone, null for any other one. */
-    protected static function zoneless(?string $sqlType): ?string
+    public static function zoneless(?string $sqlType): ?string
     {
         $type = null === $sqlType ? '' : ColumnType::base(ColumnType::normalize($sqlType));
 

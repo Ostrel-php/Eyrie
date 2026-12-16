@@ -72,7 +72,11 @@ final class EyrieServiceProvider extends ServiceProvider
     {
         $connection = self::settings($config);
 
-        return \is_string($connection) ? ConnectionFactory::driver($connection) : ('sqlite' === ($connection['driver'] ?? null) ? 'sqlite' : 'pgsql');
+        return match (true) {
+            \is_string($connection) => ConnectionFactory::driver($connection),
+            'sqlite' === ($connection['driver'] ?? null), 'mysql' === ($connection['driver'] ?? null) => $connection['driver'],
+            default => 'pgsql',
+        };
     }
 
     /** @return string|array<mixed> a URL, or the parameters of a connection of Laravel */
@@ -97,14 +101,14 @@ final class EyrieServiceProvider extends ServiceProvider
             return ConnectionFactory::fromUrl($connection, $persistent);
         }
         $driver = $connection['driver'] ?? null;
-        if ('pgsql' !== $driver && 'sqlite' !== $driver) {
-            throw new \InvalidArgumentException('Eyrie supports PostgreSQL and SQLite: set eyrie.url, or eyrie.connection to a pgsql or sqlite connection');
+        if ('pgsql' !== $driver && 'mysql' !== $driver && 'sqlite' !== $driver) {
+            throw new \InvalidArgumentException('Eyrie supports PostgreSQL, MySQL and SQLite: set eyrie.url, or eyrie.connection to a pgsql, mysql or sqlite connection');
         }
 
         return ConnectionFactory::fromParameters([
             'driver' => $driver,
             'host' => \is_string($connection['host'] ?? null) ? $connection['host'] : 'localhost',
-            'port' => \is_int($connection['port'] ?? null) || \is_string($connection['port'] ?? null) ? $connection['port'] : 5432,
+            'port' => \is_int($connection['port'] ?? null) || \is_string($connection['port'] ?? null) ? $connection['port'] : ('mysql' === $driver ? 3306 : 5432),
             'database' => \is_string($connection['database'] ?? null) ? $connection['database'] : '',
             'username' => \is_string($connection['username'] ?? null) ? $connection['username'] : null,
             'password' => \is_string($connection['password'] ?? null) ? $connection['password'] : null,

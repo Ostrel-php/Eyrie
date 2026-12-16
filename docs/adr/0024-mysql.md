@@ -16,8 +16,9 @@ Each construct that Eyrie uses was tried on MySQL 8.4 and 9.7, its two long-term
 
 | | MySQL alone | Eyrie on MySQL |
 |---|---|---|
+| `$u->name == 0`, `$u->id == '1abc'` | true: the text becomes a number, as far as it looks like one | a number is sent as a text for a column of texts; a text that is not a number is refused for a column of numbers |
 | `$u->name === 'ada'` | true for `'Ada'` and `'ÀDA'`: the default collation ignores case and accents | texts are compared exactly ([below](#texts)) |
-| `update(fn => ['a' => $x->b, 'b' => $x->a])` | `a` and `b` end with the same value: the assignments run from left to right | the new values are read first, from a subquery |
+| `update(fn => ['a' => $x->b, 'b' => $x->a])` | `a` and `b` end with the same value: the assignments run from left to right | a column that the others read is assigned last; when two of them read each other, the new values come from a subquery |
 | `null !== $a->x`, `$a->x !== $a->y` | no `IS DISTINCT FROM` | `NOT (x <=> y)` |
 | `in_array()`, `include()` | no arrays | `IN (SELECT v FROM JSON_TABLE(?, ...))`, through the index: 11 ms for 10,000 keys, and 22 ms with a placeholder for each |
 | `orderBy()` | null first, no `NULLS LAST` | `x IS NULL, x` |
@@ -31,7 +32,9 @@ A function with `#[SqlFunction]` is the one of the database, as on PostgreSQL.
 
 ### The session
 
-Eyrie sets, on each connection: `ANSI_QUOTES` and `PIPES_AS_CONCAT`, so that the SQL stays the one of the standard, the strict mode, which refuses a value instead of cutting it, the time zone UTC, and `utf8mb4`. **A connection given to Eyrie is changed too:** it should not be shared with code that writes `"text"` between double quotes.
+Eyrie sets, on each connection: `ANSI_QUOTES` and `PIPES_AS_CONCAT`, so that the SQL stays the one of the standard, the strict mode, which refuses a value instead of cutting it, the time zone UTC, and the collation of the texts. **A connection given to Eyrie is changed too:** it should not be shared with code that writes `"text"` between double quotes.
+
+The character set is checked and not set. PDO escapes the values with the one of its DSN: a session in `utf8mb4` on a connection in `gbk` would let a value end its text, and run the rest as SQL. Another character set than `utf8mb4` is refused, in the statement that prepares the session: no round trip is added.
 
 The prepared statements of PDO stay emulated, its default: one round trip instead of two, 0.11 ms instead of 0.18, with the same types.
 
@@ -51,12 +54,13 @@ On an existing table, `eyrie:schema:check` reports the columns that ignore the c
 
 1. `insert()` of several entities stays one statement. MySQL has no `RETURNING`: the keys are computed from `LAST_INSERT_ID()`, the first one of the statement. The manual guarantees that they follow each other when only such statements run, and no more when an `INSERT ... SELECT` runs at the same time. 600 groups of 300 rows, with three such writers on the same table, always had their keys in order, as a statement whose number of rows is known takes them at once. The official Java connector computes the keys in the same way.
 2. A foreign key is checked at once: MySQL cannot wait for the end of the transaction. Entities that refer to each other are inserted one without the other, then updated.
-3. The values of `#[Generated]` are read by a second statement. A key given by a default value, such as `UUID()`, cannot be known: it is refused, PHP gives it.
-4. `foreach` on a query receives the whole result, kept by the driver: 5 MB for 100,000 rows of three columns. The entities are still created by batches. MySQL accepts no other statement while a result is being read.
+3. A deadlock cancels the whole transaction, and MySQL then runs the next statements alone, outside of it. Eyrie refuses them until `transaction()` ends, even when the code catches the error, as PostgreSQL does.
+4. The values of `#[Generated]` are read by a second statement. A key given by a default value, such as `UUID()`, cannot be known: it is refused, PHP gives it.
+5. `foreach` on a query receives the whole result, kept by the driver: 5 MB for 100,000 rows of three columns. The entities are still created by batches. MySQL accepts no other statement while a result is being read.
 
 ### Migrations
 
-They are generated and checked as on the other databases. **MySQL commits after each `CREATE` and `ALTER`:** a migration that fails is not cancelled. The statements are run one by one, and the number of the ones that succeeded is saved. `eyrie:migrations:status` shows the migration as failed, and once its file is fixed, `eyrie:migrations:run` continues from the statement that failed.
+They are generated and checked as on the other databases. **MySQL commits after each `CREATE` and `ALTER`:** a migration that fails is not cancelled. The statements are run one by one, and the number of the ones that succeeded is saved before each one: a process that is stopped loses nothing either. `eyrie:migrations:status` shows the migration as failed, and once its file is fixed, `eyrie:migrations:run` continues from the statement that failed.
 
 For the same reason, `createTables()` cannot run in the transaction of a test.
 
@@ -73,7 +77,7 @@ They are declared and followed as on PostgreSQL ([ADR 0017](0017-database-functi
 ### What is refused
 
 - **MariaDB,** recognized by its version, until its own version of Eyrie, 0.12.0. It is close to MySQL, but the trials on 11.8 show another type for JSON, no index on an expression, no `FOR UPDATE OF`, and a date whose offset is ignored without an error. It needs its own trials.
-- MySQL before 8.4.
+- MySQL before 8.4, and a connection whose character set is not `utf8mb4`.
 - `from(function: ...)`: a function of MySQL returns a single value.
 - The options `where` and `using` of an index.
 - A time zone by its name, such as `Europe/Paris`, when the tables of time zones of the server are empty: MySQL then returns `null`. Eyrie checks it once, and throws.
@@ -81,7 +85,8 @@ They are declared and followed as on PostgreSQL ([ADR 0017](0017-database-functi
 ## Consequences
 
 - The integration tests run on the three databases, with the same closures and the same expected results, on MySQL 8.4 and 9.7.
-- The dialect also converts the values that are read: a date without offset is in UTC on MySQL. The cost on PostgreSQL is measured before and after.
+- The demo shop gave the same answers on PostgreSQL and MySQL to 481 calls, a quarter of which write, with the same 110,000 rows.
+- The dialect also converts the values that are read: a date without offset is in UTC on MySQL. The cost on PostgreSQL was measured before and after: building a query, reading rows and inserting them take the same time.
 - `ext-pdo_mysql` becomes a suggestion, as the two other ones.
 - A text in an index is limited to 255 characters, unless `#[Column]` says otherwise.
 - An application that uses two databases needs two directories of functions: their SQL is not the same.

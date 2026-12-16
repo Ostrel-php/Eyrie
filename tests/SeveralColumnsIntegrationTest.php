@@ -45,8 +45,8 @@ final class SeveralColumnsIntegrationTest extends TestCase
     {
         $this->database = self::database(seeded: false);
         $this->database->pdo->beginTransaction();
-        self::isSqlite() || $this->database->pdo->exec('CREATE SCHEMA several; SET LOCAL search_path TO several, public');
-        $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
+        self::isPostgres() && $this->database->pdo->exec('CREATE SCHEMA several; SET LOCAL search_path TO several, public');
+        self::isMysql() ? self::tables($this->database, __DIR__.'/Fixtures/Several') : $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
 
         $this->acme = new Tenant('Acme');
         $other = new Tenant('Umbrella');
@@ -321,6 +321,7 @@ final class SeveralColumnsIntegrationTest extends TestCase
 
     public function testEntitiesThatReferToEachOther(): void
     {
+        self::isMysql() && self::markTestSkipped('MySQL checks each row at once');
         $this->database->pdo->exec(self::isSqlite() ? 'PRAGMA defer_foreign_keys = ON' : 'ALTER TABLE nodes ALTER CONSTRAINT nodes_next_id_fkey DEFERRABLE INITIALLY DEFERRED');
         $last = new Node('last');
         $this->database->insert($first = new Node('first', $middle = new Node('middle', $last)), $middle, $last);

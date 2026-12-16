@@ -162,16 +162,7 @@ final class EntitySchema
             if (isset($table->triggers[$trigger->name])) {
                 throw new MappingException("{$meta->class} has two triggers named {$trigger->name}: give them a name");
             }
-            $table->triggers[$trigger->name] = \sprintf(
-                "CREATE OR REPLACE TRIGGER \"%s\" %s %s ON \"%s\"\n    FOR EACH %s%s EXECUTE FUNCTION %s();",
-                $trigger->name,
-                [] === $trigger->before ? 'AFTER' : 'BEFORE',
-                strtoupper(implode(' OR ', [...$trigger->before, ...$trigger->after])),
-                $meta->table,
-                strtoupper($trigger->each),
-                null === $trigger->when ? '' : " WHEN ({$trigger->when})",
-                $trigger->function,
-            );
+            $table->triggers[$trigger->name] = $trigger;
         }
         foreach ($table->foreignKeys as $key) {
             $table->addIndex(array_keys($key['columns']), false); // PostgreSQL does not index the foreign keys by itself

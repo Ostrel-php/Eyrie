@@ -72,7 +72,7 @@ final class WriteIntegrationTest extends TestCase
 
     public function testHooksDoNotRunOnTheValuesOfTheDatabase(): void
     {
-        $this->database->createTables([__DIR__.'/Fixtures/Hooked.php']);
+        self::tables($this->database, __DIR__.'/Fixtures/Hooked.php');
         $this->database->insert($hooked = new Hooked(' ada '));
         self::assertSame([['ada!', 'secret']], $this->database->fetchAll('SELECT name, secret FROM hooked', []));
 
@@ -87,12 +87,12 @@ final class WriteIntegrationTest extends TestCase
     {
         $floats = [0.1 + 0.2, 1234567.891234567, 1 / 3, 2.0, 1.5e300, -0.1];
         self::assertSame([$floats], $this->database->fetchAll('SELECT '.implode(', ', array_fill(0, \count($floats), 'CAST(? AS DOUBLE PRECISION)')), $floats));
-        self::assertSame([[2]], $this->database->fetchAll('SELECT CAST(? AS INTEGER)', [2.0]));
+        self::assertSame([[2]], $this->database->fetchAll(self::isMysql() ? 'SELECT CAST(? AS SIGNED)' : 'SELECT CAST(? AS INTEGER)', [2.0]));
     }
 
     public function testAPropertyThatIsNotMappedIsNeitherReadNorWritten(): void
     {
-        $this->database->createTables([__DIR__.'/Fixtures/Draft.php']);
+        self::tables($this->database, __DIR__.'/Fixtures/Draft.php');
         $draft = new Draft('Eyrie');
         $draft->onSave = strtoupper(...);
         $this->database->insert($draft);
@@ -226,7 +226,7 @@ final class WriteIntegrationTest extends TestCase
 
     public function testInsertKeepsTheOrderNeededByForeignKeys(): void
     {
-        $this->database->createTables([__DIR__.'/Fixtures/Category.php']);
+        self::tables($this->database, __DIR__.'/Fixtures/Category.php');
         $log = $this->log();
         $root = new Category('root');
         $this->database->insert($root, $a = new Category('a', $root), $b = new Category('b', $root), new Category('a.1', $a), new Category('b.1', $b));

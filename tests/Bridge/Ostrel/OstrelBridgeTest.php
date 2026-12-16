@@ -125,8 +125,8 @@ final class OstrelBridgeTest extends TestCase
         self::assertNotSame($cursor, $tampered);
 
         $this->database->transaction(static function (Database $db) use ($paginator, $users, $cursor, $tampered): void {
-            // SQLite compares a text with a number: the last cursor gives an empty page
-            foreach ([[$cursor, '-age'], ['nonsense', 'age'], ...(self::isSqlite() ? [] : [[$tampered, 'age']])] as [$invalid, $sort]) {
+            // SQLite and MySQL compare a text with a number: the last cursor gives another page
+            foreach ([[$cursor, '-age'], ['nonsense', 'age'], ...(self::isPostgres() ? [[$tampered, 'age']] : [])] as [$invalid, $sort]) {
                 try {
                     $paginator->paginateByCursor($users, new CursorPagination($invalid, 2), Sort::fromString($sort, ['age']));
                     self::fail('The cursor is refused');

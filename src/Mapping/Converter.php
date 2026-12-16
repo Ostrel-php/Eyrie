@@ -14,6 +14,7 @@ use Eyrie\Exception\MappingException;
 use Eyrie\Hydrator;
 use Eyrie\Persister;
 use Eyrie\Sql\Dialect;
+use Eyrie\Sql\SqlTranslator;
 
 /**
  * PHP <-> database conversions, by the type of the property and by the class of the value.
@@ -26,6 +27,9 @@ final class Converter
     public const string NUMBER = 'number';
     /** The result of mb_strpos(): an int, or false when the text is not found, which is null in SQL. */
     public const string POSITION = 'position';
+
+    /** Start of the type of a date that the database gives in UTC, without saying it. */
+    public const string UTC = 'utc:';
 
     private static ?\DateTimeZone $zone = null;
     /** @var array<string, ValueType> by class, bounded by the number of classes: safe in worker mode */
@@ -47,11 +51,18 @@ final class Converter
             'array' => self::json((string) $value),
             'mixed' => $value,
             default => match (true) {
+                'u' === $type[0] && str_starts_with($type, self::UTC) => self::fromDb($value.'+00:00', self::phpType($type)),
                 is_subclass_of($type, \BackedEnum::class) => $type::from(\is_int($value) ? $value : (string) $value),
                 is_a($type, \DateTime::class, true), is_a($type, \DateTimeImmutable::class, true) => $type::createFromInterface(self::date((string) $value)),
                 default => (self::valueType($type) ?? throw new MappingException("a column cannot be read into the type $type"))->read($value),
             },
         };
+    }
+
+    /** The type of the property, for one that Dialect::type() gives. */
+    public static function phpType(string $type): string
+    {
+        return str_starts_with($type, self::UTC) ? substr($type, \strlen(self::UTC)) : $type;
     }
 
     private static function date(string $value): \DateTimeImmutable
@@ -145,6 +156,16 @@ final class Converter
         };
     }
 
+    /** What changes how a value compared with a column is sent: its type without time zone, or whether it holds texts or numbers. */
+    public static function hint(?string $phpType, ?string $sqlType): ?string
+    {
+        return SqlTranslator::zoneless($sqlType) ?? match ($phpType) {
+            'string' => 'text',
+            'int', 'float' => 'number',
+            default => null,
+        };
+    }
+
     /**
      * The primary key of an entity compared with a relation, or given to one. A key of one column is accepted as is.
      *
@@ -157,7 +178,7 @@ final class Converter
         return match (true) {
             $value instanceof $entity => Persister::key($value, $dialect),
             \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new \InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
-            1 === \count(Metadata::for($entity)->keyFields()) => [$dialect->value($value, array_values(Metadata::for($entity)->keyFields())[0]['sqlType'])],
+            1 === \count($fields = array_values(Metadata::for($entity)->keyFields())) => [$dialect->value($value, self::hint($fields[0]['type'], $fields[0]['sqlType']))],
             default => throw new \InvalidArgumentException(\sprintf('The primary key of %s has several columns: give an entity, or a reference(), instead of %s', $entity, get_debug_type($value))),
         };
     }

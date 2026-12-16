@@ -9,8 +9,8 @@
 declare(strict_types=1);
 
 return [
-    // Connection URL, such as "postgresql://user:password@host:5432/database" or "sqlite:///:memory:". When empty, Eyrie uses the
-    // database connection named below, from config/database.php.
+    // Connection URL, such as "postgresql://user:password@host:5432/database", "mysql://user:password@host:3306/database" or
+    // "sqlite:///:memory:". When empty, Eyrie uses the database connection named below, from config/database.php.
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
 
