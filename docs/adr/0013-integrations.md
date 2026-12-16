@@ -21,7 +21,7 @@ Eyrie is used in Symfony applications, Ostrel APIs and Laravel applications. Eac
 - One version and one changelog for the core and its bridges.
 - A bridge may need a newer version of its framework than the others: the constraints are checked by the lowest dependencies job of the CI.
 - The migration commands ([ADR 0015](0015-schema-management.md)) are written once, in `Eyrie\Bridge\Console`, on the console of Symfony that Laravel extends.
-- Not covered yet: cursor pagination of Ostrel, nested filter objects.
+- The cursor pagination of Ostrel and its nested filter objects came with [ADR 0019](0019-streaming-locks-and-subqueries.md).
 - The connection is opened by the first statement, not by the creation of `Database`: the profiler creates it on every page, and a page without queries must work when the database is down, or not configured yet as after the recipe.
 
 [ostrel-adr]: https://github.com/Ostrel-php/ostrel/blob/main/docs/adr/0015-feature-toggles-and-flex-recipe.md

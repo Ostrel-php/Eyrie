@@ -137,6 +137,18 @@ See [ADR 0020](adr/0020-code-tools.md):
 - [x] PHPStan extension reporting the closures that cannot be translated
 - [x] The same formatting rule for PHP-CS-Fixer and Rector: one call per line when closures share one
 
+## Version 0.9.0: properties of several columns
+
+Planned, see [ADR 0021](adr/0021-properties-of-several-columns.md):
+
+- [ ] Value objects of several columns, such as an amount and its currency or an address
+- [ ] Relations to an entity with a composite primary key
+- [ ] `insert()` sorts the entities by their relations, and `delete()` in the other direction
+
+## Version 1.0.0
+
+- [ ] Trial in a real project: the applications written so far are the ones of this repository
+
 ## Known limits
 
 - No relation refers to an entity with a composite primary key ([ADR 0009](adr/0009-relations.md))
@@ -146,7 +158,9 @@ See [ADR 0020](adr/0020-code-tools.md):
 
 ## Later
 
-- MySQL and SQLite
+- SQLite, also for tests without a server, then MySQL
+- Rector: convert the Doctrine attributes of an entity to the ones of Eyrie, to ease a migration
+- Rector: fix the closures that have a translatable equivalent, such as `substr()` with `mb_substr()`
 - A document mapper (ODM) for MongoDB
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates

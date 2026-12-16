@@ -80,4 +80,4 @@ A separate class, rather than `Query`: `where()` would otherwise mean two things
 - The oracle of the integration tests compares each function with PHP, as for `null` ([ADR 0006](0006-null-semantics.md)).
 - A `format()` or a `modify()` on a column in `where()` cannot use an index on this column. The guides will show the equivalent range: `$o->placedAt >= $start && $o->placedAt < $end`.
 - `strtolower()` and `strtoupper()` are translated as their `mb_` versions: in PHP, they only change the ASCII letters.
-- Not covered: subqueries on an entity without a relation (`ALL`, `ANY`, `IN (SELECT ...)` in DQL), kept for later in the [roadmap](../roadmap.md).
+- The subqueries on an entity without a relation (`ALL`, `ANY`, `IN (SELECT ...)` in DQL) came with [ADR 0019](0019-streaming-locks-and-subqueries.md).
