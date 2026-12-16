@@ -138,7 +138,7 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Loading relations
 
-Eyrie never loads a relation by itself. A relation that is not loaded stays uninitialized, and reading it throws an `Error`: a hidden query per entity (the "N+1" problem) cannot happen.
+Eyrie never loads a relation by itself. A relation that is not loaded stays uninitialized, even when it has a default value, and reading it throws an `Error`: a hidden query per entity (the "N+1" problem) cannot happen.
 
 `include()` loads relations with the entities:
 

@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: 4cb162b5bb18
+source_blob: 7f1312b324c9
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -139,7 +139,7 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Relationen laden
 
-Eyrie lädt eine Relation nie von selbst. Eine nicht geladene Relation bleibt nicht initialisiert, und sie zu lesen löst einen `Error` aus: Eine versteckte Abfrage pro Entität (das „N+1“-Problem) kann nicht auftreten.
+Eyrie lädt eine Relation nie von selbst. Eine nicht geladene Relation bleibt auch mit einem Standardwert nicht initialisiert, und sie zu lesen löst einen `Error` aus: Eine versteckte Abfrage pro Entität (das „N+1“-Problem) kann nicht auftreten.
 
 `include()` lädt Relationen zusammen mit den Entitäten:
 

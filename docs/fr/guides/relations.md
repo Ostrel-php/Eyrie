@@ -1,7 +1,7 @@
 ---
 title: Relations
 description: Mapper les relations entre entités, les parcourir dans les requêtes et les charger.
-source_blob: 4cb162b5bb18
+source_blob: 7f1312b324c9
 ---
 
 Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. Les requêtes les parcourent en PHP standard, et `include()` les charge.
@@ -139,7 +139,7 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Charger les relations
 
-Eyrie ne charge jamais une relation de lui-même. Une relation non chargée reste non initialisée, et la lire lève une `Error` : une requête cachée par entité (le problème « N+1 ») est impossible.
+Eyrie ne charge jamais une relation de lui-même. Une relation non chargée reste non initialisée, même avec une valeur par défaut, et la lire lève une `Error` : une requête cachée par entité (le problème « N+1 ») est impossible.
 
 `include()` charge les relations avec les entités :
 

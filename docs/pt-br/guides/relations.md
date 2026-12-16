@@ -1,7 +1,7 @@
 ---
 title: Relações
 description: Mapeie relações entre entidades, navegue por elas nas consultas e carregue-as.
-source_blob: 4cb162b5bb18
+source_blob: 7f1312b324c9
 ---
 
 O Eyrie mapeia relações many-to-one, one-to-many, one-to-one e many-to-many. As consultas navegam por elas com PHP puro, e `include()` as carrega.
@@ -139,7 +139,7 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Carregando relações
 
-O Eyrie nunca carrega uma relação por conta própria. Uma relação que não foi carregada permanece não inicializada, e lê-la lança um `Error`: uma consulta oculta por entidade (o problema "N+1") não pode acontecer.
+O Eyrie nunca carrega uma relação por conta própria. Uma relação que não foi carregada permanece não inicializada, mesmo com um valor padrão, e lê-la lança um `Error`: uma consulta oculta por entidade (o problema "N+1") não pode acontecer.
 
 `include()` carrega as relações junto com as entidades:
 
