@@ -252,8 +252,8 @@ final class Metadata
         $keys = [];
         $version = null;
         foreach ($r->getProperties() as $p) {
-            if ($p->isStatic() || $p->isVirtual()) {
-                continue; // a virtual property holds no value: its hooks compute it
+            if (self::isIgnored($p)) {
+                continue;
             }
             [$type, $typeName] = self::type($p, "{$class}::\${$p->name}");
             $referencedBy = ($p->getAttributes(ReferencedBy::class)[0] ?? null)?->newInstance();
@@ -359,7 +359,7 @@ final class Metadata
         $columnName = $column->name ?? self::snake($p->name);
         $required = $properties = [];
         foreach (new \ReflectionClass($typeName)->getProperties() as $property) {
-            if ($property->isStatic() || $property->isVirtual()) {
+            if (self::isIgnored($property)) {
                 continue;
             }
             foreach ([PrimaryKey::class, Version::class, Generated::class, Index::class, Unique::class, ForeignKey::class, ReferencedBy::class, LinkedBy::class] as $attribute) {
@@ -382,6 +382,12 @@ final class Metadata
         $objects[$path] = ['class' => $typeName, 'nullable' => $type->allowsNull(), 'properties' => $properties, 'required' => $required];
 
         return $type->allowsNull() ? [] : $required;
+    }
+
+    /** A virtual property holds no value: its hooks compute it. */
+    private static function isIgnored(\ReflectionProperty $p): bool
+    {
+        return $p->isStatic() || $p->isVirtual() || [] !== $p->getAttributes(NotMapped::class);
     }
 
     /** @return array{\ReflectionNamedType, string} the type of a property, and its name */

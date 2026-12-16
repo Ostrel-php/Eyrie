@@ -1,7 +1,7 @@
 ---
 title: Outils de qualité du code
 description: "Vérifier et formater les requêtes avec PHPStan, PHP-CS-Fixer et Rector."
-source_blob: 980aa799f723
+source_blob: 5cf692b8487c
 ---
 
 Eyrie fournit une règle pour PHPStan, une pour PHP-CS-Fixer et une pour Rector. Il n'y a pas d'autre paquet à installer, et chaque règle n'est chargée que par son outil.
@@ -70,5 +70,7 @@ return RectorConfig::configure()
 ```
 
 Rector connaît les types : seules les requêtes d'Eyrie changent. Lancez votre outil de style après lui : Rector écrit `fn(` sans espace. Il ne peut pas aller à la ligne entre une variable et son premier appel : PHPStan signale les requêtes qui restent ambiguës.
+
+Une autre règle convertit les entités de Doctrine : voir [Venir de Doctrine](doctrine.md).
 
 [installer]: https://github.com/phpstan/extension-installer

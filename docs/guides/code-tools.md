@@ -70,4 +70,6 @@ return RectorConfig::configure()
 
 Rector knows the types, so only the queries of Eyrie change. Run your coding standard after it: Rector writes `fn(` without a space. It cannot break the line between a variable and its first call: PHPStan reports the queries that remain ambiguous.
 
+Another rule converts the entities of Doctrine: see [Coming from Doctrine](doctrine.md).
+
 [installer]: https://github.com/phpstan/extension-installer

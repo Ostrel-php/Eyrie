@@ -1,7 +1,7 @@
 ---
 title: Typen der Eigenschaften
 description: "Was eine Eigenschaft enthalten kann: Skalare, Enums, Datumswerte, JSON und Wertobjekte."
-source_blob: 4a6d1fe4e023
+source_blob: 2aa7061be07b
 ---
 
 Der Typ einer Eigenschaft sagt, wie sie gespeichert wird. Nichts muss registriert werden, und kein Typ wird zweimal genannt.
@@ -15,7 +15,7 @@ Der Typ einer Eigenschaft sagt, wie sie gespeichert wird. Nichts muss registrier
 | eine Klasse mit `fromString()` und `__toString()` wie `Uuid` | `TEXT` |
 | eine Klasse mit `#[ValueObject]` | der Typ, den ihre Factory erhält, oder eine Spalte pro Eigenschaft ([weiter unten](#mehrere-spalten)) |
 
-`#[Column(type: '...')]` wählt einen anderen Spaltentyp, etwa `uuid` für eine `Uuid`. Eine Eigenschaft mit einem anderen Typ wird bei der ersten Verwendung ihrer Entität abgelehnt.
+`#[Column(type: '...')]` wählt einen anderen Spaltentyp, etwa `uuid` für eine `Uuid`. Eine Eigenschaft mit einem anderen Typ wird bei der ersten Verwendung ihrer Entität abgelehnt. Mit `#[NotMapped]` hat eine Eigenschaft keine Spalte: Sie wird weder gelesen noch geschrieben.
 
 ## JSON
 

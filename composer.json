@@ -16,6 +16,7 @@
         "symfony/polyfill-php86": "^1.44"
     },
     "require-dev": {
+        "doctrine/orm": "^3.8",
         "friendsofphp/php-cs-fixer": "^3.95.5",
         "laravel/framework": "^13.46",
         "maglnet/composer-require-checker": "^4.25",

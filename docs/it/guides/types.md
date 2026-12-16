@@ -1,7 +1,7 @@
 ---
 title: Tipi delle proprietà
 description: "Che cosa può contenere una proprietà: scalari, enum, date, JSON e oggetti valore."
-source_blob: 4a6d1fe4e023
+source_blob: 2aa7061be07b
 ---
 
 Il tipo di una proprietà indica come viene memorizzata. Non c'è nulla da registrare, e nessun tipo viene nominato due volte.
@@ -15,7 +15,7 @@ Il tipo di una proprietà indica come viene memorizzata. Non c'è nulla da regis
 | una classe con `fromString()` e `__toString()`, come `Uuid` | `TEXT` |
 | una classe con `#[ValueObject]` | il tipo ricevuto dalla sua factory, o una colonna per proprietà ([più sotto](#più-colonne)) |
 
-`#[Column(type: '...')]` sceglie un altro tipo di colonna, come `uuid` per un `Uuid`. Una proprietà di qualsiasi altro tipo viene rifiutata al primo uso della sua entità.
+`#[Column(type: '...')]` sceglie un altro tipo di colonna, come `uuid` per un `Uuid`. Una proprietà di qualsiasi altro tipo viene rifiutata al primo uso della sua entità. Con `#[NotMapped]`, una proprietà non ha colonna: non viene né letta né scritta.
 
 ## JSON
 

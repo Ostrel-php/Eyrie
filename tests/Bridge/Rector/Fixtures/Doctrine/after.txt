@@ -1,0 +1,254 @@
+<?php
+
+namespace Eyrie\Tests\Bridge\Rector\Converted;
+
+use Eyrie\Mapping\Column;
+use DateTimeImmutable;
+use Eyrie\Mapping\Unique;
+use Eyrie\Mapping\ValueObject;
+use Eyrie\Mapping\Index;
+use Eyrie\Mapping\ReferencedBy;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\NotMapped;
+use Eyrie\Mapping\PrimaryKey;
+use Eyrie\Mapping\Version;
+use Eyrie\Mapping\ForeignKey;
+use Eyrie\Mapping\Generated;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+use Doctrine\ORM\Mapping\Entity;
+
+enum Status: string
+{
+    case Draft = 'draft';
+    case Published = 'published';
+}
+
+trait Timestamps
+{
+    #[Column(type: 'TIMESTAMP(0)')]
+    public protected(set) DateTimeImmutable $createdAt;
+
+    #[Column(type: 'TIMESTAMP(0)')]
+    #[ORM\Column(options: ['comment' => 'set by a listener'], nullable: true)]
+    public protected(set) ?DateTimeImmutable $updatedAt = null;
+}
+
+abstract class Content
+{
+    public protected(set) int $id;
+    #[Column(type: 'VARCHAR(120)')]
+    #[Unique]
+    public protected(set) string $slug = '';
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+}
+
+#[ValueObject]
+class Address
+{
+    public function __construct(
+        #[Column(type: 'VARCHAR(100)')]
+        public private(set) string $street,
+        #[Column(name: 'zip')]
+        public private(set) string $zipCode,
+        #[Column(type: 'CHAR(2)')]
+        public private(set) string $country,
+    ) {
+    }
+}
+
+#[\Eyrie\Mapping\Entity(table: 'writer')]
+#[Index('createdAt')]
+#[Unique('email')]
+#[ORM\Entity(repositoryClass: 'App\Repository\WriterRepository')]
+#[ORM\Index(columns: ['name', 'home_country'])]
+#[ORM\HasLifecycleCallbacks]
+class User
+{
+    use Timestamps;
+
+    public private(set) int $id;
+
+    #[Column(type: 'VARCHAR(180)')]
+    public private(set) string $email;
+
+    /** @var list<string> */
+    public private(set) array $roles = [];
+
+    public private(set) string $name = '';
+
+    public private(set) ?string $bio = null;
+
+    #[Column(name: 'home')]
+    public private(set) Address $address;
+
+    public private(set) Address $work;
+
+    /**
+     * The articles of the user.
+     *
+     * @var list<Article>
+     */
+    #[ReferencedBy(Article::class, 'author')]
+    #[ORM\OneToMany(orphanRemoval: true)]
+    #[ORM\OrderBy(['publishedAt' => 'DESC'])]
+    public private(set) array $articles;
+
+    #[ReferencedBy(Profile::class, 'user')]
+    #[ORM\OneToOne(cascade: ['persist', 'remove'])]
+    public private(set) ?Profile $profile = null;
+
+    /** @var list<User> */
+    #[LinkedBy(self::class, table: 'user_user', column: 'user_source', targetColumn: 'user_target')]
+    public private(set) array $friends;
+
+    #[NotMapped]
+    private ?string $plainPassword = null;
+
+    private static int $count = 0;
+
+    public string $label {
+        get => "{$this->name} <{$this->email}>";
+    }
+
+    public function __construct()
+    {
+        $this->articles = [];
+        $this->friends = [];
+    }
+
+    #[ORM\PrePersist]
+    public function created(): void
+    {
+        $this->createdAt = new DateTimeImmutable();
+    }
+}
+
+#[\Eyrie\Mapping\Entity]
+class Profile
+{
+    #[PrimaryKey]
+    public private(set) User $user;
+
+    #[Column(type: 'DATE')]
+    public private(set) DateTimeImmutable $bornOn;
+
+    #[Column(type: 'NUMERIC(10, 2)', default: "'0'")]
+    public private(set) string $balance;
+}
+
+#[\Eyrie\Mapping\Entity(table: 'articles')]
+#[Index('status', 'publishedAt')]
+#[Index('author', where: '(published_at IS NOT NULL)')]
+#[ORM\Index(columns: ['title'], flags: ['fulltext'])]
+class Article extends Content
+{
+    use Timestamps;
+
+    #[Version]
+    public private(set) int $version = 1;
+
+    #[Column(name: 'title')]
+    public private(set) string $headline;
+
+    #[Column(default: "'draft'")]
+    public private(set) Status $status = Status::Draft;
+
+    #[Column(default: 'true')]
+    #[ORM\Column(options: ['comment' => 'comments are open'])]
+    public private(set) bool $open = true;
+
+    #[Column(type: 'TIMESTAMPTZ(0)')]
+    public private(set) ?DateTimeImmutable $publishedAt = null;
+
+    #[ORM\ManyToOne(fetch: 'EAGER')]
+    #[ORM\JoinColumn(onDelete: 'CASCADE')]
+    public private(set) User $author;
+
+    #[ForeignKey('checked_by')]
+    public private(set) ?User $reviewer;
+
+    public private(set) ?self $answers = null;
+
+    #[Unique]
+    public private(set) ?Invoice $invoice = null;
+
+    /** @var list<Tag> */
+    #[LinkedBy(Tag::class, table: 'article_tags', targetColumn: 'label_id')]
+    #[ORM\ManyToMany(cascade: ['persist'])]
+    public private(set) array $tags;
+
+    public function __construct()
+    {
+        $this->tags = [];
+    }
+}
+
+#[\Eyrie\Mapping\Entity]
+final class Tag
+{
+    /** @var list<Article> */
+    #[LinkedBy(Article::class, table: 'article_tags', column: 'label_id')]
+    public array $articles;
+
+    public function __construct(
+        #[Column(type: 'UUID')]
+        public readonly string $id,
+        public private(set) string $name,
+    ) {
+        $this->articles = [];
+    }
+}
+
+#[\Eyrie\Mapping\Entity]
+class Setting
+{
+    #[PrimaryKey]
+    #[Column(type: 'VARCHAR(50)')]
+    public private(set) string $code;
+
+    #[PrimaryKey]
+    public private(set) User $user;
+
+    /** @var string[] */
+    #[ORM\Column(type: Types::SIMPLE_ARRAY)]
+    private array $values = [];
+}
+
+#[\Eyrie\Mapping\Entity]
+#[Entity(readOnly: true)]
+class Invoice
+{
+    private const int LENGTH = 12;
+
+    #[PrimaryKey]
+    #[Column(default: "nextval('invoice_number')")]
+    public private(set) int $number;
+
+    public int $year;
+
+    #[Column(type: 'VARCHAR(12)')]
+    public string $code;
+
+    #[Generated]
+    public string $search;
+}
+
+#[ORM\Entity]
+#[ORM\InheritanceType('SINGLE_TABLE')]
+#[ORM\DiscriminatorMap(['card' => Card::class])]
+class Payment
+{
+    #[ORM\Id, ORM\GeneratedValue, ORM\Column]
+    private ?int $id = null;
+}
+
+#[ORM\Entity]
+class Card extends Payment
+{
+    #[ORM\Column]
+    private string $number;
+}

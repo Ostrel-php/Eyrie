@@ -14,7 +14,7 @@ The type of a property tells how it is stored. Nothing is registered, and no typ
 | a class with `fromString()` and `__toString()`, such as `Uuid` | `TEXT` |
 | a class with `#[ValueObject]` | the type given to its factory, or one column for each property ([below](#several-columns)) |
 
-`#[Column(type: '...')]` chooses another column type, such as `uuid` for a `Uuid`. A property with any other type is refused when its entity is first used.
+`#[Column(type: '...')]` chooses another column type, such as `uuid` for a `Uuid`. A property with any other type is refused when its entity is first used. With `#[NotMapped]`, a property has no column: it is neither read nor written.
 
 ## JSON
 

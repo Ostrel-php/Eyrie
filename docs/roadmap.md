@@ -147,7 +147,10 @@ See [ADR 0021](adr/0021-properties-of-several-columns.md):
 
 ## Version 0.10.0: Doctrine and SQLite
 
-- [ ] Rector: convert the Doctrine attributes of an entity to the ones of Eyrie, to ease a migration
+See [ADR 0023](adr/0023-converting-doctrine-entities.md):
+
+- [x] Rector rule converting the entities of Doctrine, on the same tables
+- [x] `#[NotMapped]`, for a property without a column
 
 Planned, see [ADR 0022](adr/0022-sqlite.md):
 

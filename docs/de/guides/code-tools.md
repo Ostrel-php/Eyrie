@@ -1,7 +1,7 @@
 ---
 title: Werkzeuge für die Codequalität
 description: "Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
-source_blob: 980aa799f723
+source_blob: 5cf692b8487c
 ---
 
 Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Rector mit. Es muss kein weiteres Paket installiert werden, und jede Regel wird nur von ihrem Werkzeug geladen.
@@ -70,5 +70,7 @@ return RectorConfig::configure()
 ```
 
 Rector kennt die Typen: Nur die Abfragen von Eyrie ändern sich. Führe danach dein Werkzeug für den Codestil aus: Rector schreibt `fn(` ohne Leerzeichen. Zwischen einer Variablen und ihrem ersten Aufruf kann es nicht umbrechen: PHPStan meldet die Abfragen, die mehrdeutig bleiben.
+
+Eine weitere Regel wandelt die Entitäten von Doctrine um: siehe [Von Doctrine kommend](doctrine.md).
 
 [installer]: https://github.com/phpstan/extension-installer

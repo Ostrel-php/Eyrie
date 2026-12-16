@@ -2,6 +2,13 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Rector rule converting the entities of Doctrine:** `DoctrineEntityRector` replaces the attributes of Doctrine by the ones of Eyrie, on the same tables. What has no equivalent keeps its Doctrine attribute (ADR 0023).
+- **`#[NotMapped]`:** a property without a column, neither read nor written.
+
 ## [0.9.1] - 2026-12-16
 
 ### Fixed

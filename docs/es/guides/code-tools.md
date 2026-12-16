@@ -1,7 +1,7 @@
 ---
 title: Herramientas de calidad del código
 description: "Comprobar y formatear las consultas con PHPStan, PHP-CS-Fixer y Rector."
-source_blob: 980aa799f723
+source_blob: 5cf692b8487c
 ---
 
 Eyrie incluye una regla para PHPStan, una para PHP-CS-Fixer y una para Rector. No hay que instalar ningún otro paquete, y cada regla solo la carga su herramienta.
@@ -70,5 +70,7 @@ return RectorConfig::configure()
 ```
 
 Rector conoce los tipos: solo cambian las consultas de Eyrie. Ejecuta tu herramienta de estilo después: Rector escribe `fn(` sin espacio. No puede saltar de línea entre una variable y su primera llamada: PHPStan señala las consultas que siguen siendo ambiguas.
+
+Otra regla convierte las entidades de Doctrine: consulta [Venir de Doctrine](doctrine.md).
 
 [installer]: https://github.com/phpstan/extension-installer
