@@ -92,14 +92,14 @@ final readonly class DatabaseSchema
         return $tables;
     }
 
-    /** The default value or the computation of a column, as PostgreSQL writes it: to compare it with the one it has. */
-    public function expression(string $table, Column $column): string
+    /** The default value or the computation of a column of a type, as PostgreSQL writes it: to compare it with the one it has. */
+    public function expression(string $table, Column $column, string $type): string
     {
         $expression = '';
         try {
-            $this->db->transaction(static function (Database $db) use ($table, $column, &$expression): void {
+            $this->db->transaction(static function (Database $db) use ($table, $column, $type, &$expression): void {
                 $definition = null === $column->generated ? "DEFAULT {$column->default}" : "GENERATED ALWAYS AS ({$column->generated}) STORED";
-                $db->pdo->exec(\sprintf('CREATE TEMP TABLE eyrie_expression (LIKE "%s"); ALTER TABLE eyrie_expression ADD COLUMN eyrie_column %s %s', $table, $column->type, $definition));
+                $db->pdo->exec(\sprintf('CREATE TEMP TABLE eyrie_expression (LIKE "%s"); ALTER TABLE eyrie_expression ADD COLUMN eyrie_column %s %s', $table, $type, $definition));
                 $expression = (string) $db->fetchAll("SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE a.attrelid = 'eyrie_expression'::regclass AND a.attname = 'eyrie_column'", [])[0][0];
                 throw new Rollback();
             });

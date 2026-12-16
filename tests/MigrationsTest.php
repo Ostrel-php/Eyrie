@@ -220,6 +220,8 @@ final class MigrationsTest extends TestCase
         $this->generate($declared, 'declared');
         $declared->run();
         self::assertNull($declared->generate(), 'the defaults are compared as PostgreSQL writes them');
+        $this->database->pdo->exec("ALTER TABLE tickets ALTER COLUMN state DROP DEFAULT, ALTER COLUMN state TYPE VARCHAR(20); ALTER TABLE tickets ALTER COLUMN state SET DEFAULT 'open'");
+        self::assertSame([], $declared->check(), 'also in a column of another type that holds the same values');
         $this->database->pdo->exec('CREATE INDEX by_hand ON tickets (number, city); ALTER TABLE tickets ALTER COLUMN number SET DEFAULT 0');
 
         $undeclared = $this->migrations(__DIR__.'/Fixtures/Schema/Undeclared');

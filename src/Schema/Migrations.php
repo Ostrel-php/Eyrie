@@ -184,10 +184,10 @@ final readonly class Migrations
         foreach (array_intersect_key($expected, $actual) as $name => $table) {
             foreach ($table->columns as $column) {
                 $current = $actual[$name]->columns[$column->name] ?? null;
-                if (null !== $current?->generated && null !== $column->generated && $current->generated === $database->expression($name, $column)) {
+                if (null !== $current?->generated && null !== $column->generated && $current->generated === $database->expression($name, $column, $column->type)) {
                     $table->columns[$column->name] = $column->computedBy($current->generated);
                 }
-                if (null !== $current?->default && null !== $column->default && $current->default !== $column->default && $current->default === $database->expression($name, $column)) {
+                if (null !== $current?->default && null !== $column->default && $current->default !== $column->default && $current->default === $database->expression($name, $column, ColumnType::accepts($column, $current->type) ? $current->type : $column->type)) {
                     $table->columns[$column->name] = $column->withDefault($current->default);
                 }
             }
