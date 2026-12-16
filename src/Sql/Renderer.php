@@ -23,14 +23,18 @@ use Eyrie\Query;
  *
  * @internal
  */
-final class Renderer
+final readonly class Renderer
 {
+    public function __construct(private Dialect $dialect)
+    {
+    }
+
     /**
      * @param list<string|array<mixed>> $parts
      * @param list<mixed>               $slots  captured values
      * @param list<mixed>               $params
      */
-    public static function render(array $parts, array $slots, string &$sql, array &$params): void
+    public function render(array $parts, array $slots, string &$sql, array &$params): void
     {
         foreach ($parts as $part) {
             /** @var Part $part */
@@ -42,7 +46,7 @@ final class Renderer
                 // a comparison with a null value is unknown in SQL: neither true nor false
                 $condition = '';
                 $values = [];
-                self::render($part[1], $slots, $condition, $values);
+                $this->render($part[1], $slots, $condition, $values);
                 $sql .= match (true) {
                     \in_array(null, $values, true) => '('.$condition.($part[2] ? ' IS NOT TRUE)' : ' IS TRUE)'),
                     $part[2] => 'NOT ('.$condition.')',
@@ -52,20 +56,20 @@ final class Renderer
                 continue;
             }
             if ('choose' === $part[0]) {
-                self::render($slots[$part[1]] ? $part[2] : $part[3], $slots, $sql, $params);
+                $this->render($slots[$part[1]] ? $part[2] : $part[3], $slots, $sql, $params);
                 continue;
             }
             if ('zone' === $part[0]) {
                 $sql .= '?';
-                $params[] = self::zone(null === $part[1] ? Converter::zone() : $slots[$part[1]]);
+                $params[] = self::zone(null === $part[1] ? Converter::zone() : $slots[$part[1]], $part[2] ?? false);
                 continue;
             }
             if ('shift' === $part[0]) {
-                self::shift($part[2], $slots[$part[1]], $slots, $sql, $params);
+                $this->shift($part[2], $slots[$part[1]], $slots, $sql, $params);
                 continue;
             }
             if ('substring' === $part[0]) {
-                self::substring($part[1], $part[2], $part[3], $slots, $sql, $params);
+                $this->substring($part[1], $part[2], $part[3], $slots, $sql, $params);
                 continue;
             }
             if ('each' === $part[0]) {
@@ -73,14 +77,14 @@ final class Renderer
                 $elements = $slots[$part[1]];
                 foreach ($elements as $i => $values) {
                     $sql .= 0 === $i ? '(' : ('any' === $part[2] ? ' OR ' : ' AND ');
-                    self::render($part[3], $values, $sql, $params);
+                    $this->render($part[3], $values, $sql, $params);
                 }
                 $sql .= [] === $elements ? ('any' === $part[2] ? 'FALSE' : 'TRUE') : ')';
                 continue;
             }
             if ('part' === $part[0]) {
                 $sql .= '?';
-                $params[] = null === $slots[$part[1]] ? null : self::values($slots[$part[1]], $part[2])[$part[3]];
+                $params[] = null === $slots[$part[1]] ? null : $this->values($slots[$part[1]], $part[2])[$part[3]];
                 continue;
             }
             if ('several' === $part[0]) {
@@ -90,7 +94,7 @@ final class Renderer
                     continue;
                 }
                 $conditions = [];
-                foreach (self::values($slots[$slot], $source) as $i => $value) {
+                foreach ($this->values($slots[$slot], $source) as $i => $value) {
                     ['sql' => $column, 'nullable' => $nullable] = $columns[$i];
                     $conditions[] = match (true) {
                         null === $value => "$column IS ".($negated ? 'NOT NULL' : 'NULL'),
@@ -105,13 +109,13 @@ final class Renderer
                 continue;
             }
             if ('tuples' === $part[0]) {
-                self::tuples($part[2], $part[3], $part[4], $part[5], $slots[$part[1]], $sql, $params);
+                $this->tuples($part[2], $part[3], $part[4], $part[5], $slots[$part[1]], $sql, $params);
                 continue;
             }
             $value = match (true) {
                 'in' === $part[0] => null, // a list: converted below, element by element
-                'eq' === $part[0] && isset($part[5]) => null === $slots[$part[1]] ? null : Converter::key($slots[$part[1]], $part[5])[0],
-                default => Converter::toDb($slots[$part[1]]),
+                'eq' === $part[0] && null !== $part[5] => null === $slots[$part[1]] ? null : Converter::key($slots[$part[1]], $part[5], $this->dialect)[0],
+                default => $this->dialect->value($slots[$part[1]], 'eq' === $part[0] ? $part[6] : $part[3] ?? null),
             };
             switch ($part[0]) {
                 case 'p':
@@ -122,12 +126,15 @@ final class Renderer
                         'suffix' => '%'.self::escapeLike($value),
                         'contains' => '%'.self::escapeLike($value).'%',
                         'characters' => self::characters($value),
+                        'text' => self::text($value),
+                        'concat' => \is_float($value) ? (string) $value : $value, // as PHP writes it
+                        'duration' => self::duration($value)->text,
                     };
                     break;
                 case 'eq':
                     [, , $left, $negated, $compensate] = $part;
                     $sql .= '(';
-                    self::render($left, $slots, $sql, $params);
+                    $this->render($left, $slots, $sql, $params);
                     if (null === $value) {
                         $sql .= $negated ? ' IS NOT NULL)' : ' IS NULL)';
                         break;
@@ -136,31 +143,31 @@ final class Renderer
                     $params[] = $value;
                     if ($compensate) {
                         $sql .= ' OR ';
-                        self::render($left, $slots, $sql, $params);
+                        $this->render($left, $slots, $sql, $params);
                         $sql .= ' IS NULL';
                     }
                     $sql .= ')';
                     break;
                 case 'in':
                     // one array parameter: no limit on the size of the list, and the same SQL for every size
-                    [, , $subject, $entity, $nullable] = $part;
+                    [, , $subject, $entity, $nullable, $sqlType] = $part;
                     if ($slots[$part[1]] instanceof Query) {
                         $subquery = $slots[$part[1]]->toSubquery($entity);
                         if (null !== $subquery) {
-                            self::inSubquery($subquery, $subject, $nullable, $slots, $sql, $params);
+                            $this->inSubquery($subquery, $subject, $nullable, $slots, $sql, $params);
                             break;
                         }
                         $slots[$part[1]] = $slots[$part[1]]->toList();
                     }
-                    $values = array_map(null === $entity ? Converter::toDb(...) : static fn (mixed $v) => null === $v ? null : Converter::key($v, $entity)[0], (array) $slots[$part[1]]);
+                    $values = array_map(null === $entity ? fn (mixed $v) => $this->dialect->value($v, $sqlType) : fn (mixed $v) => null === $v ? null : Converter::key($v, $entity, $this->dialect)[0], (array) $slots[$part[1]]);
                     $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
-                    self::render($part[2], $slots, $sql, $params);
-                    $sql .= ' = ANY(?)';
-                    $params[] = Converter::toArray($list);
+                    $this->render($part[2], $slots, $sql, $params);
+                    $sql .= $this->dialect->in();
+                    $params[] = $this->dialect->list($list);
                     if (\count($list) < \count($values)) {
                         $sql .= ' OR ';
-                        self::render($part[2], $slots, $sql, $params);
+                        $this->render($part[2], $slots, $sql, $params);
                         $sql .= ' IS NULL';
                     }
                     $sql .= ')';
@@ -176,9 +183,9 @@ final class Renderer
      *
      * @return non-empty-list<mixed>
      */
-    private static function values(mixed $value, array $source): array
+    private function values(mixed $value, array $source): array
     {
-        return 'entity' === $source[0] ? Converter::key($value, $source[1]) : Converter::values($value, Metadata::for($source[1]), $source[2]);
+        return 'entity' === $source[0] ? Converter::key($value, $source[1], $this->dialect) : Converter::values($value, Metadata::for($source[1]), $source[2], $this->dialect);
     }
 
     /**
@@ -190,7 +197,7 @@ final class Renderer
      * @param string       $null    the column that is null without entity
      * @param list<mixed>  $params
      */
-    private static function tuples(array $columns, array $types, string $entity, string $null, mixed $list, string &$sql, array &$params): void
+    private function tuples(array $columns, array $types, string $entity, string $null, mixed $list, string &$sql, array &$params): void
     {
         if ($list instanceof Query) {
             $subquery = $list->toSubquery($entity);
@@ -202,12 +209,9 @@ final class Renderer
             }
             $list = $list->toList();
         }
-        $keys = array_map(static fn (mixed $value) => null === $value ? null : Converter::key($value, $entity), array_values((array) $list));
+        $keys = array_map(fn (mixed $value) => null === $value ? null : Converter::key($value, $entity, $this->dialect), array_values((array) $list));
         $found = array_values(array_filter($keys, \is_array(...)));
-        $sql .= '('.SqlTranslator::tuples($columns, $types).(\count($found) < \count($keys) ? " OR $null IS NULL)" : ')');
-        foreach (array_keys($columns) as $i) {
-            $params[] = Converter::toArray(array_column($found, $i));
-        }
+        $sql .= '('.$this->dialect->tuples($columns, $types, $found, $params).(\count($found) < \count($keys) ? " OR $null IS NULL)" : ')');
     }
 
     /**
@@ -218,28 +222,38 @@ final class Renderer
      * @param list<mixed>                $slots
      * @param list<mixed>                $params
      */
-    private static function inSubquery(array $subquery, array $subject, bool $nullable, array $slots, string &$sql, array &$params): void
+    private function inSubquery(array $subquery, array $subject, bool $nullable, array $slots, string &$sql, array &$params): void
     {
         [$select, $values] = $subquery;
         $sql .= '(';
-        self::render($subject, $slots, $sql, $params);
-        $sql .= " IN (SELECT v FROM ($select) AS q (v) WHERE v IS NOT NULL)";
+        $this->render($subject, $slots, $sql, $params);
+        $select = $this->dialect->subquery($select, 'q', ['v']);
+        $sql .= " IN (SELECT v FROM $select WHERE v IS NOT NULL)";
         array_push($params, ...$values);
         if ($nullable) {
             $sql .= ' OR (';
-            self::render($subject, $slots, $sql, $params);
-            $sql .= " IS NULL AND EXISTS (SELECT 1 FROM ($select) AS q (v) WHERE v IS NULL))";
+            $this->render($subject, $slots, $sql, $params);
+            $sql .= " IS NULL AND EXISTS (SELECT 1 FROM $select WHERE v IS NULL))";
             array_push($params, ...$values);
         }
         $sql .= ')';
     }
 
-    /** The name of a time zone. PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does. */
-    private static function zone(mixed $zone): string
+    /**
+     * The name of a time zone. PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does.
+     *
+     * @param bool $php the name is read by PHP
+     */
+    private static function zone(mixed $zone, bool $php): string
     {
         $name = $zone instanceof \DateTimeZone ? $zone->getName() : throw new \InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
 
-        return 1 === preg_match('/^[+-]\d/', $name) ? strtr($name, '+-', '-+') : $name;
+        return !$php && 1 === preg_match('/^[+-]\d/', $name) ? strtr($name, '+-', '-+') : $name;
+    }
+
+    private static function duration(mixed $text): Duration
+    {
+        return (\is_string($text) ? Duration::parse($text) : null) ?? throw new \InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
     }
 
     /**
@@ -250,24 +264,21 @@ final class Renderer
      * @param list<mixed>               $slots
      * @param list<mixed>               $params
      */
-    private static function shift(array $local, mixed $text, array $slots, string &$sql, array &$params): void
+    private function shift(array $local, mixed $text, array $slots, string &$sql, array &$params): void
     {
-        $duration = \is_string($text) ? Duration::parse($text) : null;
-        if (null === $duration) {
-            throw new \InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
-        }
+        $duration = self::duration($text);
         $sql .= '(';
         if (0 !== $duration->months) {
             $sql .= "DATE_TRUNC('month', ";
-            self::render($local, $slots, $sql, $params);
+            $this->render($local, $slots, $sql, $params);
             $sql .= ') + CAST(? AS INTERVAL) + (';
             $params[] = $duration->months.' months';
-            self::render($local, $slots, $sql, $params);
+            $this->render($local, $slots, $sql, $params);
             $sql .= " - DATE_TRUNC('month', ";
-            self::render($local, $slots, $sql, $params);
+            $this->render($local, $slots, $sql, $params);
             $sql .= '))';
         } else {
-            self::render($local, $slots, $sql, $params);
+            $this->render($local, $slots, $sql, $params);
         }
         if (0 !== $duration->days || 0 !== $duration->seconds) {
             $sql .= ' + CAST(? AS INTERVAL)';
@@ -285,7 +296,7 @@ final class Renderer
      * @param list<mixed>                           $slots
      * @param list<mixed>                           $params
      */
-    private static function substring(array $subject, array $start, ?array $length, array $slots, string &$sql, array &$params): void
+    private function substring(array $subject, array $start, ?array $length, array $slots, string &$sql, array &$params): void
     {
         $number = static function (?array $argument, int $number) use (&$params): string {
             if (null === ($argument['slot'] ?? null)) {
@@ -299,7 +310,7 @@ final class Renderer
         $count = self::integer($length, $slots);
         $cut = null !== $count && (0 > $count || 0 > $from);
         $sql .= ($cut ? 'LEFT(' : '').(0 > $from ? 'RIGHT(' : 'SUBSTRING(');
-        self::render($subject, $slots, $sql, $params);
+        $this->render($subject, $slots, $sql, $params);
         $sql .= 0 > $from ? ', '.$number($start, -$from) : ' FROM '.$number($start, $from + 1);
         $sql .= null === $count || $cut ? '' : ' FOR '.$number($length, $count);
         $sql .= ')'.($cut ? ', '.$number($length, $count).')' : '');
@@ -324,11 +335,12 @@ final class Renderer
 
     private static function escapeLike(mixed $value): string
     {
-        if (!\is_string($value) && !\is_int($value) && !\is_float($value)) {
-            throw new \InvalidArgumentException(\sprintf('A LIKE pattern must be a string, %s given', get_debug_type($value)));
-        }
-
         // PostgreSQL: backslash is the default LIKE escape character
-        return addcslashes((string) $value, '%_\\');
+        return addcslashes(self::text($value), '%_\\');
+    }
+
+    private static function text(mixed $value): string
+    {
+        return \is_string($value) || \is_int($value) || \is_float($value) ? (string) $value : throw new \InvalidArgumentException(\sprintf('A LIKE pattern must be a string, %s given', get_debug_type($value)));
     }
 }

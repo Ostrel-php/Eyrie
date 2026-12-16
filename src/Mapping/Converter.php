@@ -13,6 +13,7 @@ namespace Eyrie\Mapping;
 use Eyrie\Exception\MappingException;
 use Eyrie\Hydrator;
 use Eyrie\Persister;
+use Eyrie\Sql\Dialect;
 
 /**
  * PHP <-> database conversions, by the type of the property and by the class of the value.
@@ -132,6 +133,7 @@ final class Converter
         };
     }
 
+    /** A value as PostgreSQL reads it. */
     public static function toDb(mixed $value): mixed
     {
         return match (true) {
@@ -150,12 +152,12 @@ final class Converter
      *
      * @return non-empty-list<mixed> in the order of its columns
      */
-    public static function key(mixed $value, string $entity): array
+    public static function key(mixed $value, string $entity, Dialect $dialect): array
     {
         return match (true) {
-            $value instanceof $entity => Persister::key($value),
+            $value instanceof $entity => Persister::key($value, $dialect),
             \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new \InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
-            1 === \count(Metadata::for($entity)->keyFields()) => [self::toDb($value)],
+            1 === \count(Metadata::for($entity)->keyFields()) => [$dialect->value($value, array_values(Metadata::for($entity)->keyFields())[0]['sqlType'])],
             default => throw new \InvalidArgumentException(\sprintf('The primary key of %s has several columns: give an entity, or a reference(), instead of %s', $entity, get_debug_type($value))),
         };
     }
@@ -167,7 +169,7 @@ final class Converter
      *
      * @return non-empty-list<mixed>
      */
-    public static function values(mixed $value, Metadata $meta, string $path): array
+    public static function values(mixed $value, Metadata $meta, string $path, Dialect $dialect): array
     {
         $class = $meta->objects[$path]['class'];
         if (null !== $value && !$value instanceof $class) {
@@ -178,8 +180,8 @@ final class Converter
         foreach ($meta->objects[$path]['properties'] as $property) {
             $child = $path.'.'.$property;
             isset($meta->objects[$child])
-                ? array_push($values, ...self::values($properties[$property] ?? null, $meta, $child))
-                : $values[] = self::toDb($properties[$property] ?? null);
+                ? array_push($values, ...self::values($properties[$property] ?? null, $meta, $child, $dialect))
+                : $values[] = $dialect->value($properties[$property] ?? null, $meta->fields[$child]['sqlType']);
         }
 
         return $values;

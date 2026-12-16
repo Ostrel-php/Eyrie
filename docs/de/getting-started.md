@@ -1,7 +1,7 @@
 ---
 title: Erste Schritte
 description: Eine Entität mappen und eine erste Abfrage mit Eyrie schreiben.
-source_blob: 83f9ca362e04
+source_blob: 8d932ca67c66
 ---
 
 Diese Seite installiert Eyrie, mappt eine Klasse auf eine Tabelle und fragt sie anschließend ab.
@@ -13,7 +13,8 @@ Eyrie befindet sich in den 0.x-Versionen: Seine API kann sich zwischen zwei Mino
 ## Voraussetzungen
 
 - PHP 8.4.28 oder höher im 8.4-Zweig, 8.5.13 oder höher im 8.5-Zweig oder PHP 8.6
-- PostgreSQL, mit den Erweiterungen `pdo_pgsql` und `mbstring` (weitere Datenbanken folgen)
+- PostgreSQL mit der Erweiterung `pdo_pgsql`, oder [SQLite](guides/sqlite.md) 3.40 mit `pdo_sqlite` (MySQL folgt)
+- Die Erweiterung `mbstring`
 
 ## Installation
 

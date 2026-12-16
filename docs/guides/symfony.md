@@ -43,7 +43,7 @@ return [
 
 ### Configuration
 
-By default, Eyrie connects to the PostgreSQL database of `DATABASE_URL`. To use another one, or to change where the queries are searched:
+By default, Eyrie connects to the PostgreSQL or [SQLite](sqlite.md) database of `DATABASE_URL`. To use another one, or to change where the queries are searched:
 
 ```yaml
 # config/packages/eyrie.yaml

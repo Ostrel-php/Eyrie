@@ -28,17 +28,14 @@ final class QueriesIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
         $this->log = new StatementLog();
-        $this->database = self::connect($this->log);
+        $this->database = self::database($this->log);
     }
 
     public function testResultsAreReadByBatches(): void
     {
         $this->database->transaction(function (Database $db): void {
-            $db->pdo->exec('CREATE TEMP TABLE countries ON COMMIT DROP AS SELECT i AS id, i::text AS code, \'c\' || i AS name FROM generate_series(1, 2500) i');
+            $db->pdo->exec('CREATE TEMP TABLE countries '.(self::isSqlite() ? '' : 'ON COMMIT DROP ')."AS WITH RECURSIVE s (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2500) SELECT i AS id, CAST(i AS TEXT) AS code, 'c' || i AS name FROM s");
             $max = 2400;
             $query = $db->from(Country::class)->where(static fn (Country $c) => $c->id <= $max)->orderBy(static fn (Country $c) => $c->id);
             $ids = [];
@@ -47,7 +44,7 @@ final class QueriesIntegrationTest extends TestCase
                 $ids[$i] = $country->id;
             }
             self::assertSame(range(1, 2400), $ids);
-            self::assertCount(4, array_filter($this->log->statements, static fn (string $sql) => str_contains($sql, 'eyrie_cursor_1')), 'one DECLARE, three FETCH');
+            self::assertCount(self::isSqlite() ? 0 : 4, array_filter($this->log->statements, static fn (string $sql) => str_contains($sql, 'eyrie_cursor_1')), 'one DECLARE, three FETCH');
             self::assertSame(['c1', 'c2'], iterator_to_array($query->take(2)->select(static fn (Country $c) => $c->name)));
         });
     }
@@ -61,12 +58,13 @@ final class QueriesIntegrationTest extends TestCase
             self::assertSame(1, $user->id);
             break;
         }
-        self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM pg_cursors WHERE name LIKE \'eyrie%\'', []));
+        self::isSqlite() || self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM pg_cursors WHERE name LIKE \'eyrie%\'', []));
     }
 
     public function testLockedRowsAreSkipped(): void
     {
-        $other = self::connect();
+        self::needsPostgres('SQLite locks the whole database');
+        $other = self::database();
         $jobs = static fn (Database $db): Query => $db->from(User::class)->include(static fn (User $u) => $u->country)->orderBy(static fn (User $u) => $u->id)->take(2);
         $this->database->transaction(static function (Database $db) use ($jobs, $other): void {
             self::assertSame([1, 2], array_column($jobs($db)->forUpdate()->toList(), 'id'));
@@ -151,7 +149,7 @@ final class QueriesIntegrationTest extends TestCase
     /** @return iterable<string, array{\Closure(User): bool}> */
     public static function subqueries(): iterable
     {
-        $db = false === getenv('DB_DSN') ? self::db() : self::connect();
+        $db = false === getenv('DB_DSN') ? self::db() : self::database();
         $min = 100;
         yield 'any' => [static fn (User $u) => $db->from(Order::class)->any(static fn (Order $o) => $o->user->id === $u->id && $o->amount > $min)];
         yield 'not any' => [static fn (User $u) => !$db->from(Order::class)->where(static fn (Order $o) => $o->user->id === $u->id)->any()];
@@ -169,7 +167,7 @@ final class QueriesIntegrationTest extends TestCase
     #[DataProvider('subqueries')]
     public function testSubqueriesGiveTheResultOfPhp(\Closure $condition): void
     {
-        $users = self::connect()->from(User::class)->include(static fn (User $u) => [$u->country, $u->orders])->orderBy(static fn (User $u) => $u->id);
+        $users = self::database()->from(User::class)->include(static fn (User $u) => [$u->country, $u->orders])->orderBy(static fn (User $u) => $u->id);
         $loaded = $users->toList();
         foreach ($loaded as $user) {
             foreach ($user->orders as $order) {
@@ -190,20 +188,23 @@ final class QueriesIntegrationTest extends TestCase
         $big = $this->database->from(Order::class)->where(static fn (Order $o) => $o->amount > 100);
         $users = $this->database->from(User::class);
 
-        self::assertStringContainsString('(t0."id" IN (SELECT v FROM (SELECT t0."user_id" FROM "orders" t0 WHERE (t0."amount" > 100)) AS q (v) WHERE v IS NOT NULL))', $users->where(static fn (User $u) => \in_array($u->id, $big->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0]);
+        $subquery = self::isSqlite()
+            ? '(WITH q (v) AS (SELECT t0."user_id" FROM "orders" t0 WHERE (t0."amount" > 100)) SELECT * FROM q) AS q'
+            : '(SELECT t0."user_id" FROM "orders" t0 WHERE (t0."amount" > 100)) AS q (v)';
+        self::assertStringContainsString("(t0.\"id\" IN (SELECT v FROM $subquery WHERE v IS NOT NULL))", $users->where(static fn (User $u) => \in_array($u->id, $big->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0]);
 
         $adults = $users->where(static fn (User $u) => $u->age > 40);
         $orders = $this->database->from(Order::class)->where(static fn (Order $o) => \in_array($o->user, $adults->toList(), true));
         self::assertStringContainsString('SELECT t0."id" FROM "users"', $orders->toSql()[0], 'entities are compared by primary key');
         self::assertSame(1, $orders->count());
 
-        $elsewhere = self::connect()->from(Order::class)->where(static fn (Order $o) => $o->amount > 100);
-        self::assertStringContainsString('= ANY(?)', $users->where(static fn (User $u) => \in_array($u->id, $elsewhere->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0], 'another connection: its list is sent');
+        $elsewhere = self::database()->from(Order::class)->where(static fn (Order $o) => $o->amount > 100);
+        self::assertStringContainsString(self::isSqlite() ? 'json_each(?)' : '= ANY(?)', $users->where(static fn (User $u) => \in_array($u->id, $elsewhere->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0], 'another connection: its list is sent');
     }
 
     public function testACorrelatedQueryReadsTheSameDatabase(): void
     {
-        $other = self::connect();
+        $other = self::database();
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('must read the same database');
         $this->database->from(User::class)->where(static fn (User $u) => $other->from(Order::class)->any(static fn (Order $o) => $o->user->id === $u->id))->count();
@@ -215,10 +216,5 @@ final class QueriesIntegrationTest extends TestCase
         $this->expectException(UntranslatableExpression::class);
         $this->expectExceptionMessage('Only where() can be called on a query that depends on the entity');
         $db->from(User::class)->where(static fn (User $u) => $db->from(Order::class)->where(static fn (Order $o) => $o->user->id === $u->id)->take(1)->count() > 0)->count();
-    }
-
-    private static function connect(?StatementLog $log = null): Database
-    {
-        return new Database(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')), self::cacheDir(), logger: $log);
     }
 }

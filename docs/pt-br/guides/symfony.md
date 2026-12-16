@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Use o Eyrie em uma aplicação Symfony, com o aquecimento do cache, um comando de lint e um painel no profiler.
-source_blob: 928c46d8b9ab
+source_blob: aad899ccdfdf
 ---
 
 O Eyrie traz um bundle Symfony, para o Symfony 8.2 e posteriores.
@@ -44,7 +44,7 @@ return [
 
 ### Configuração
 
-Por padrão, o Eyrie se conecta ao banco de dados PostgreSQL de `DATABASE_URL`. Para usar outro, ou para mudar onde as consultas são procuradas:
+Por padrão, o Eyrie se conecta ao banco de dados PostgreSQL ou [SQLite](sqlite.md) de `DATABASE_URL`. Para usar outro, ou para mudar onde as consultas são procuradas:
 
 ```yaml
 # config/packages/eyrie.yaml

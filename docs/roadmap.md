@@ -152,11 +152,11 @@ See [ADR 0023](adr/0023-converting-doctrine-entities.md):
 - [x] Rector rule converting the entities of Doctrine, on the same tables
 - [x] `#[NotMapped]`, for a property without a column
 
-Planned, see [ADR 0022](adr/0022-sqlite.md):
+See [ADR 0022](adr/0022-sqlite.md):
 
-- [ ] Queries and writes on SQLite, with the meaning they have on PostgreSQL
-- [ ] `createTables()`, for tests without migrations, on both databases
-- [ ] The integration tests on both databases in CI
+- [x] Queries and writes on SQLite, with the meaning they have on PostgreSQL
+- [x] `createTables()`, for tests without migrations, on both databases
+- [x] The integration tests on both databases in CI
 
 ## Version 1.0.0
 

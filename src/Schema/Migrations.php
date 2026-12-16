@@ -59,6 +59,9 @@ final readonly class Migrations
      */
     public function generate(string $name = 'migration', bool $detectRemovedEntities = false): ?string
     {
+        if ($this->isSqlite()) {
+            throw new MigrationException('The migrations of SQLite are not generated: write them by hand, from what check() reports, or create the tables with Database::createTables()');
+        }
         foreach ($this->status() as $migration => $state) {
             if ('run' !== $state && 'missing' !== $state) {
                 throw new MigrationException("The migration $migration is $state: the database must be up to date to be compared with the entities");
@@ -89,9 +92,14 @@ final readonly class Migrations
      */
     public function run(?\Closure $onRun = null): array
     {
-        $this->db->fetchAll('SELECT pg_advisory_lock(?)', [self::LOCK]);
+        $sqlite = $this->isSqlite();
+        if ($sqlite) { // it has a single writer
+            $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" TEXT PRIMARY KEY, "checksum" TEXT NOT NULL, "run_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT');
+        } else {
+            $this->db->fetchAll('SELECT pg_advisory_lock(?)', [self::LOCK]);
+        }
         try {
-            $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" TEXT PRIMARY KEY, "checksum" TEXT NOT NULL, "run_at" TIMESTAMPTZ NOT NULL DEFAULT now())');
+            $sqlite || $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" TEXT PRIMARY KEY, "checksum" TEXT NOT NULL, "run_at" TIMESTAMPTZ NOT NULL DEFAULT now())');
             $run = [];
             foreach ($this->status() as $name => $state) {
                 if ('changed' === $state) {
@@ -106,7 +114,7 @@ final readonly class Migrations
 
             return $run;
         } finally {
-            $this->db->fetchAll('SELECT pg_advisory_unlock(?)', [self::LOCK]);
+            $sqlite || $this->db->fetchAll('SELECT pg_advisory_unlock(?)', [self::LOCK]);
         }
     }
 
@@ -119,7 +127,7 @@ final readonly class Migrations
     public function status(): array
     {
         $run = [];
-        if (null !== ($this->db->fetchAll('SELECT to_regclass(?)::text', [self::TABLE])[0][0] ?? null)) {
+        if (null !== ($this->db->fetchAll($this->isSqlite() ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?" : 'SELECT to_regclass(?)::text', [self::TABLE])[0][0] ?? null)) {
             foreach ($this->db->fetchAll('SELECT "name", "checksum" FROM "'.self::TABLE.'"', []) as [$name, $checksum]) {
                 $run[(string) $name] = $checksum;
             }
@@ -148,6 +156,14 @@ final readonly class Migrations
      */
     public function check(bool $detectRemovedEntities = false): array
     {
+        if ($this->isSqlite()) {
+            if (null !== $this->functions && [] !== (glob($this->functions.'/*.sql') ?: [])) {
+                throw new MigrationException("The functions of {$this->functions} need PostgreSQL: SQLite has no stored code");
+            }
+            $expected = array_filter($this->expected(), fn (string $table) => !self::matches($this->ignoredTables, $table), \ARRAY_FILTER_USE_KEY);
+
+            return new SqliteSchema($this->db)->check($expected, $this->ignoredColumns);
+        }
         $diff = $this->compare($detectRemovedEntities);
 
         return $detectRemovedEntities ? [...$diff['required'], ...$diff['tables']] : $diff['required'];
@@ -156,11 +172,7 @@ final readonly class Migrations
     /** @return array{required: list<string>, leftovers: list<string>, tables: list<string>, code: list<string>} statements, then what has no definition any more, as comments */
     private function compare(bool $everyTable): array
     {
-        $expected = EntitySchema::fromPaths(array_filter($this->paths, file_exists(...)));
-        if ([] === $expected) {
-            throw new MigrationException('No entity found in '.implode(', ', $this->paths));
-        }
-
+        $expected = $this->expected();
         $database = new DatabaseSchema($this->db);
         $migrations = $this->generated();
         preg_match_all('/(?:CREATE TABLE|RENAME TO) "([^"]+)"/', $migrations, $matches);
@@ -201,6 +213,19 @@ final readonly class Migrations
             'tables' => $diff->removedTables(),
             'code' => $code['removed'],
         ];
+    }
+
+    private function isSqlite(): bool
+    {
+        return 'sqlite' === $this->db->dialect->driver();
+    }
+
+    /** @return array<string, Table> the tables of the entities */
+    private function expected(): array
+    {
+        $tables = EntitySchema::fromPaths(array_filter($this->paths, file_exists(...)));
+
+        return [] !== $tables ? $tables : throw new MigrationException('No entity found in '.implode(', ', $this->paths));
     }
 
     /** @param list<string> $patterns */

@@ -28,7 +28,7 @@ final class Tracker
     public function track(object ...$entities): void
     {
         foreach ($entities as $entity) {
-            $this->snapshots[$entity] = Persister::row($entity, Metadata::for($entity::class));
+            $this->snapshots[$entity] = $this->persister->row($entity, Metadata::for($entity::class));
         }
     }
 
@@ -37,11 +37,11 @@ final class Tracker
     {
         $updated = 0;
         foreach ($this->snapshots as $entity => $snapshot) {
-            $row = Persister::row($entity, Metadata::for($entity::class));
+            $row = $this->persister->row($entity, Metadata::for($entity::class));
             $changed = array_keys(array_filter($row, static fn (mixed $value, string $column) => !\array_key_exists($column, $snapshot) || $snapshot[$column] !== $value, \ARRAY_FILTER_USE_BOTH));
             if ([] !== $changed) {
                 $updated += $this->persister->update($entity, $changed);
-                $row = Persister::row($entity, Metadata::for($entity::class)); // with its new version
+                $row = $this->persister->row($entity, Metadata::for($entity::class)); // with its new version
             }
             $this->snapshots[$entity] = $row;
         }

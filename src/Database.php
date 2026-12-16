@@ -15,6 +15,14 @@ use Eyrie\Closure\Warmer;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Schema\EntitySchema;
+use Eyrie\Schema\History;
+use Eyrie\Schema\SchemaDiff;
+use Eyrie\Schema\SqliteSchema;
+use Eyrie\Sql\Dialect;
+use Eyrie\Sql\Postgres;
+use Eyrie\Sql\Renderer;
+use Eyrie\Sql\Sqlite;
 
 /**
  * Entry point. Holds no state tied to an HTTP request: can be created once per worker.
@@ -36,6 +44,10 @@ final class Database
     /** A statement failed: the connection may be lost. */
     private bool $suspect = false;
     public readonly LambdaCompiler $compiler;
+    /** @internal */
+    public readonly Dialect $dialect;
+    /** @internal */
+    public readonly Renderer $renderer;
     private readonly Persister $persister;
     /** Depth of the running transaction() calls. */
     private int $depth = 0;
@@ -45,24 +57,39 @@ final class Database
     private array $statementOptions;
 
     /**
-     * @param \PDO|(\Closure(): \PDO) $pdo a closure creating the connection is called for the first statement, and lets a
-     *                                     worker open it again when it is lost
+     * @param \PDO|(\Closure(): \PDO) $pdo    a closure creating the connection is called for the first statement, and lets a
+     *                                        worker open it again when it is lost
+     * @param string                  $driver the one of the connection that the closure creates: `pgsql` or `sqlite`
      */
     public function __construct(
         \PDO|\Closure $pdo,
         string $cacheDir,
         bool $autoReload = true,
         private readonly ?QueryLogger $logger = null,
+        string $driver = 'pgsql',
     ) {
+        $this->dialect = self::dialect($pdo instanceof \PDO ? $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) : $driver);
         if ($pdo instanceof \Closure) {
             $this->connect = $pdo;
         } else {
             $this->connect = null;
             $this->pdo = $pdo;
+            $this->dialect->connect($pdo, opened: false);
         }
         $this->lastUsed = microtime(true);
-        $this->compiler = new LambdaCompiler($cacheDir, $autoReload);
+        $this->compiler = new LambdaCompiler($cacheDir, $autoReload, $this->dialect);
+        $this->renderer = new Renderer($this->dialect);
         $this->persister = new Persister($this);
+    }
+
+    /** @internal */
+    public static function dialect(mixed $driver): Dialect
+    {
+        return match ($driver) {
+            'pgsql' => new Postgres(),
+            'sqlite' => new Sqlite(),
+            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
+        };
     }
 
     /**
@@ -76,6 +103,9 @@ final class Database
      */
     public function from(string $class, ?string $function = null, array $arguments = []): Query
     {
+        if (null !== $function) {
+            $this->dialect->needsStoredCode('from(function: ...)');
+        }
         /** @var Query<T, T> $query without select(), the results are the entities */
         $query = new Query($this, $class, $function, $arguments);
 
@@ -95,13 +125,41 @@ final class Database
     }
 
     /**
+     * Creates the tables of the entities found in the given files or directories, such as in the setUp() of a test. A
+     * database that keeps its data needs migrations instead.
+     *
+     * @param iterable<string> $paths
+     */
+    public function createTables(iterable $paths): void
+    {
+        $tables = EntitySchema::fromPaths($paths);
+        if ([] === $tables) {
+            throw new \LogicException('createTables() found no entity');
+        }
+        if ('sqlite' === $this->dialect->driver()) {
+            $statements = array_merge(...array_map(SqliteSchema::create(...), array_values($tables)));
+        } else {
+            foreach ($tables as $table) {
+                [] === $table->triggers || throw new \LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
+            }
+            $statements = new SchemaDiff([], $tables, [], new History(''))->required();
+        }
+        $this->transaction(static function (self $db) use ($statements): void {
+            array_walk($statements, static fn (string $sql) => $db->pdo->exec($sql));
+        });
+    }
+
+    /**
      * Inserts the entities, and assigns the generated primary key to those without one. An entity is inserted after the
      * ones it refers to, whatever their order. The ones of a class are inserted with one statement.
      * A related entity that is not given is not inserted.
      */
     public function insert(object ...$entities): void
     {
-        $this->persister->insert($entities);
+        // one statement for each entity: all of them are inserted or none, as with a single statement
+        1 < \count($entities) && 1 === $this->dialect->insertedRows(1)
+            ? $this->transaction(fn () => $this->persister->insert($entities))
+            : $this->persister->insert($entities);
     }
 
     /**
@@ -123,7 +181,7 @@ final class Database
      */
     public function delete(object ...$entities): void
     {
-        foreach (array_merge(...array_reverse(Persister::sort($entities))) as $entity) {
+        foreach (array_merge(...array_reverse($this->persister->sort($entities))) as $entity) {
             $this->persister->delete($entity);
         }
     }
@@ -202,6 +260,7 @@ final class Database
      */
     public function call(string $procedure, mixed ...$arguments): array
     {
+        $this->dialect->needsStoredCode('call()');
         $list = [];
         foreach (array_keys($arguments) as $name) {
             $list[] = \is_int($name) ? '?' : self::identifier($name).' => ?';
@@ -296,6 +355,21 @@ final class Database
      */
     public function batches(string $sql, array $params, int $size): \Generator
     {
+        if ($this->dialect->streams()) {
+            $rows = [];
+            foreach ($this->iterate($sql, $params) as $row) {
+                $rows[] = $row;
+                if (\count($rows) === $size) {
+                    yield $rows;
+                    $rows = [];
+                }
+            }
+            if ([] !== $rows) {
+                yield $rows;
+            }
+
+            return;
+        }
         $cursor = 'eyrie_cursor_'.++$this->cursors;
         // outside of a transaction, the server keeps the result until CLOSE
         $hold = !$this->connection()->inTransaction();
@@ -335,7 +409,8 @@ final class Database
     {
         $pdo = $this->connection();
         // PostgreSQL: send the query and its parameters in one round trip (PQexecParams) instead of preparing it first
-        $this->statementOptions ??= 'pgsql' === $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
+        $this->statementOptions ??= 'pgsql' === $this->dialect->driver() ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
+        $sql = $this->dialect->statement($sql, $params);
         $statement = $pdo->prepare($sql, $this->statementOptions);
         foreach ($params as $i => $value) {
             if (\is_float($value) && (float) (string) $value !== $value) {
@@ -366,14 +441,15 @@ final class Database
     {
         $connect = $this->connect ?? throw new \LogicException('The connection was given to the constructor');
         $pdo = $connect();
-        if (true === (bool) $pdo->getAttribute(\PDO::ATTR_PERSISTENT)) {
-            // used by another request before: one statement resets its session, and tells whether it is still alive
-            try {
-                $pdo->exec('DISCARD ALL');
-            } catch (\PDOException) {
-                $pdo = $connect();
-                $pdo->exec('DISCARD ALL');
-            }
+        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        if ($this->dialect->driver() !== $driver) {
+            throw new \LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s')", \is_string($driver) ? $driver : '?'));
+        }
+        try {
+            $this->dialect->connect($pdo, opened: true);
+        } catch (\PDOException) { // a persistent connection may be lost
+            $pdo = $connect();
+            $this->dialect->connect($pdo, opened: true);
         }
         $this->lastUsed = microtime(true);
 

@@ -29,9 +29,7 @@ final class MigrationsTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
+        self::needsPostgres();
         $this->directory = sys_get_temp_dir().'/eyrie-migrations-'.bin2hex(random_bytes(4));
         $this->database = self::db(self::connect());
         $this->database->pdo->exec('DROP SCHEMA IF EXISTS migrations CASCADE; CREATE SCHEMA migrations; SET search_path TO migrations');

@@ -44,9 +44,7 @@ final class DatabaseCodeTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
+        self::needsPostgres();
         $this->directory = sys_get_temp_dir().'/eyrie-code-'.bin2hex(random_bytes(4));
         mkdir($this->directory.'/functions', recursive: true);
         mkdir($this->directory.'/migrations');

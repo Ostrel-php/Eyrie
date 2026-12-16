@@ -37,12 +37,9 @@ final class CompositeKeyIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database(seeded: false);
         $this->database->pdo->beginTransaction();
-        $this->database->pdo->exec('CREATE SCHEMA composite; SET LOCAL search_path TO composite, public');
+        self::isSqlite() || $this->database->pdo->exec('CREATE SCHEMA composite; SET LOCAL search_path TO composite, public');
         $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
         [$pen, $ink, $pad] = [new Article('pen', 2), new Article('ink', 9), new Article('pad', 5)];
         $this->database->insert(
@@ -63,6 +60,7 @@ final class CompositeKeyIntegrationTest extends TestCase
     public function testTheMigrationsCreateTheKeys(): void
     {
         self::assertSame([], $this->migrations()->check());
+        self::needsPostgres('the rest reads its catalog');
         self::assertSame([
             ['PRIMARY KEY (basket_id, article_id)'],
             ['PRIMARY KEY (tenant, name)'],

@@ -24,10 +24,7 @@ final class GroupsIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database();
     }
 
     /** @return Groups<OrderSummary> */
@@ -113,7 +110,7 @@ final class GroupsIntegrationTest extends TestCase
             ->take(10)
             ->toSql();
 
-        self::assertSame('SELECT * FROM (SELECT t0."user_id", SUM((t0."amount" * ?)) FROM "orders" t0 WHERE (t0."placed_at" >= ?) GROUP BY 1) AS g (c0, c1) WHERE (g.c1 > ?) ORDER BY g.c1 DESC, g.c0 LIMIT 10', $sql);
+        self::isSqlite() || self::assertSame('SELECT * FROM (SELECT t0."user_id", SUM((t0."amount" * ?)) FROM "orders" t0 WHERE (t0."placed_at" >= ?) GROUP BY 1) AS g (c0, c1) WHERE (g.c1 > ?) ORDER BY g.c1 DESC, g.c0 ASC LIMIT 10', $sql);
         self::assertSame([2, '2026-01-01 00:00:00.000000+00:00', 10], $params);
     }
 

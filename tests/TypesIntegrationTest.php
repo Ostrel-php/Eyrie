@@ -33,12 +33,9 @@ final class TypesIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database();
         $this->database->pdo->beginTransaction();
-        $this->database->pdo->exec('CREATE SCHEMA types; SET LOCAL search_path TO types, public');
+        self::isSqlite() || $this->database->pdo->exec('CREATE SCHEMA types; SET LOCAL search_path TO types, public');
         $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
         $this->parcel = new Parcel(
             Uuid::fromString('0197c1a0-0000-7000-8000-000000000001'),
@@ -63,6 +60,7 @@ final class TypesIntegrationTest extends TestCase
     public function testTheColumnsFollowTheTypes(): void
     {
         self::assertSame([], $this->migrations()->check());
+        self::needsPostgres('the rest reads its catalog');
         self::assertSame(
             [['code', 'uuid'], ['contact', 'text'], ['id', 'uuid'], ['options', 'jsonb'], ['price', 'bigint'], ['received_at', 'timestamp with time zone'], ['sent_at', 'timestamp with time zone'], ['tags', 'jsonb']],
             $this->database->fetchAll("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'parcels' ORDER BY column_name", []),

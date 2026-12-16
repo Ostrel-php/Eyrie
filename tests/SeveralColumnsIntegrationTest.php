@@ -43,12 +43,9 @@ final class SeveralColumnsIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database(seeded: false);
         $this->database->pdo->beginTransaction();
-        $this->database->pdo->exec('CREATE SCHEMA several; SET LOCAL search_path TO several, public');
+        self::isSqlite() || $this->database->pdo->exec('CREATE SCHEMA several; SET LOCAL search_path TO several, public');
         $this->database->pdo->exec(implode("\n", $this->migrations()->check()));
 
         $this->acme = new Tenant('Acme');
@@ -80,6 +77,7 @@ final class SeveralColumnsIntegrationTest extends TestCase
     public function testTheMigrationsDescribeEveryColumn(): void
     {
         self::assertSame([], $this->migrations()->check(), 'PostgreSQL describes the tables as the entities do');
+        self::needsPostgres('the rest reads its catalog');
         self::assertSame([
             ['version', 'bigint', true], ['tenant_id', 'bigint', true], ['number', 'bigint', true],
             ['total_amount', 'bigint', true], ['total_currency', 'text', true],
@@ -121,7 +119,8 @@ final class SeveralColumnsIntegrationTest extends TestCase
         $payments = [new Payment($second, new Money(1)), new Payment($first, new Money(2)), new Payment($second, new Money(3))];
         $database->insert(...$payments, ...[$first, $one, $second, $client, $two, $one]);
 
-        self::assertSame(['tenants', 'clients', 'invoices', 'payments'], array_map(static fn (string $sql) => explode('"', $sql)[1], $log->statements), 'one statement for each class, whatever the order');
+        $tables = array_map(static fn (string $sql) => explode('"', $sql)[1], $log->statements);
+        self::assertSame(['tenants', 'clients', 'invoices', 'payments'], self::isSqlite() ? array_values(array_unique($tables)) : $tables, 'one statement for each class, whatever the order');
         self::assertSame([1, 2, 3], $database->from(Payment::class)->where(static fn (Payment $p) => \in_array($p->invoice, [$first, $second], true))->orderBy(static fn (Payment $p) => $p->id)->select(static fn (Payment $p) => $p->amount->amount)->toList(), 'in the order of the arguments');
 
         $payments = $database->from(Payment::class)->where(static fn (Payment $p) => \in_array($p->invoice, [$first, $second], true))->toList(); // without their invoice
@@ -322,7 +321,7 @@ final class SeveralColumnsIntegrationTest extends TestCase
 
     public function testEntitiesThatReferToEachOther(): void
     {
-        $this->database->pdo->exec('ALTER TABLE nodes ALTER CONSTRAINT nodes_next_id_fkey DEFERRABLE INITIALLY DEFERRED');
+        $this->database->pdo->exec(self::isSqlite() ? 'PRAGMA defer_foreign_keys = ON' : 'ALTER TABLE nodes ALTER CONSTRAINT nodes_next_id_fkey DEFERRABLE INITIALLY DEFERRED');
         $last = new Node('last');
         $this->database->insert($first = new Node('first', $middle = new Node('middle', $last)), $middle, $last);
         self::assertSame(['last', 'middle', 'first'], $this->database->from(Node::class)->orderBy(static fn (Node $n) => $n->id)->select(static fn (Node $n) => $n->name)->toList());

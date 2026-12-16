@@ -48,7 +48,7 @@ final class CacheTest extends TestCase
         self::assertStringEndsWith('(t0."age" > 1)', $sql(self::db()));
 
         $write('$u->age > 2', time());
-        self::assertStringEndsWith('(t0."age" > 1)', $sql(new Database(new \PDO('sqlite::memory:'), static::cacheDir(), autoReload: false)), 'production: the cache is authoritative');
+        self::assertStringEndsWith('(t0."age" > 1)', $sql(new Database(static fn () => throw new \LogicException('not connected'), static::cacheDir(), autoReload: false)), 'production: the cache is authoritative');
         self::assertStringEndsWith('(t0."age" > 2)', $sql(self::db()), 'development: compiled again');
     }
 }

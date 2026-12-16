@@ -21,6 +21,7 @@ use Eyrie\Bridge\Symfony\Profiler\EyrieDataCollector;
 use Eyrie\Bridge\Symfony\Profiler\QueryLog;
 use Eyrie\Database;
 use Eyrie\Schema\Migrations;
+use Eyrie\Sql\Dialect;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -41,7 +42,7 @@ final class EyrieBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->scalarNode('url')
-                    ->info('PostgreSQL connection URL, such as "postgresql://user:password@host:5432/database".')
+                    ->info('Connection URL, such as "postgresql://user:password@host:5432/database" or "sqlite:///:memory:".')
                     ->defaultValue('%env(DATABASE_URL)%')
                     ->cannotBeEmpty()
                 ->end()
@@ -89,13 +90,19 @@ final class EyrieBundle extends AbstractBundle
             ->args([$config['url'], $config['persistent']])
             ->share(false); // created again when the connection is lost
 
+        // read from the URL when the database is first used
+        $services->set('eyrie.dialect', Dialect::class)
+            ->factory([DatabaseFactory::class, 'dialect'])
+            ->args([$config['url']]);
+
         $services->set(Database::class)
             ->public()
-            ->args([service_closure('eyrie.connection'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
+            ->factory([DatabaseFactory::class, 'create'])
+            ->args([service_closure('eyrie.connection'), service_closure('eyrie.dialect'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
         $services->alias('eyrie', Database::class)->public();
 
         $services->set(QueryCacheWarmer::class)
-            ->args([$config['paths'], $debug])
+            ->args([$config['paths'], $debug, service_closure(Database::class)])
             ->tag('kernel.cache_warmer');
 
         $services->set(LintCommand::class)

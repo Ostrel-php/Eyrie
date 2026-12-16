@@ -25,10 +25,7 @@ final class RelationIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database();
     }
 
     public function testIncludeLoadsCollectionsWithOneMoreQuery(): void
@@ -70,7 +67,7 @@ final class RelationIntegrationTest extends TestCase
     public function testIncludeGoesThroughCollections(): void
     {
         $log = new StatementLog();
-        $database = new Database(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')), self::cacheDir(), logger: $log);
+        $database = self::database($log);
         $tags = $database->from(Tag::class)
             ->include(static fn (Tag $t) => $t->users, static fn (User $u) => $u->orders, static fn (Order $o) => $o->user->country)
             ->include(static fn (Tag $t) => $t->users, static fn (User $u) => $u->profile)

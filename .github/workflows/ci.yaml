@@ -52,6 +52,17 @@ jobs:
       - run: make down
         if: always()
 
+  sqlite:
+    name: Tests (PHP 8.4, SQLite 3.40, without pdo_pgsql)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PHP_VERSION: "8.4"
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - run: make test-sqlite-lowest
+
   tests:
     name: Tests (PHP ${{ matrix.php }}, ${{ matrix.runtime }})
     runs-on: ubuntu-latest
@@ -71,6 +82,7 @@ jobs:
       - run: make up
       - run: make lint
       - run: make test
+      - run: make test-sqlite
       - run: make smoke
       - run: make smoke-worker
         if: matrix.runtime == 'frankenphp-worker'

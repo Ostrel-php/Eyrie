@@ -19,9 +19,7 @@ final class LostConnectionTest extends TestCase
 {
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
+        self::needsPostgres();
     }
 
     public function testConnectionIsOpenedByTheFirstStatement(): void
@@ -65,6 +63,14 @@ final class LostConnectionTest extends TestCase
         self::terminate($third);
         usleep(1_100_000);
         self::assertSame(5, $third->from(User::class)->count(), 'or during a request');
+    }
+
+    public function testTheSessionOfAGivenConnectionIsKept(): void
+    {
+        $pdo = new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD'), [\PDO::ATTR_PERSISTENT => true]);
+        $pdo->exec("SET TIME ZONE 'Asia/Tokyo'");
+        self::assertSame([['Asia/Tokyo']], new Database($pdo, self::cacheDir())->fetchAll('SHOW TIME ZONE', []));
+        $pdo->exec('DISCARD ALL');
     }
 
     public function testIdleConnectionIsOpenedAgain(): void

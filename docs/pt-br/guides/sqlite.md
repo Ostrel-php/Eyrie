@@ -1,0 +1,65 @@
+---
+title: SQLite
+description: "Usar o Eyrie no SQLite, para uma aplicação pequena ou para testes sem servidor."
+source_blob: e27cfe3ab46a
+---
+
+O Eyrie funciona no SQLite 3.40 ou posterior, com a extensão `pdo_sqlite`. As entidades e as closures são as mesmas do PostgreSQL, e significam o mesmo:
+
+```php
+use Eyrie\Database;
+
+$db = new Database(\PDO::connect('sqlite::memory:'), __DIR__.'/var/eyrie');
+$db = new Database(\PDO::connect('sqlite:'.__DIR__.'/var/app.db'), __DIR__.'/var/eyrie');
+```
+
+Quando uma closure abre a conexão, informe o driver:
+
+```php
+$db = new Database(fn() => \PDO::connect('sqlite:app.db'), __DIR__.'/var/eyrie', driver: 'sqlite');
+```
+
+Em um framework, o driver vem da configuração: uma URL `sqlite:///%kernel.project_dir%/var/app.db` para o [Symfony](symfony.md), uma conexão `sqlite` para o [Laravel](laravel.md).
+
+## Testes sem servidor
+
+`createTables()` cria as tabelas das entidades, sem migrações. Também funciona no PostgreSQL:
+
+```php
+protected function setUp(): void
+{
+    $this->db = new Database(\PDO::connect('sqlite::memory:'), sys_get_temp_dir().'/eyrie-tests');
+    $this->db->createTables([__DIR__.'/../src/Entity']);
+}
+```
+
+No Symfony, defina a URL do ambiente de teste:
+
+```yaml
+# config/packages/eyrie.yaml
+when@test:
+    eyrie:
+        url: 'sqlite:///:memory:'
+```
+
+Um banco de dados em memória termina com sua conexão. O cliente de teste do Symfony abre uma nova a cada requisição: chame `$client->disableReboot()`, ou use um arquivo.
+
+Esses testes são um primeiro passo rápido. Mantenha alguns no banco de dados de produção, como explica a próxima seção.
+
+## O que difere do PostgreSQL
+
+- **Funções:** o que falta ao SQLite é feito pelo PHP, chamado a partir da consulta: `mb_strtolower()`, `format()`, `modify()`. Uma condição assim não usa índice.
+- **`#[SqlFunction]`:** a consulta executa o corpo PHP da [função](database.md#funções-nas-closures), e não a do banco de dados. Um corpo que lança uma exceção faz a consulta falhar.
+- **As datas** são textos em UTC, `2026-12-16 10:00:00.000000+00:00`, para que sua ordem seja a do tempo. Escreva-as assim se você inserir linhas sem o Eyrie.
+- **As colunas `NUMERIC`** são números de ponto flutuante: armazene um valor exato em um `int` de centavos.
+- **Os tamanhos** não são verificados: um `VARCHAR(50)` aceita um texto mais longo.
+- **A ordenação de textos** segue os códigos dos caracteres, como no PHP, e não o alfabeto de um idioma.
+- **Uma divisão por zero** resulta em `null`, enquanto o PostgreSQL lança um erro.
+- **`forUpdate()`** não tem efeito: uma única conexão escreve por vez, e uma transação que leu um valor alterado depois não pode escrever. `forUpdate(skipLocked: true)` lança uma exceção.
+- **`insert()`** executa uma instrução por entidade, em uma transação: cerca de 50 ms para 1.000 entidades.
+
+O SQLite não tem código armazenado. Os [triggers](database.md), os procedimentos, as funções que retornam linhas, `#[Generated]` sem expressão e a opção `using` de um índice são recusados.
+
+## Alterando as tabelas
+
+As migrações não são geradas para o SQLite, que altera a maioria das colunas criando a tabela de novo. `eyrie:schema:check` informa o que falta ao banco de dados, e `eyrie:migrations:run` executa os arquivos que você escreve no diretório das [migrações](migrations.md).

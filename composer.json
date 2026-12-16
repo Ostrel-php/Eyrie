@@ -1,7 +1,7 @@
 {
     "name": "ostrel-php/eyrie",
     "description": "LINQ-style ORM for PHP: typed queries written as closures, translated to SQL",
-    "keywords": ["orm", "linq", "postgresql", "symfony", "laravel", "database"],
+    "keywords": ["orm", "linq", "postgresql", "sqlite", "symfony", "laravel", "database"],
     "homepage": "https://ostrel-php.github.io/Eyrie/",
     "authors": [{ "name": "XuruDragon", "homepage": "https://github.com/XuruDragon" }],
     "type": "library",
@@ -10,7 +10,6 @@
         "php": "~8.4.28 || ~8.5.13 || >=8.6",
         "ext-mbstring": "*",
         "ext-pdo": "*",
-        "ext-pdo_pgsql": "*",
         "nikic/php-parser": "^5.10",
         "symfony/polyfill-php85": "^1.44",
         "symfony/polyfill-php86": "^1.44"
@@ -31,13 +30,15 @@
         "symfony/yaml": "^8.2"
     },
     "suggest": {
+        "ext-pdo_pgsql": "To use PostgreSQL",
+        "ext-pdo_sqlite": "To use SQLite 3.40 or later",
         "symfony/console": "For the commands of vendor/bin/eyrie, without Symfony or Laravel"
     },
     "bin": ["bin/eyrie"],
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": {
-        "branch-alias": { "dev-main": "0.9.x-dev" },
+        "branch-alias": { "dev-main": "0.10.x-dev" },
         "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] },
         "phpstan": { "includes": ["extension.neon"] }
     },

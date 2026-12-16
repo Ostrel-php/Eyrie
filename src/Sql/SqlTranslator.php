@@ -18,7 +18,7 @@ use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\ColumnType;
 
 /**
- * Expression tree -> SQL fragments (PostgreSQL).
+ * Expression tree -> SQL fragments (PostgreSQL; SqliteTranslator replaces what SQLite writes in another way).
  *
  * A fragment is a list of "parts": static SQL (string) or an instruction rendered at run time
  * from the captured value (Renderer). This lets the SQL be cached while still handling
@@ -44,13 +44,13 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
  * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int, 2?: true}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
  * @internal
  */
-final class SqlTranslator
+class SqlTranslator
 {
     private const array OPERATORS = [
         Op::Eq->name => ' = ', Op::Neq->name => ' <> ', Op::Lt->name => ' < ', Op::Lte->name => ' <= ',
@@ -153,17 +153,6 @@ final class SqlTranslator
     private static function pairs(array $left, array $right): string
     {
         return implode(' AND ', array_map(static fn (string $l, string $r) => "$l = $r", $left, $right));
-    }
-
-    /**
-     * The columns whose values are among the ones of several arrays, given as parameters: one for each column.
-     *
-     * @param list<string> $columns
-     * @param list<string> $types
-     */
-    public static function tuples(array $columns, array $types): string
-    {
-        return \sprintf('(%s) IN (SELECT * FROM unnest(%s))', implode(', ', $columns), implode(', ', array_map(static fn (string $type) => "?::{$type}[]", $types)));
     }
 
     /** @return list<string> the types of the columns of a primary key */
@@ -351,11 +340,23 @@ final class SqlTranslator
             $parts = self::merge($parts, 0 === $i ? '' : ', ', '"'.$columns[$column].'" = ', match (true) {
                 null !== $several => $several['columns'][$column]['sql'],
                 $value instanceof E\Captured && null !== $source => [['part', $value->slot, $source, $i]],
-                default => $this->expression($value),
+                default => $this->assigned($value, $meta->fields[$path]['sqlType'] ?? null),
             });
         }
 
         return $parts;
+    }
+
+    /**
+     * A new value for a column.
+     *
+     * @param string|null $sqlType the one given by #[Column]
+     *
+     * @return Parts
+     */
+    protected function assigned(E\Node $value, ?string $sqlType): array
+    {
+        return $value instanceof E\Captured ? self::captured($value, self::zoneless($sqlType)) : $this->expression($value);
     }
 
     /**
@@ -389,7 +390,9 @@ final class SqlTranslator
     private function binary(E\Binary $n): array
     {
         if (Op::Coalesce === $n->op) {
-            return self::merge('COALESCE(', $this->expression($n->left), ', ', $this->expression($n->right), ')');
+            [$left, $right] = $this->comparable($n->left, $n->right);
+
+            return self::merge('COALESCE(', $left, ', ', $right, ')');
         }
         if (Op::Div === $n->op) {
             // PHP: 7 / 2 is 3.5; SQL: integer division, 3. Divide as floating point numbers, as PHP does.
@@ -405,8 +408,13 @@ final class SqlTranslator
 
             return self::merge('(', $this->predicate($n->left), self::OPERATORS[$n->op->name], $this->predicate($n->right), ')');
         }
+        if (Op::Concat === $n->op) {
+            return self::merge('(', $this->concat($n->left), self::OPERATORS[$n->op->name], $this->concat($n->right), ')');
+        }
         if (Op::Eq !== $n->op && Op::Neq !== $n->op) {
-            return self::merge('(', $this->expression($n->left), self::OPERATORS[$n->op->name], $this->expression($n->right), ')');
+            [$left, $right] = $this->comparable($n->left, $n->right);
+
+            return self::merge('(', $left, self::OPERATORS[$n->op->name], $right, ')');
         }
 
         [$left, $right] = self::operands($n);
@@ -420,9 +428,7 @@ final class SqlTranslator
         }
         // PHP: null !== 'x' is true and null === null too; SQL: both are unknown
         if ($right instanceof E\Captured) {
-            $entity = $this->related($left);
-
-            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left), ...(null === $entity ? [] : [$entity])]];
+            return [['eq', $right->slot, $this->expression($left), $negated, $negated && $this->nullable($left), $this->related($left), $this->localType($left)]];
         }
         [$l, $r] = [$this->nullable($left), $this->nullable($right)];
         $operator = match (true) {
@@ -431,7 +437,38 @@ final class SqlTranslator
             default => self::OPERATORS[$n->op->name],
         };
 
-        return self::merge('(', $this->expression($left), $operator, $this->expression($right), ')');
+        [$left, $right] = $this->comparable($left, $right);
+
+        return self::merge('(', $left, $operator, $right, ')');
+    }
+
+    /**
+     * Two values that are compared: a captured date is written as the column of the other side stores it.
+     *
+     * @return array{Parts, Parts}
+     */
+    protected function comparable(E\Node $left, E\Node $right): array
+    {
+        return [
+            $left instanceof E\Captured ? self::captured($left, $this->localType($right)) : $this->expression($left),
+            $right instanceof E\Captured ? self::captured($right, $this->localType($left)) : $this->expression($right),
+        ];
+    }
+
+    /** @return Parts */
+    private static function captured(E\Captured $value, ?string $sqlType): array
+    {
+        return [null === $sqlType ? ['p', $value->slot, null] : ['p', $value->slot, null, $sqlType]];
+    }
+
+    /**
+     * One side of a concatenation.
+     *
+     * @return Parts
+     */
+    protected function concat(E\Node $n): array
+    {
+        return $this->expression($n);
     }
 
     /**
@@ -599,15 +636,18 @@ final class SqlTranslator
      * The PHP type of a selected value, null when it stays as the database returns it. PostgreSQL computes some values in
      * a wider type than their columns: the sum of BIGINT is a NUMERIC, which PDO returns as a string.
      */
-    private function type(E\Node $n): ?string
+    protected function type(E\Node $n): ?string
     {
+        if (self::isCondition($n)) {
+            return 'bool'; // some databases have no boolean
+        }
         if ($n instanceof E\Member) {
             $columns = $this->scopes[$n->scope]->columns;
 
             return null === $columns ? $this->field($n)['type'] ?? null : Scope::value($columns, $n->path)['type'];
         }
         if ($n instanceof E\Literal) {
-            return \is_int($n->value) ? 'int' : (\is_float($n->value) ? 'float' : null);
+            return null === $n->value ? null : get_debug_type($n->value);
         }
         if ($n instanceof E\Aggregate) {
             $type = null === $n->value ? 'int' : $this->type($n->value);
@@ -761,22 +801,35 @@ final class SqlTranslator
         if (\in_array($n->function, ['any', 'all', 'count'], true)) {
             return $this->collection($n);
         }
-        if (isset(self::LIKE[$n->function]) || 'in' === $n->function) {
-            $value = $n->args[1] ?? null;
-            $several = 'in' === $n->function ? $this->several($n->args[0]) : null;
-            if (null !== $several && $value instanceof E\Captured) {
-                return 'entity' === $several['source'][0]
-                    ? [['tuples', $value->slot, array_column($several['columns'], 'sql'), self::keyTypes(Metadata::for($several['source'][1])), $several['source'][1], $several['null']]]
-                    : throw new UntranslatableExpression('in_array() cannot compare a value object of several columns: use array_any($values, fn(...) => ... == ...)');
-            }
+        if ('in' !== $n->function) {
+            return $this->native($n);
+        }
+        $value = $n->args[1] ?? null;
+        if (!$value instanceof E\Captured) {
+            throw new UntranslatableExpression('The list of in_array() must not depend on the entity');
+        }
+        $several = $this->several($n->args[0]);
+        if (null !== $several) {
+            return 'entity' === $several['source'][0]
+                ? [['tuples', $value->slot, array_column($several['columns'], 'sql'), self::keyTypes(Metadata::for($several['source'][1])), $several['source'][1], $several['null']]]
+                : throw new UntranslatableExpression('in_array() cannot compare a value object of several columns: use array_any($values, fn(...) => ... == ...)');
+        }
+
+        return [['in', $value->slot, $this->expression($n->args[0]), $this->related($n->args[0]), $this->nullable($n->args[0]), $this->localType($n->args[0])]];
+    }
+
+    /**
+     * A function of PHP, written with the ones of the database.
+     *
+     * @return Parts
+     */
+    protected function native(E\Call $n): array
+    {
+        if (isset(self::LIKE[$n->function])) {
+            $value = $n->args[1] ?? throw new UntranslatableExpression("{$n->function}() needs a text");
             $subject = $this->expression($n->args[0]);
             if ($value instanceof E\Captured) {
-                return 'in' === $n->function
-                    ? [['in', $value->slot, $subject, $this->related($n->args[0]), $this->nullable($n->args[0])]]
-                    : self::merge('(', $subject, ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
-            }
-            if ('in' === $n->function || null === $value) {
-                throw new UntranslatableExpression('The list of in_array() must not depend on the entity');
+                return self::merge('(', $subject, ' LIKE ', [['p', $value->slot, self::LIKE[$n->function]]], ')');
             }
             // a text computed by the database may hold wildcards: compare it without LIKE
             $text = $this->expression($value);
@@ -819,7 +872,7 @@ final class SqlTranslator
     }
 
     /** @return Parts */
-    private function databaseFunction(E\DatabaseFunction $n): array
+    protected function databaseFunction(E\DatabaseFunction $n): array
     {
         $parts = [];
         foreach (preg_split('/\{(\d+)\}/', $n->template, -1, \PREG_SPLIT_DELIM_CAPTURE) ?: [] as $i => $text) {
@@ -878,24 +931,42 @@ final class SqlTranslator
 
             return self::merge('(', $local, ' AT TIME ZONE ', $zone, ')');
         }
+        $this->checkDate($n);
+
+        return $n instanceof E\Captured ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMPTZ)') : $this->expression($n);
+    }
+
+    protected function checkDate(E\Node $n): void
+    {
         $type = $this->type($n);
         if (null !== $type && !is_a($type, \DateTimeInterface::class, true)) {
             throw new UntranslatableExpression('modify(), setTimezone(), format() and diff() are the ones of a date');
         }
-
-        return $n instanceof E\Captured ? self::merge('CAST(', $this->expression($n), ' AS TIMESTAMPTZ)') : $this->expression($n);
     }
 
     /** Whether the column of a date has no time zone: it then holds the local time of PHP. Its type must be declared. */
     private function isLocal(E\Member $n): bool
     {
-        if (null !== $this->scopes[$n->scope]->columns) {
-            return false;
+        return \in_array($this->localType($n), ['timestamp without time zone', 'date'], true);
+    }
+
+    /** The type of the column of a date or a time without time zone, null for any other value. */
+    protected function localType(E\Node $n): ?string
+    {
+        if (!$n instanceof E\Member || null !== $this->scopes[$n->scope]->columns) {
+            return null;
         }
         ['meta' => $meta, 'property' => $property] = $this->resolve($n);
-        $type = $meta->fields[$property]['sqlType'] ?? null;
 
-        return null !== $type && \in_array(ColumnType::base(ColumnType::normalize($type)), ['timestamp without time zone', 'date'], true);
+        return self::zoneless($meta->fields[$property]['sqlType'] ?? null);
+    }
+
+    /** A type of column without time zone, null for any other one. */
+    protected static function zoneless(?string $sqlType): ?string
+    {
+        $type = null === $sqlType ? '' : ColumnType::base(ColumnType::normalize($sqlType));
+
+        return \in_array($type, ['timestamp without time zone', 'date', 'time without time zone'], true) ? $type : null;
     }
 
     /**

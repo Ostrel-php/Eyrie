@@ -180,7 +180,7 @@ final class RelationTranslationTest extends TestCase
     public function testGroupByTranslatesNativeAggregates(): void
     {
         self::assertSame(
-            'SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX((t0."amount" * 2)) FROM "orders" t0 '.self::JOIN_USER.' '.self::JOIN_COUNTRY.' GROUP BY 1 ORDER BY 1',
+            'SELECT "t0.user.country"."code", COUNT(*), SUM(t0."amount"), MAX((t0."amount" * 2)) FROM "orders" t0 '.self::JOIN_USER.' '.self::JOIN_COUNTRY.' GROUP BY 1 ORDER BY 1 ASC',
             self::db()->from(Order::class)->groupBy(
                 static fn (Order $o) => $o->user->country?->code,
                 static fn (?string $country, array $orders) => [$country, \count($orders), array_sum(array_column($orders, 'amount')), max(array_map(static fn (Order $o) => $o->amount * 2, $orders))],

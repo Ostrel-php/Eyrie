@@ -18,6 +18,8 @@ use Eyrie\Expression\Lambda;
 use Eyrie\Expression\Member;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
+use Eyrie\Sql\Dialect;
+use Eyrie\Sql\Postgres;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -41,10 +43,12 @@ use Eyrie\Sql\SqlTranslator;
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 18;
+    private const int FORMAT = 19;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
+    /** One cache directory can serve several databases. */
+    private readonly string $suffix;
     /** @var array{memory: int, file: int, compiled: int} */
     public array $stats = ['memory' => 0, 'file' => 0, 'compiled' => 0];
 
@@ -53,7 +57,9 @@ final class LambdaCompiler
         private readonly ?string $cacheDir,
         /** In development: compiles again when the source file changed. Disable in production (clear the cache on deployment). */
         private readonly bool $autoReload = true,
+        private readonly Dialect $dialect = new Postgres(),
     ) {
+        $this->suffix = '|'.$dialect->driver();
     }
 
     /**
@@ -158,7 +164,7 @@ final class LambdaCompiler
      */
     private function artifact(LambdaSource $source, string $purpose, string $class, ?array $results = null): array
     {
-        $key = $source->key($purpose, $class, self::FORMAT).(null === $results ? '' : ':'.hash('xxh128', serialize($results)));
+        $key = $source->key($purpose, $class, self::FORMAT).$this->suffix.(null === $results ? '' : ':'.hash('xxh128', serialize($results)));
         if (isset($this->memory[$key])) {
             ++$this->stats['memory'];
 
@@ -224,14 +230,14 @@ final class LambdaCompiler
                 $path = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
                 $paths[] = $path;
                 if ($filter instanceof Lambda) {
-                    $translator = new SqlTranslator(Metadata::for(self::collection($class, $path)));
+                    $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
                     $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins()];
                 }
             }
 
             return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters]];
         }
-        $translator = new SqlTranslator($results ?? Metadata::for($class));
+        $translator = $this->dialect->translator($results ?? Metadata::for($class));
         $sql = match ($purpose) {
             'select' => $translator->select($lambda->body),
             'group' => $translator->select($lambda->body, 1),

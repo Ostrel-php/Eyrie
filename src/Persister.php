@@ -13,6 +13,7 @@ namespace Eyrie;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Sql\Dialect;
 
 /**
  * Writes entities by primary key. Stateless: only the given entities are written.
@@ -23,9 +24,6 @@ use Eyrie\Mapping\Metadata;
  */
 final readonly class Persister
 {
-    /** PostgreSQL numbers the parameters of a statement with 16 bits. */
-    private const int MAX_PARAMETERS = 65_535;
-
     public function __construct(private Database $db)
     {
     }
@@ -38,15 +36,15 @@ final readonly class Persister
      */
     public function insert(array $entities): void
     {
-        foreach (self::sort($entities) as $group) {
+        foreach ($this->sort($entities) as $group) {
             $batch = $columns = [];
             $meta = Metadata::for($group[0]::class);
             foreach ($group as $entity) {
                 if (null !== $meta->version && !\array_key_exists($meta->version, Hydrator::values($entity))) {
                     Hydrator::assign($entity, $meta->version, 1);
                 }
-                $row = self::row($entity, $meta);
-                if ([] !== $batch && ([] === $row || array_keys($row) !== $columns || (\count($batch) + 1) * \count($row) > self::MAX_PARAMETERS)) {
+                $row = $this->row($entity, $meta);
+                if ([] !== $batch && ([] === $row || array_keys($row) !== $columns || \count($batch) >= $this->db->dialect->insertedRows(\count($row)))) {
                     $this->insertBatch($meta, $columns, $batch);
                     $batch = [];
                 }
@@ -65,7 +63,7 @@ final readonly class Persister
      *
      * @return list<non-empty-list<object>>
      */
-    public static function sort(array $entities): array
+    public function sort(array $entities): array
     {
         $given = $edges = $inside = $classes = $groups = [];
         foreach ($entities as $entity) {
@@ -97,7 +95,7 @@ final readonly class Persister
         }
         for ([$levels, $cycle] = self::levels($inside); null !== $cycle; [$levels, $cycle] = self::levels($inside)) {
             [$from, $to] = $cycle;
-            self::checkKey($given[$to], $given[$from]);
+            $this->checkKey($given[$to], $given[$from]);
             unset($inside[$from][$to]);
         }
         foreach ($given as $id => $entity) {
@@ -177,10 +175,10 @@ final readonly class Persister
     }
 
     /** Two entities that refer to each other can only be written when the primary key of the first one is known. */
-    private static function checkKey(object $related, object $entity): void
+    private function checkKey(object $related, object $entity): void
     {
         try {
-            self::key($related);
+            self::key($related, $this->db->dialect);
         } catch (\LogicException $e) {
             throw new \LogicException(\sprintf('%s and %s refer to each other: insert one of them without the other, then update it', $entity::class, $related::class), previous: $e);
         }
@@ -207,7 +205,7 @@ final readonly class Persister
 
             return;
         }
-        // PostgreSQL returns the rows of INSERT ... VALUES in the order of the values
+        // in the order of the values: see Dialect::insertedRows()
         $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($returned, $meta), $params);
         foreach ($batch as $i => [$entity]) {
             $row = $rows[$i] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
@@ -228,7 +226,7 @@ final readonly class Persister
     public function update(object $entity, ?array $columns = null): int
     {
         $meta = Metadata::for($entity::class);
-        $row = self::row($entity, $meta);
+        $row = $this->row($entity, $meta);
         $row = array_diff_key($row, array_flip($meta->keyColumns()));
         if (null !== $columns) {
             $row = array_intersect_key($row, array_flip($columns));
@@ -244,7 +242,7 @@ final readonly class Persister
             $row[$version['column']] = $version['value'] + 1;
         }
         $set = implode(', ', array_map(static fn (string $column) => "\"$column\" = ?", array_keys($row)));
-        [$where, $params] = self::identity($entity, $meta, $version);
+        [$where, $params] = $this->identity($entity, $meta, $version);
         $sql = \sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where);
         $params = [...array_values($row), ...$params];
         if ([] === $meta->generated) {
@@ -256,7 +254,7 @@ final readonly class Persister
         }
         if (null !== $version) {
             if (0 === $updated) {
-                throw new StaleEntityException($entity, implode(', ', self::key($entity)));
+                throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
             }
             Hydrator::assign($entity, $version['property'], $version['value'] + 1);
         }
@@ -269,10 +267,10 @@ final readonly class Persister
     {
         $meta = Metadata::for($entity::class);
         $version = self::version($entity, $meta);
-        [$where, $params] = self::identity($entity, $meta, $version);
+        [$where, $params] = $this->identity($entity, $meta, $version);
         $deleted = $this->db->execute(\sprintf('DELETE FROM "%s" WHERE %s', $meta->table, $where), $params);
 
-        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity)));
+        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
     }
 
     /**
@@ -285,12 +283,12 @@ final readonly class Persister
      */
     public function link(object $entity, array $relation, array $targets): int
     {
-        $id = self::id($entity);
+        $id = $this->id($entity);
         $added = 0;
-        foreach (array_chunk($targets, intdiv(self::MAX_PARAMETERS, 2)) as $chunk) {
+        foreach (array_chunk($targets, max(1, intdiv($this->db->dialect->maxParameters(), 2))) as $chunk) {
             $params = [];
             foreach ($chunk as $target) {
-                array_push($params, $id, self::target($target, $relation));
+                array_push($params, $id, $this->target($target, $relation));
             }
             $added += $this->db->execute(\sprintf(
                 'INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING',
@@ -310,15 +308,15 @@ final readonly class Persister
     public function unlink(object $entity, array $relation, array $targets): int
     {
         return $this->db->execute(
-            \sprintf('DELETE FROM "%s" WHERE "%s" = ? AND "%s" = ANY(?)', $relation['table'], $relation['column'], $relation['targetColumn']),
-            [self::id($entity), Converter::toArray(array_map(static fn (object $target) => self::target($target, $relation), $targets))],
+            \sprintf('DELETE FROM "%s" WHERE "%s" = ? AND "%s"%s', $relation['table'], $relation['column'], $relation['targetColumn'], $this->db->dialect->in()),
+            [$this->id($entity), $this->db->dialect->list(array_map(fn (object $target) => $this->target($target, $relation), $targets))],
         );
     }
 
     /** @param ManyToManyRelation $relation */
-    private static function target(object $entity, array $relation): int|string
+    private function target(object $entity, array $relation): int|string
     {
-        return $entity instanceof $relation['target'] ? self::id($entity) : throw new \InvalidArgumentException(\sprintf('Expected a %s, %s given', $relation['target'], $entity::class));
+        return $entity instanceof $relation['target'] ? $this->id($entity) : throw new \InvalidArgumentException(\sprintf('Expected a %s, %s given', $relation['target'], $entity::class));
     }
 
     /**
@@ -347,26 +345,26 @@ final readonly class Persister
      *
      * @return array{string, list<int|string>}
      */
-    private static function identity(object $entity, Metadata $meta, ?array $version): array
+    private function identity(object $entity, Metadata $meta, ?array $version): array
     {
         $where = implode(' AND ', array_map(static fn (string $column) => "\"$column\" = ?", $meta->keyColumns()));
-        $key = self::key($entity);
+        $key = self::key($entity, $this->db->dialect);
 
         return null === $version ? [$where, $key] : [$where.\sprintf(' AND "%s" = ?', $version['column']), [...$key, $version['value']]];
     }
 
     /** @return non-empty-list<int|string> the values of the primary key, in the order of its columns */
-    public static function key(object $entity): array
+    public static function key(object $entity, Dialect $dialect): array
     {
         $meta = Metadata::for($entity::class);
         $key = [];
         foreach ($meta->keys as $property) {
             $value = Hydrator::read($entity, $property); // the other properties of a reference cannot be read
             if (\is_object($value) && isset($meta->relations[$property])) {
-                array_push($key, ...self::key($value));
+                array_push($key, ...self::key($value, $dialect));
                 continue;
             }
-            $value = Converter::toDb($value);
+            $value = $dialect->value($value, $meta->fields[$property]['sqlType'] ?? null);
             $key[] = \is_int($value) || \is_string($value) ? $value : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
         }
 
@@ -374,11 +372,11 @@ final readonly class Persister
     }
 
     /** The primary key of an entity linked by a many-to-many relation. */
-    private static function id(object $entity): int|string
+    private function id(object $entity): int|string
     {
         $meta = Metadata::for($entity::class);
 
-        return self::key($entity)[(int) array_search($meta->id, $meta->keys, true)]; // Metadata::$id refuses a composite key
+        return self::key($entity, $this->db->dialect)[(int) array_search($meta->id, $meta->keys, true)]; // Metadata::$id refuses a composite key
     }
 
     /**
@@ -386,18 +384,19 @@ final readonly class Persister
      *
      * @return array<string, mixed>
      */
-    public static function row(object $entity, Metadata $meta): array
+    public function row(object $entity, Metadata $meta): array
     {
+        $dialect = $this->db->dialect;
         $values = Hydrator::values($entity);
         $row = [];
         foreach ($meta->fields as $property => $field) {
             if (\array_key_exists($property, $values) && !\in_array($property, $meta->generated, true)) {
-                $row[$field['column']] = Converter::toDb($values[$property]);
+                $row[$field['column']] = $dialect->value($values[$property], $field['sqlType']);
             }
         }
         foreach ($meta->objects as $property => $object) {
             if (\array_key_exists($property, $values)) { // a nested one is written with the object around it
-                $row += array_combine($meta->columns($property), Converter::values($values[$property], $meta, $property));
+                $row += array_combine($meta->columns($property), Converter::values($values[$property], $meta, $property, $dialect));
             }
         }
         foreach ($meta->relations as $property => $relation) {
@@ -406,7 +405,7 @@ final readonly class Persister
             }
             $related = $values[$property];
             $columns = array_values($meta->columns($property));
-            $key = \is_object($related) ? self::key($related) : array_fill(0, \count($columns), null);
+            $key = \is_object($related) ? self::key($related, $dialect) : array_fill(0, \count($columns), null);
             foreach ($columns as $i => $column) {
                 // a column shared with another property: only one of them may give its value
                 if (isset($row[$column]) && null !== $key[$i] && (string) $row[$column] !== (string) $key[$i]) { // @phpstan-ignore cast.string (a key is an int or a string)

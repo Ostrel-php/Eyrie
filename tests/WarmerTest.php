@@ -21,7 +21,7 @@ final class WarmerTest extends TestCase
         self::assertSame(['compiled' => 7, 'errors' => []], $result, 'two closures in adults(), one in emails(), four in ordersByUser(), none in notAQuery()');
 
         // next process, in production: everything comes from the files written by the warmer
-        $db = new Database(new \PDO('sqlite::memory:'), static::cacheDir(), autoReload: false);
+        $db = new Database(static fn () => throw new \LogicException('not connected'), static::cacheDir(), autoReload: false);
         $queries = new WarmedQueries($db);
         $queries->adults(18);
         $queries->emails();

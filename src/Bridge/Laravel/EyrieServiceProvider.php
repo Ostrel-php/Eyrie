@@ -37,7 +37,7 @@ final class EyrieServiceProvider extends ServiceProvider
         $this->app->singleton(Database::class, static function (Application $app): Database {
             $config = $app->make(Repository::class);
 
-            return new Database(static fn () => self::connection($config), self::string($config, 'eyrie.cache_path'), (bool) $config->get('app.debug'));
+            return new Database(static fn () => self::connection($config), self::string($config, 'eyrie.cache_path'), (bool) $config->get('app.debug'), driver: self::driver($config));
         });
         $this->app->alias(Database::class, 'eyrie');
         $this->app->singleton(Migrations::class, static function (Application $app): Migrations {
@@ -67,23 +67,42 @@ final class EyrieServiceProvider extends ServiceProvider
         }
     }
 
-    private static function connection(Repository $config): \PDO
+    /** @internal */
+    public static function driver(Repository $config): string
     {
-        $persistent = (bool) $config->get('eyrie.persistent');
+        $connection = self::settings($config);
+
+        return \is_string($connection) ? ConnectionFactory::driver($connection) : ('sqlite' === ($connection['driver'] ?? null) ? 'sqlite' : 'pgsql');
+    }
+
+    /** @return string|array<mixed> a URL, or the parameters of a connection of Laravel */
+    private static function settings(Repository $config): string|array
+    {
         $url = $config->get('eyrie.url');
         if (\is_string($url) && '' !== $url) {
-            return ConnectionFactory::fromUrl($url, $persistent);
+            return $url;
         }
         $name = $config->get('eyrie.connection') ?? $config->get('database.default');
         $connection = $config->get('database.connections.'.(\is_string($name) ? $name : ''));
-        if (!\is_array($connection) || 'pgsql' !== ($connection['driver'] ?? null)) {
-            throw new \InvalidArgumentException('Eyrie supports PostgreSQL only: set eyrie.url, or eyrie.connection to a pgsql connection');
+        $connection = \is_array($connection) ? $connection : [];
+
+        return \is_string($connection['url'] ?? null) && '' !== $connection['url'] ? $connection['url'] : $connection;
+    }
+
+    private static function connection(Repository $config): \PDO
+    {
+        $persistent = (bool) $config->get('eyrie.persistent');
+        $connection = self::settings($config);
+        if (\is_string($connection)) {
+            return ConnectionFactory::fromUrl($connection, $persistent);
         }
-        if (isset($connection['url']) && \is_string($connection['url']) && '' !== $connection['url']) {
-            return ConnectionFactory::fromUrl($connection['url'], $persistent);
+        $driver = $connection['driver'] ?? null;
+        if ('pgsql' !== $driver && 'sqlite' !== $driver) {
+            throw new \InvalidArgumentException('Eyrie supports PostgreSQL and SQLite: set eyrie.url, or eyrie.connection to a pgsql or sqlite connection');
         }
 
         return ConnectionFactory::fromParameters([
+            'driver' => $driver,
             'host' => \is_string($connection['host'] ?? null) ? $connection['host'] : 'localhost',
             'port' => \is_int($connection['port'] ?? null) || \is_string($connection['port'] ?? null) ? $connection['port'] : 5432,
             'database' => \is_string($connection['database'] ?? null) ? $connection['database'] : '',

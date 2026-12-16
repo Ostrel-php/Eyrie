@@ -10,7 +10,6 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
-use Eyrie\Sql\Renderer;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -140,7 +139,7 @@ final class Groups
             // the results are named, so that each aggregate is written once, with its parameters
             $results = SqlTranslator::results($plan, $keyType);
             $columns = 1 + \count(array_filter($plan['args'], static fn (array $argument) => 'c' === $argument[0]));
-            $sql = 'SELECT * FROM ('.$sql.') AS g ('.implode(', ', array_map(static fn (int $i) => 'c'.$i, range(0, $columns - 1))).')';
+            $sql = 'SELECT * FROM '.$this->db->dialect->subquery($sql, 'g', array_map(static fn (int $i) => 'c'.$i, range(0, $columns - 1)));
             foreach ($this->wheres as $i => $predicate) {
                 $sql .= 0 === $i ? ' WHERE ' : ' AND ';
                 $this->render($predicate, 'where', $results, $sql, $params);
@@ -148,11 +147,11 @@ final class Groups
             $order = '';
             foreach ($this->orders as [$key, $direction]) {
                 $this->render($key, 'order', $results, $order, $params);
-                $order .= \SortDirection::Descending === $direction ? ' DESC, ' : ' ASC, ';
+                $order .= $this->db->dialect->direction(\SortDirection::Descending === $direction, true).', ';
             }
             $order .= 'g.c0';
         }
-        $sql .= ' ORDER BY '.$order.(null === $this->limit ? '' : ' LIMIT '.$this->limit).(0 < $this->offset ? ' OFFSET '.$this->offset : '');
+        $sql .= ' ORDER BY '.$order.$this->db->dialect->direction(false, true).$this->db->dialect->page($this->limit, $this->offset);
 
         return [$sql, $params, $plan, $slots, $keyType];
     }
@@ -165,6 +164,6 @@ final class Groups
     private function render(\Closure $closure, string $purpose, array $results, string &$sql, array &$params): void
     {
         [$artifact, $values] = $this->db->compiler->compile($closure, $purpose, $this->class, $results, 'where' === $purpose ? $this->wheres : array_column($this->orders, 0));
-        Renderer::render($artifact['parts'], $values, $sql, $params);
+        $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
     }
 }

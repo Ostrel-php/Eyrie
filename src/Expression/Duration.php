@@ -17,7 +17,7 @@ namespace Eyrie\Expression;
  */
 final readonly class Duration
 {
-    private function __construct(public int $months, public int $days, public int $seconds)
+    private function __construct(public string $text, public int $months, public int $days, public int $seconds)
     {
     }
 
@@ -42,6 +42,6 @@ final readonly class Duration
             };
         }
 
-        return new self($months, $days, $seconds);
+        return new self($text, $months, $days, $seconds);
     }
 }

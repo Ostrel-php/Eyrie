@@ -132,6 +132,27 @@ final class EyrieBundleTest extends TestCase
         $database->from(User::class)->count();
     }
 
+    public function testTheUrlMayBeKnownLater(): void
+    {
+        unset($_ENV['EYRIE_TEST_URL'], $_SERVER['EYRIE_TEST_URL']);
+        $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, url: '%env(EYRIE_TEST_URL)%');
+        $kernel->boot();
+        new CommandTester(new Application($kernel)->find('cache:warmup'))->execute([]);
+        self::assertCount(7, glob($kernel->getCacheDir().'/eyrie/*.php') ?: [], 'an image is built without the URL of its database');
+
+        $_ENV['EYRIE_TEST_URL'] = 'sqlite:///:memory:';
+        try {
+            $kernel = new TestKernel([(string) realpath(self::QUERIES)], false, url: '%env(EYRIE_TEST_URL)%');
+            $kernel->boot();
+            $database = $kernel->getContainer()->get(Database::class);
+            self::assertInstanceOf(Database::class, $database);
+            $database->createTables([\dirname(__DIR__, 3).'/app']);
+            self::assertSame(0, $database->from(User::class)->count());
+        } finally {
+            unset($_ENV['EYRIE_TEST_URL']);
+        }
+    }
+
     /** @param list<string> $paths */
     private static function boot(array $paths, bool $debug = true): TestKernel
     {

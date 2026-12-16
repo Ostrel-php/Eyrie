@@ -17,7 +17,7 @@ use Eyrie\Database;
 
 require dirname(__DIR__).'/vendor/autoload.php';
 
-$pdo = new PDO('sqlite::memory:');
+$pdo = static fn (): PDO => throw new LogicException('The statements are not run'); // translated for PostgreSQL
 $dir = sys_get_temp_dir().'/eyrie-bench';
 $build = static function (Database $db, int $min): array {
     $statuses = [UserStatus::Active, UserStatus::Pending];

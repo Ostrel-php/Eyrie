@@ -27,6 +27,8 @@ final class Table
     public ?string $primaryKeyName = null;
     /** @var list<array{table: string, columns: non-empty-array<string, string>, cascade: bool}> the columns of the target by column; cascade deletes the rows with their target */
     public array $foreignKeys = [];
+    /** @var list<string> columns whose value is computed by the database without a known expression: by a trigger */
+    public array $computed = [];
     /** @var array<string, string> CREATE TRIGGER statements, by name */
     public array $triggers = [];
 

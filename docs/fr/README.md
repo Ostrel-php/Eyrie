@@ -1,4 +1,4 @@
-<!-- source_blob: bc0a6c9b9d11 -->
+<!-- source_blob: 0e45d05fbef3 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -42,7 +42,8 @@ $users = $db->from(User::class)
 ## Prérequis
 
 - PHP 8.4.28 ou supérieur sur la branche 8.4, 8.5.13 ou supérieur sur la branche 8.5, ou PHP 8.6
-- PostgreSQL, avec les extensions `pdo_pgsql` et `mbstring` (d'autres bases de données suivront)
+- PostgreSQL avec l'extension `pdo_pgsql`, ou [SQLite](https://ostrel-php.github.io/Eyrie/fr/guides/sqlite/) 3.40 avec `pdo_sqlite` (MySQL suivra)
+- L'extension `mbstring`
 - Optionnel : Symfony 8.2, Laravel 13 ou Ostrel 1.0
 
 ## Installation

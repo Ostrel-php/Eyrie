@@ -29,12 +29,9 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
 
     protected function setUp(): void
     {
-        if (false === getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
+        $this->database = self::database();
         $this->database->pdo->beginTransaction();
-        $this->database->pdo->exec(<<<'SQL'
+        self::isSqlite() || $this->database->pdo->exec(<<<'SQL'
             CREATE FUNCTION older_than(min INT) RETURNS SETOF users LANGUAGE sql STABLE AS $$ SELECT * FROM users WHERE age > min $$;
             CREATE PROCEDURE raise_amounts(percent INT, INOUT changed INT DEFAULT 0) LANGUAGE plpgsql AS $$
             BEGIN
@@ -80,6 +77,7 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
         $pattern = '%EXAMPLE.ORG';
         $query = $this->database->from(User::class)->where(static fn (User $u) => Text::like($u->email, $pattern));
 
+        self::needsPostgres('SQLite runs the PHP body');
         self::assertStringContainsString('WHERE (t0."email" ILIKE ?)', $query->toSql()[0]);
         self::assertSame(2, $query->count());
         self::assertSame(3, $this->database->from(User::class)->where(static fn (User $u) => !Text::like($u->email, $pattern))->count());
@@ -87,7 +85,7 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
 
     public function testACallWithoutTheEntityIsSentToTheDatabase(): void
     {
-        // its PHP body would throw
+        self::needsPostgres('SQLite runs the PHP body, which throws');
         self::assertSame(5, $this->database->from(User::class)->where(static fn (User $u) => Text::like('Ada', 'a%'))->count());
     }
 
@@ -100,6 +98,7 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
 
     public function testProceduresReturnTheirParameters(): void
     {
+        self::needsPostgres('SQLite has no procedure');
         self::assertSame(['changed' => 6], $this->database->call('raise_amounts', 10));
         self::assertSame(['changed' => 6], $this->database->call('raise_amounts', percent: 10));
         self::assertSame(145, $this->database->from(Order::class)->where(static fn (Order $o) => 1 === $o->id)->select(static fn (Order $o) => $o->amount)->first());
@@ -112,6 +111,7 @@ final class DatabaseFunctionsIntegrationTest extends TestCase
 
     public function testAFunctionReturningRowsIsQueriedAsItsTable(): void
     {
+        self::needsPostgres('SQLite has no function returning rows');
         $older = $this->database->from(User::class, function: 'older_than', arguments: [30]);
 
         self::assertSame(['Ada', 'Alan', 'Grace'], array_column($older->orderBy(static fn (User $u) => $u->id)->toList(), 'firstName'));

@@ -119,7 +119,10 @@ final class EntitySchema
             $relation = $meta->relations[$name] ?? null;
             if (isset($meta->fields[$name])) {
                 $expression = ($property->getAttributes(Generated::class)[0] ?? null)?->newInstance()->expression;
-                self::add($table, self::column($meta, $name)->computedBy($expression));
+                self::add($table, $column = self::column($meta, $name)->computedBy($expression));
+                if (\in_array($name, $meta->generated, true) && null === $column->generated && null === $column->default) {
+                    $table->computed[] = $column->name;
+                }
             } elseif (isset($meta->objects[$name])) {
                 foreach (array_keys($meta->columns($name)) as $path) {
                     self::add($table, self::column($meta, "$name.$path"));

@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 - **Rector rule converting the entities of Doctrine:** `DoctrineEntityRector` replaces the attributes of Doctrine by the ones of Eyrie, on the same tables. What has no equivalent keeps its Doctrine attribute (ADR 0023).
 - **`#[NotMapped]`:** a property without a column, neither read nor written.
+- **SQLite 3.40 or later:** the same entities and closures, with the same meaning, for a small application or for tests without a server. `new Database(..., driver: 'sqlite')`, a `sqlite://` URL in Symfony, a `sqlite` connection in Laravel (ADR 0022).
+- **`Database::createTables()`:** creates the tables of the entities without migrations, on both databases.
+
+### Changed
+
+- `ext-pdo_pgsql` is suggested instead of required, as `ext-pdo_sqlite`.
+- A `Database` given a connection to another database than PostgreSQL or SQLite throws at once, instead of failing on its first query.
+- The translated closures are compiled again after the update: clear and warm up the cache on deployment, as usual.
 
 ## [0.9.1] - 2026-12-16
 

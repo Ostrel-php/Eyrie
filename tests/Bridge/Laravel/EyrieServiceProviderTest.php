@@ -15,6 +15,7 @@ use Eyrie\Bridge\Laravel\Console\ClearCommand;
 use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Bridge\Laravel\EyrieServiceProvider;
 use Eyrie\Database;
+use Eyrie\Tests\Fixtures\WarmedQueries;
 use Illuminate\Config\Repository;
 use Illuminate\Console\Application as Artisan;
 use Illuminate\Console\Command;
@@ -103,13 +104,27 @@ final class EyrieServiceProviderTest extends TestCase
         self::assertContains('eyrie:clear', ServiceProvider::$optimizeClearCommands);
     }
 
-    /** @param list<string> $paths */
-    private function app(array $paths): Application
+    public function testASqliteConnection(): void
+    {
+        $app = $this->app([self::QUERIES], ['driver' => 'sqlite', 'database' => ':memory:']);
+        self::assertSame(0, self::artisan($app, WarmCommand::class)[0]);
+        $database = $app->make(Database::class);
+        $database->createTables([\dirname(__DIR__, 3).'/app']);
+        self::assertSame(0, $database->from(User::class)->count());
+        new WarmedQueries($database)->adults(18);
+        self::assertSame(0, $database->compiler->stats['compiled'], 'the closures were translated for SQLite');
+    }
+
+    /**
+     * @param list<string>         $paths
+     * @param array<string, mixed> $connection
+     */
+    private function app(array $paths, ?array $connection = null): Application
     {
         $app = new Application(sys_get_temp_dir());
         $app->instance('config', new Repository([
             'app' => ['debug' => false],
-            'database' => ['default' => 'pgsql', 'connections' => ['pgsql' => [
+            'database' => ['default' => 'pgsql', 'connections' => ['pgsql' => $connection ?? [
                 'driver' => 'pgsql', 'host' => 'db', 'port' => 5432, 'database' => 'eyrie',
                 'username' => getenv('DB_USER') ?: 'eyrie', 'password' => getenv('DB_PASSWORD') ?: 'eyrie',
             ]]],

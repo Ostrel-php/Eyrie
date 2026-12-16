@@ -10,8 +10,10 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge\Laravel\Console;
 
+use Eyrie\Bridge\Laravel\EyrieServiceProvider;
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Database;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 
@@ -32,7 +34,7 @@ final class WarmCommand extends Command
         if (!\is_array($paths) || !\is_string($cachePath)) {
             throw new \InvalidArgumentException('The configuration eyrie.paths must be an array and eyrie.cache_path a string');
         }
-        $result = new Warmer(new LambdaCompiler($cachePath, autoReload: (bool) $config->get('app.debug')))
+        $result = new Warmer(new LambdaCompiler($cachePath, (bool) $config->get('app.debug'), Database::dialect(EyrieServiceProvider::driver($config))))
             ->warm(array_values(array_filter($paths, static fn (mixed $path) => \is_string($path) && file_exists($path))));
 
         foreach ($result['errors'] as $error) {

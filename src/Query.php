@@ -14,7 +14,6 @@ use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
-use Eyrie\Sql\Renderer;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -54,8 +53,9 @@ final class Query implements \IteratorAggregate
     private ?int $limit = null;
     private int $offset = 0;
     private bool $distinct = false;
-    /** `FOR UPDATE` clause */
+    /** `FOR UPDATE` clause, empty when the database has none */
     private string $lock = '';
+    private bool $locked = false;
     /** @var array{string, list<mixed>}|null condition of window() on the order, with its parameters */
     private ?array $after = null;
 
@@ -217,7 +217,8 @@ final class Query implements \IteratorAggregate
     public function forUpdate(bool $skipLocked = false): self
     {
         $q = clone $this;
-        $q->lock = ' FOR UPDATE OF t0'.($skipLocked ? ' SKIP LOCKED' : '');
+        $q->lock = $this->db->dialect->lock($skipLocked);
+        $q->locked = true;
 
         return $q;
     }
@@ -261,7 +262,7 @@ final class Query implements \IteratorAggregate
         if ([] !== $this->orders || null !== $this->limit || 0 !== $this->offset) {
             throw new \LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
         }
-        if ($this->distinct || '' !== $this->lock) {
+        if ($this->distinct || $this->locked) {
             throw new \LogicException('distinct() and forUpdate() cannot be used with groupBy()');
         }
         /** @var Groups<S> $groups */
@@ -418,7 +419,7 @@ final class Query implements \IteratorAggregate
         $sql = '';
         $params = [];
         [$artifact, $slots] = $this->db->compiler->compile($values, 'update', $this->class);
-        Renderer::render($artifact['parts'], $slots, $sql, $params);
+        $this->db->renderer->render($artifact['parts'], $slots, $sql, $params);
         [$table, $where, $whereParams] = $this->target();
 
         return $this->db->execute('UPDATE '.$table.' SET '.$sql.$where, [...$params, ...$whereParams]);
@@ -426,7 +427,7 @@ final class Query implements \IteratorAggregate
 
     private function checkLock(): void
     {
-        if ('' !== $this->lock && !$this->db->pdo->inTransaction()) {
+        if ($this->locked && !$this->db->pdo->inTransaction()) {
             throw new \LogicException('forUpdate() needs a transaction: the rows would be unlocked at once');
         }
     }
@@ -495,7 +496,7 @@ final class Query implements \IteratorAggregate
             [$artifact, $values] = $query->order($i);
             $sql = '';
             $params = [];
-            Renderer::render($artifact['parts'], $values, $sql, $params);
+            $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
             $keys[] = ['sql' => $sql, 'params' => $params, 'joins' => $artifact['joins'], 'nullable' => $artifact['nullable'] ?? true, 'descending' => \SortDirection::Descending === $query->orders[$i][1]];
         }
         if (null !== $position && [] !== $keys) {
@@ -577,7 +578,7 @@ final class Query implements \IteratorAggregate
             [$artifact, $values] = $this->order($i);
             $sql = '';
             $params = [];
-            Renderer::render($artifact['parts'], $values, $sql, $params);
+            $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
             $signature[] = [$sql, $params, $direction->name];
         }
 
@@ -617,7 +618,7 @@ final class Query implements \IteratorAggregate
 
         if (null !== $this->projection) {
             [$artifact, $slots] = $this->db->compiler->compile($this->projection, 'select', $this->class);
-            Renderer::render($artifact['parts'], $slots, $select, $selectParams);
+            $this->db->renderer->render($artifact['parts'], $slots, $select, $selectParams);
             $plan = $artifact['plan'] ?? null;
             $joins = array_fill_keys($artifact['joins'], true);
         } else {
@@ -643,13 +644,13 @@ final class Query implements \IteratorAggregate
         $select = '';
         $params = [];
         [$artifact, $values] = $this->db->compiler->compile($key, 'select', $this->class);
-        Renderer::render($artifact['parts'], $values, $select, $params);
+        $this->db->renderer->render($artifact['parts'], $values, $select, $params);
         $keyType = LambdaCompiler::valueType($artifact);
         $joins = array_fill_keys($artifact['joins'], true);
         [$artifact, $slots] = $this->db->compiler->compile($result, 'group', $this->class);
         if ([] !== $artifact['parts']) {
             $select .= ', ';
-            Renderer::render($artifact['parts'], $slots, $select, $params);
+            $this->db->renderer->render($artifact['parts'], $slots, $select, $params);
         }
         $c = $this->clauses($joins + array_fill_keys($artifact['joins'], true));
 
@@ -682,7 +683,7 @@ final class Query implements \IteratorAggregate
         foreach ($this->wheres as $i => $condition) {
             $where .= 0 === $i ? ' WHERE ' : ' AND ';
             [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class, siblings: $this->wheres);
-            Renderer::render($artifact['parts'], $values, $where, $whereParams);
+            $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
         if (null !== $this->after) {
@@ -692,12 +693,12 @@ final class Query implements \IteratorAggregate
         foreach ($this->orders as $i => [, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
             [$artifact, $values] = $this->order($i);
-            Renderer::render($artifact['parts'], $values, $order, $orderParams);
-            $order .= \SortDirection::Descending === $direction ? ' DESC' : ' ASC';
+            $this->db->renderer->render($artifact['parts'], $values, $order, $orderParams);
+            $order .= $this->db->dialect->direction(\SortDirection::Descending === $direction, $artifact['nullable'] ?? true);
             $joins += array_fill_keys($artifact['joins'], true);
         }
 
-        return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...array_map(Converter::toDb(...), $this->arguments), ...$whereParams, ...$orderParams]];
+        return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$whereParams, ...$orderParams]];
     }
 
     /**
@@ -709,7 +710,7 @@ final class Query implements \IteratorAggregate
      */
     private function expression(E\Node $node, array $values): array
     {
-        $translator = new SqlTranslator(Metadata::for($this->class));
+        $translator = $this->db->dialect->translator(Metadata::for($this->class));
         $parts = $translator->predicate($node);
         $nullable = $translator->nullable($node);
 
@@ -735,15 +736,8 @@ final class Query implements \IteratorAggregate
         foreach (array_keys($c['joins']) as $join) {
             $sql .= ' '.$join;
         }
-        $sql .= $c['where'].$c['order'];
-        if (null !== $this->limit) {
-            $sql .= ' LIMIT '.$this->limit;
-        }
-        if ($this->offset > 0) {
-            $sql .= ' OFFSET '.$this->offset;
-        }
 
-        return $sql;
+        return $sql.$c['where'].$c['order'].$this->db->dialect->page($this->limit, $this->offset);
     }
 
     /**
@@ -865,7 +859,7 @@ final class Query implements \IteratorAggregate
         }
         $ids = $keys = [];
         foreach ($parents as $i => $parent) {
-            $key = Persister::key($parent);
+            $key = Persister::key($parent, $this->db->dialect);
             $ids[$i] = implode("\0", $key);
             $keys[$ids[$i]] = $key;
         }
@@ -895,17 +889,22 @@ final class Query implements \IteratorAggregate
         $joins = $owners = $children = [];
         $loads = $this->loads($meta, $select, $joins);
         $where = '';
-        $params = array_map(static fn (int $i) => Converter::toArray(array_column($keys, $i)), array_keys($columns));
+        $params = [];
+        if (1 === \count($columns)) {
+            $owned = $columns[0].$this->db->dialect->in();
+            $params[] = $this->db->dialect->list(array_column($keys, 0));
+        } else {
+            $owned = $this->db->dialect->tuples($columns, SqlTranslator::keyTypes($owner), $keys, $params);
+        }
         foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'values' => $values]) {
             $joins += array_fill_keys($needed, true);
             $where .= ' AND ';
-            Renderer::render($parts, $values, $where, $params);
+            $this->db->renderer->render($parts, $values, $where, $params);
         }
         $sql = \sprintf(
             'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',
             $select, implode(', ', $columns), $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))),
-            1 === \count($columns) ? $columns[0].' = ANY(?)' : SqlTranslator::tuples($columns, SqlTranslator::keyTypes($owner)),
-            $where, implode(', ', SqlTranslator::names('t0', $meta->keyColumns())),
+            $owned, $where, implode(', ', SqlTranslator::names('t0', $meta->keyColumns())),
         );
         // the last columns are the owner: kept apart while the rows are streamed to the hydration
         $rows = (function () use ($sql, $params, $columns, &$owners): \Generator {
@@ -939,7 +938,7 @@ final class Query implements \IteratorAggregate
             if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {
                 throw new \LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
             }
-            Renderer::render($artifact['parts'], $slots, $select, $params);
+            $this->db->renderer->render($artifact['parts'], $slots, $select, $params);
             $joins = array_fill_keys($artifact['joins'], true);
         }
         $c = $this->clauses($joins);

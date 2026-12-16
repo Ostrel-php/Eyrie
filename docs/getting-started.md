@@ -12,7 +12,8 @@ Eyrie is in its 0.x versions: its API may change between two minor versions. Rea
 ## Requirements
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
-- PostgreSQL, with the `pdo_pgsql` and `mbstring` extensions (other databases will follow)
+- PostgreSQL with the `pdo_pgsql` extension, or [SQLite](guides/sqlite.md) 3.40 with `pdo_sqlite` (MySQL will follow)
+- The `mbstring` extension
 
 ## Installation
 

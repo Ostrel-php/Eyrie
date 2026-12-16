@@ -41,7 +41,8 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 ## Requirements
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
-- PostgreSQL, with the `pdo_pgsql` and `mbstring` extensions (other databases will follow)
+- PostgreSQL with the `pdo_pgsql` extension, or [SQLite](https://ostrel-php.github.io/Eyrie/guides/sqlite/) 3.40 with `pdo_sqlite` (MySQL will follow)
+- The `mbstring` extension
 - Optional: Symfony 8.2, Laravel 13 or Ostrel 1.0
 
 ## Installation

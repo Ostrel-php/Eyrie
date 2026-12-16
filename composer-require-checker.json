@@ -16,6 +16,8 @@
         "PHPStan\\Reflection\\ReflectionProvider",
         "PHPStan\\Rules\\Rule",
         "PHPStan\\Rules\\RuleErrorBuilder",
+        "Pdo\\Pgsql",
+        "Pdo\\Sqlite",
         "PhpCsFixer\\FixerDefinition\\CodeSample",
         "PhpCsFixer\\FixerDefinition\\FixerDefinition",
         "PhpCsFixer\\FixerDefinition\\FixerDefinitionInterface",

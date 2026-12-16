@@ -299,7 +299,7 @@ final class TranslationTest extends QueryTestCase
         $sql = 'WHERE (t0."age" > 1) AND (t0."age" < 9) ORDER BY t0."age" ASC, t0."id" DESC';
         self::assertStringEndsWith($sql, $query()->toSql()[0]);
         self::assertStringEndsWith($sql, $query()->toSql()[0], 'from the cache');
-        self::assertStringEndsWith($sql, new Database(new \PDO('sqlite::memory:'), self::cacheDir())->from(User::class)->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9)->orderBy(static fn (User $u) => $u->age)->orderByDescending(static fn (User $u) => $u->id)->toSql()[0]);
+        self::assertStringEndsWith($sql, new Database(static fn () => throw new \LogicException('not connected'), self::cacheDir())->from(User::class)->where(static fn (User $u) => $u->age > 1)->where(static fn (User $u) => $u->age < 9)->orderBy(static fn (User $u) => $u->age)->orderByDescending(static fn (User $u) => $u->id)->toSql()[0]);
     }
 
     public function testTheNavigationsOfAChainAreToldApart(): void

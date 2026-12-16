@@ -55,10 +55,8 @@ final class DoctrineEntityRectorTest extends TestCase
 
     public function testTheTablesOfDoctrineAreTheOnesOfTheEntities(): void
     {
-        if (false === $dsn = getenv('DB_DSN')) {
-            self::markTestSkipped('DB_DSN missing: run with make test');
-        }
-        $database = self::db(new \PDO($dsn, getenv('DB_USER') ?: null, getenv('DB_PASSWORD') ?: null));
+        self::needsPostgres();
+        $database = self::database();
         require_once $this->eyrie.'/Entities.php';
         $database->pdo->exec('DROP SCHEMA IF EXISTS doctrine CASCADE; CREATE SCHEMA doctrine; SET search_path TO doctrine');
         try {

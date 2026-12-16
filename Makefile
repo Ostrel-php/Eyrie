@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -49,10 +49,17 @@ bc: ## Report the breaks of the public API since the last tag (PHP 8.4 or 8.5)
 	$(PHP) composer install --working-dir=tools/bc-check --no-interaction --no-progress
 	$(PHP) tools/bc-check/check.sh $(BC_ARGS)
 
-qa: lint cs stan deps test ## Run all quality checks
+qa: lint cs stan deps test test-sqlite ## Run all quality checks
 
 test: ## Run the test suite in the runtime container
 	$(PHP) vendor/bin/phpunit
+
+test-sqlite: ## Run the test suite on SQLite, in the version of PHP
+	$(DC) exec -T --user $(UID):$(GID) --env DB_DSN=sqlite::memory: $(RUNTIME) vendor/bin/phpunit
+
+# The image of Debian 12 has the lowest supported version of SQLite, and no pdo_pgsql extension
+test-sqlite-lowest: ## Run the database tests on SQLite 3.40
+	docker run --rm --user $(UID):$(GID) --volume $(CURDIR):/app --workdir /app --env DB_DSN=sqlite::memory: --env HOME=/tmp php:8.4-cli-bookworm vendor/bin/phpunit --cache-directory=/tmp/phpunit --filter 'IntegrationTest|SqliteTest|ConnectionFactoryTest|OstrelBridgeTest'
 
 smoke: ## Check that the runtime answers a query over HTTP
 	curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors '$(SMOKE_URL)?min=30' | grep '"users":\[{"id":1,"email":"admin@example.com"}'

@@ -471,6 +471,7 @@ final class LambdaParser
             $type instanceof \ReflectionNamedType && !\in_array($type->getName(), ['mixed', 'array', 'object', 'iterable'], true) ? $type->getName() : null,
             null === $type || $type->allowsNull(),
             $args,
+            $reflection instanceof \ReflectionMethod ? $reflection->class.'::'.$reflection->name : $reflection->name,
         );
     }
 
