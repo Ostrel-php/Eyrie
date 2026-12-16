@@ -338,6 +338,9 @@ final class Database
         $this->statementOptions ??= 'pgsql' === $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) ? [\Pdo\Pgsql::ATTR_DISABLE_PREPARES => true] : [];
         $statement = $pdo->prepare($sql, $this->statementOptions);
         foreach ($params as $i => $value) {
+            if (\is_float($value) && (float) (string) $value !== $value) {
+                $value = var_export($value, true); // PDO would keep 14 digits
+            }
             $statement->bindValue($i + 1, $value, match (true) {
                 \is_int($value) => \PDO::PARAM_INT,
                 \is_bool($value) => \PDO::PARAM_BOOL,

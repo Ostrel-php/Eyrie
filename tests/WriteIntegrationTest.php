@@ -85,6 +85,13 @@ final class WriteIntegrationTest extends TestCase
         self::assertSame([['ada!']], $this->database->fetchAll('SELECT name FROM hooked', []));
     }
 
+    public function testFloatsKeepTheirDigits(): void
+    {
+        $floats = [0.1 + 0.2, 1234567.891234567, 1 / 3, 2.0, 1.5e300, -0.1];
+        self::assertSame([$floats], $this->database->fetchAll('SELECT '.implode(', ', array_fill(0, \count($floats), 'CAST(? AS DOUBLE PRECISION)')), $floats));
+        self::assertSame([[2]], $this->database->fetchAll('SELECT CAST(? AS INTEGER)', [2.0]));
+    }
+
     public function testAValueThatTheDatabaseCannotStoreIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);

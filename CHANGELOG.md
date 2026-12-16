@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 ### Fixed
 
 - **Data loss:** `update()` set to `NULL` the foreign key of a relation with a default value, such as `public ?Country $country = null;`, when the entity was read without `include()`. Such a relation is now left uninitialized, as the other ones: `update()` does not write it, and reading it throws an `Error`. A default value in the constructor was not affected.
+- **Precision loss:** a `float` was sent with 14 digits, so that `0.1 + 0.2` was saved as `0.3`. It now keeps its digits, when it is written and when it is compared.
 - The default value of a text column created by another tool as a `VARCHAR` was reported as different by `eyrie:schema:check`, and set again by each generated migration.
 
 ## [0.9.0] - 2026-12-16
