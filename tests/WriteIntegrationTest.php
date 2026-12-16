@@ -18,6 +18,7 @@ use App\User;
 use App\UserStatus;
 use Eyrie\Database;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Tests\Fixtures\Account;
 use Eyrie\Tests\Fixtures\Category;
 use Eyrie\Tests\Fixtures\Hooked;
 use Eyrie\Tests\Fixtures\StatementLog;
@@ -104,6 +105,19 @@ final class WriteIntegrationTest extends TestCase
 
         $this->database->delete($this->user('Ken'));
         self::assertCount(4, $this->database->from(User::class)->toList());
+    }
+
+    public function testARelationWithADefaultValueIsNotErased(): void
+    {
+        $account = $this->database->from(Account::class)->where(static fn (Account $a) => null !== $a->country)->first() ?? self::fail();
+        $account->email = 'changed@example.com';
+        $this->database->update($account);
+
+        $updated = $this->database->from(Account::class)->include(static fn (Account $a) => $a->country)->where(static fn (Account $a) => 'changed@example.com' === $a->email)->first();
+        self::assertNotNull($updated?->country);
+
+        $this->expectExceptionMessageMatches('/must not be accessed before initialization/');
+        $account->country; // @phpstan-ignore expr.resultUnused (reading the uninitialized property is the test)
     }
 
     public function testTrackerWritesOnlyChangedColumns(): void

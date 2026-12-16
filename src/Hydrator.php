@@ -300,9 +300,20 @@ final class Hydrator
             $next += \count($meta->columns($property));
         }
 
-        $hydrate = static function (array $row) use ($r, $props, $types, $hooked, $objects, $keys): object {
+        // a relation that is not loaded is uninitialized, even with a default value: update() would write the null of `?User $user = null`
+        $defaults = array_values(array_filter(array_keys($meta->relations), static fn (string $name) => $r->getProperty($name)->hasDefaultValue()));
+        foreach ($defaults as $property) {
+            if ($r->getProperty($property)->hasHooks()) {
+                throw new MappingException("{$r->name}::\${$property} is a relation with hooks: it cannot have a default value"); // PHP cannot unset it
+            }
+        }
+
+        $hydrate = static function (array $row) use ($r, $props, $types, $hooked, $objects, $keys, $defaults): object {
             /** @var list<int|float|string|bool|null> $row a row fetched by Database::fetchAll() */
             $entity = $r->newInstanceWithoutConstructor();
+            foreach ($defaults as $prop) {
+                unset($entity->$prop);
+            }
             $prop = '';
             try {
                 foreach ($props as $i => $prop) {

@@ -2,6 +2,12 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [0.9.1] - 2026-12-16
+
+### Fixed
+
+- **Data loss:** `update()` set to `NULL` the foreign key of a relation with a default value, such as `public ?Country $country = null;`, when the entity was read without `include()`. Such a relation is now left uninitialized, as the other ones: `update()` does not write it, and reading it throws an `Error`. A default value in the constructor was not affected.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
@@ -184,6 +190,7 @@ First version.
 - **Ostrel:** `QueryPaginator` and `QueryFilter` for the lists of an Ostrel API (ADR 0013).
 - PHP 8.4, 8.5 and 8.6 on php-fpm, FrankenPHP and FrankenPHP worker mode (ADR 0002, ADR 0005).
 
+[0.9.1]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.7.0
