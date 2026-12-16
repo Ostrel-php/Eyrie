@@ -62,9 +62,15 @@ $db = new Database(new \PDO('sqlite::memory:'), $cache);
 $db->createTables([__DIR__.'/../src/Entity']);
 ```
 
-`createTables()` creates the tables of the entities, without migrations, on PostgreSQL too: a test no longer needs the files. `eyrie:schema:check` works on both databases.
+`createTables()` creates the tables of the entities, without migrations, on PostgreSQL too: a test no longer needs the files.
 
-**No generated migration for SQLite in this version.** Their files hold the SQL of one database, and SQLite changes a column or a foreign key by creating the table again. Files written by hand run with `eyrie:migrations:run`.
+### Migrations
+
+They are generated and checked as on PostgreSQL ([ADR 0015](0015-schema-management.md)), in files that hold the SQL of one database. SQLite only adds, renames and drops a column. For the rest, its documentation creates the table again: another name, the rows, then the name of the previous one.
+
+1. **The foreign keys are disabled,** by the line `-- eyrie: foreign-keys-off`. With them, `DROP TABLE` deletes the rows that refer to the table, or fails. They can only be disabled outside of a transaction: the command does it, runs the file in a transaction, and cancels it when `PRAGMA foreign_key_check` finds a row that refers to nothing.
+2. **What the entity does not know is kept:** columns, unique constraints, indexes, triggers, the actions of the foreign keys, and the last key given by `AUTOINCREMENT`. What Eyrie cannot write again, such as `CHECK`, leaves the statements in a comment, as everything that may lose data.
+3. **The tables of another tool are accepted** when their types hold the same values, such as `VARCHAR(50)` for `TEXT`. A `DATETIME` is not: its values are converted to the format above, from the time zone of PHP.
 
 ### What is refused
 
@@ -72,11 +78,12 @@ $db->createTables([__DIR__.'/../src/Entity']);
 
 ## Consequences
 
+- The tables that Doctrine creates on SQLite become the ones of the converted entities ([ADR 0023](0023-rector-conversions.md)) with one generated migration, without losing a row: a test checks it.
 - The integration tests run on both databases in CI, with the same closures and the same expected results, and on SQLite 3.40 without the `pdo_pgsql` extension.
 - The shop of the benchmark gives the same 523 answers on both databases, with 20,000 rows.
 - Eyrie on SQLite is a fast first level of tests. It does not replace a test on the database of production: locks, constraints checked later, plans and the functions of the application differ. The guide says so.
 - `ext-pdo_pgsql` becomes a suggestion instead of a requirement, as `ext-pdo_sqlite`.
 - A `NUMERIC` column is a floating point number on SQLite: an exact amount is better stored as an `int` of cents.
 - On PostgreSQL, building a query takes 0.5 µs more, out of 10 µs for 5 closures: the values go through the dialect. The other measures of the benchmark do not change.
-- The trials found a loss of precision on PostgreSQL too, fixed in 0.9.1: PDO writes a `float` with 14 digits.
+- The trials found a loss of precision on PostgreSQL too, fixed in this version: PDO writes a `float` with 14 digits.
 - MySQL will need its own ADR, with the same trials: the dialect is not designed for it in advance.

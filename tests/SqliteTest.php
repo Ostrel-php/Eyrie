@@ -54,12 +54,11 @@ final class SqliteTest extends TestCase
                 CREATE TABLE "places" (
                     "id" INTEGER PRIMARY KEY AUTOINCREMENT,
                     "label" TEXT GENERATED ALWAYS AS (upper(name)) STORED,
-                    "name" TEXT NOT NULL,
-                    UNIQUE ("name")
+                    "name" TEXT NOT NULL
                 ) STRICT
                 SQL],
         ], $this->database->fetchAll("SELECT sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", []));
-        self::assertSame([['events_day_idx'], ['events_place_id_idx']], $this->database->fetchAll("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND sql NOT LIKE '%WHERE%' ORDER BY name", []));
+        self::assertSame([['events_day_idx'], ['events_place_id_idx'], ['places_name_key']], $this->database->fetchAll("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND sql NOT LIKE '%WHERE%' ORDER BY name", []));
         self::assertSame([], $this->migrations()->check());
 
         $this->expectException(\PDOException::class);
@@ -203,23 +202,12 @@ final class SqliteTest extends TestCase
         self::assertSame($postgres, $query(self::db()));
     }
 
-    public function testTheSchemaIsCompared(): void
+    public function testIgnoredTablesAndColumnsAreLeftAlone(): void
     {
-        $pdo = $this->database->pdo;
-        $pdo->exec(<<<'SQL'
-            DROP TABLE events; DROP TABLE places;
-            CREATE TABLE places (id INTEGER PRIMARY KEY, name TEXT);
-            CREATE TABLE events (id TEXT PRIMARY KEY, day TEXT NOT NULL, opens_at TEXT NOT NULL, price REAL NOT NULL DEFAULT 1, open INTEGER NOT NULL DEFAULT TRUE, tags TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000+00:00'));
-            SQL);
-        $check = $this->migrations()->check();
-        self::assertSame('ALTER TABLE "events" ADD COLUMN "place_id" INTEGER REFERENCES "places" ("id");', $check[0]);
-        self::assertSame('CREATE INDEX "events_day_idx" ON "events" ("day");', $check[1]);
-        self::assertStringContainsString('WHERE', $check[3]);
-        self::assertSame('-- SQLite cannot change the table "events", which must be created again: "id" is TEXT, and not INTEGER; the column "starts_at" is missing; the default value of "price" is 1.', $check[4]);
-        self::assertSame('CREATE UNIQUE INDEX "places_name_key" ON "places" ("name");', $check[5]);
-        self::assertSame('-- SQLite cannot change the table "places", which must be created again: the column "label" is missing; "name" can be null.', $check[6]);
-        self::assertCount(7, $check);
+        $this->database->pdo->exec('DROP TABLE events; DROP TABLE places; CREATE TABLE places (id INTEGER PRIMARY KEY, name TEXT)');
+        self::assertNotSame([], $this->migrations()->check());
         self::assertSame([], new Migrations($this->database, '/none', [self::FIXTURES], ignoredTables: ['events', 'places'])->check());
+        self::assertStringNotContainsString('label', implode("\n", new Migrations($this->database, '/none', [self::FIXTURES], ignoredTables: ['events'], ignoredColumns: ['places.label'])->check()));
     }
 
     public function testMigrationsAreWrittenByHand(): void
@@ -240,10 +228,6 @@ final class SqliteTest extends TestCase
         }
         self::assertSame([['red']], $this->database->fetchAll('SELECT name FROM colors', []), 'nothing is left of the failed one');
         self::assertSame(['1_colors' => 'missing'], $migrations->status());
-
-        $this->expectException(MigrationException::class);
-        $this->expectExceptionMessage('The migrations of SQLite are not generated');
-        $migrations->generate();
     }
 
     public function testParametersInsideTextsAreLeftAlone(): void

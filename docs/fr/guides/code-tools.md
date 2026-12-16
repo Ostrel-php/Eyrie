@@ -1,7 +1,7 @@
 ---
 title: Outils de qualité du code
 description: "Vérifier et formater les requêtes avec PHPStan, PHP-CS-Fixer et Rector."
-source_blob: 5cf692b8487c
+source_blob: 27dac3a179bd
 ---
 
 Eyrie fournit une règle pour PHPStan, une pour PHP-CS-Fixer et une pour Rector. Il n'y a pas d'autre paquet à installer, et chaque règle n'est chargée que par son outil.
@@ -10,7 +10,7 @@ Eyrie fournit une règle pour PHPStan, une pour PHP-CS-Fixer et une pour Rector.
 |---|---|---|
 | [PHPStan](#phpstan) | signale les closures de requête qui ne peuvent pas être traduites en SQL | 2.4 ou plus |
 | [PHP-CS-Fixer](#php-cs-fixer) | écrit une requête avec un appel par ligne | 3.95.5 ou plus |
-| [Rector](#rector) | écrit une requête avec un appel par ligne | 2.9.3 ou plus |
+| [Rector](#rector) | écrit une requête avec un appel par ligne, et corrige des closures | 2.9.3 ou plus |
 
 ## PHPStan
 
@@ -70,6 +70,21 @@ return RectorConfig::configure()
 ```
 
 Rector connaît les types : seules les requêtes d'Eyrie changent. Lancez votre outil de style après lui : Rector écrit `fn(` sans espace. Il ne peut pas aller à la ligne entre une variable et son premier appel : PHPStan signale les requêtes qui restent ambiguës.
+
+`TranslatableClosureRector` réécrit ce qu'une closure ne peut pas traduire, quand il existe un équivalent :
+
+```php
+->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+```
+
+| Avant | Après |
+|---|---|
+| `$u->getEmail()`, quand elle renvoie la propriété publique telle quelle | `$u->email` |
+| `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
+| `isset($u->country->code)` | `$u->country?->code !== null` |
+| `is_null($u->nickname)` | `$u->nickname === null` |
+
+Ce que PHP calcule avant la requête, comme `substr($search, 0, 3)`, ne change pas. PHPStan signale les closures qui n'ont pas d'équivalent.
 
 Une autre règle convertit les entités de Doctrine : voir [Venir de Doctrine](doctrine.md).
 

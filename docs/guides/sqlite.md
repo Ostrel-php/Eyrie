@@ -61,4 +61,8 @@ SQLite has no stored code. The [triggers](database.md), the procedures, the func
 
 ## Changing the tables
 
-The migrations are not generated for SQLite, which changes most columns by creating the table again. `eyrie:schema:check` tells what the database lacks, and `eyrie:migrations:run` runs the files that you write in the directory of the [migrations](migrations.md).
+The [migrations](migrations.md) are generated and checked as on PostgreSQL. SQLite cannot change most columns: the migration creates the table under another name, copies its rows, then replaces the previous one. The columns, indexes, triggers and foreign keys that the entity does not know are kept.
+
+- **`-- eyrie: foreign-keys-off`,** at the start of such a file, disables the foreign keys while it runs. Otherwise, SQLite would delete the rows that refer to the table. They are checked at the end: a row that refers to nothing cancels the migration. Keep this line, and add it to your own files that drop a table.
+- **A constraint that Eyrie does not write,** such as `CHECK`, is reported, and the statements stay in a comment: complete them.
+- **The tables of another tool,** such as [Doctrine](doctrine.md), are converted in the same way. Their dates are read in the time zone of PHP.

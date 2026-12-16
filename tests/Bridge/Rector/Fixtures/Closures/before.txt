@@ -1,0 +1,130 @@
+<?php
+
+namespace Eyrie\Tests\Bridge\Rector\Closures;
+
+use Eyrie\Database;
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ReferencedBy;
+
+trait Named
+{
+    public private(set) ?string $nickname = null;
+
+    public function getNickname(): ?string
+    {
+        return $this->nickname;
+    }
+}
+
+#[Entity(table: 'customers')]
+class Customer
+{
+    use Named;
+
+    public private(set) int $id;
+
+    /** @var list<Purchase> */
+    #[ReferencedBy(Purchase::class, 'customer')]
+    public private(set) array $purchases;
+
+    public function __construct(public private(set) string $name, private string $secret, public private(set) bool $active, public private(set) ?Customer $sponsor = null)
+    {
+    }
+
+    public function getId(): int
+    {
+        return $this->id;
+    }
+
+    public function getName(): string
+    {
+        return $this->name;
+    }
+
+    public function isActive(): bool
+    {
+        return $this->active;
+    }
+
+    public function getSponsor(): ?self
+    {
+        return $this->sponsor;
+    }
+
+    /** @return list<Purchase> */
+    public function getPurchases(): array
+    {
+        return $this->purchases;
+    }
+
+    public function getSecret(): string
+    {
+        return $this->secret;
+    }
+
+    public function getLabel(): string
+    {
+        return strtoupper($this->name);
+    }
+
+    public function getInitial(int $length = 1): string
+    {
+        return $this->name;
+    }
+}
+
+#[Entity(table: 'purchases')]
+class Purchase
+{
+    public private(set) int $id;
+
+    public function __construct(public private(set) Customer $customer, public private(set) int $amount)
+    {
+    }
+
+    public function getAmount(): int
+    {
+        return $this->amount;
+    }
+
+    public function getCustomer(): Customer
+    {
+        return $this->customer;
+    }
+}
+
+final class Repository
+{
+    /** @param list<Customer> $known */
+    public function __construct(private Database $db, private array $known)
+    {
+    }
+
+    /** @return list<mixed> */
+    public function queries(string $search, ?Customer $customer): array
+    {
+        $words = explode(' ', $search);
+        $customers = $this->db->from(Customer::class);
+
+        return [
+            $customers->where(fn (Customer $c) => $c->getName() === 'Ada' && !$c->isActive())->first(),
+            $customers->where(fn (Customer $c) => substr($c->getName(), 0, 3) === substr($search, 0, 3))->first(),
+            $customers->where(fn (Customer $c) => strpos($c->name, 'a') !== false)->first(),
+            $customers->where(fn (Customer $c) => isset($c->nickname))->first(),
+            $customers->where(fn (Customer $c) => !isset($c->sponsor->sponsor->nickname) || is_null($c->getNickname()))->first(),
+            $customers->where(fn (Customer $c) => isset($c->nickname, $c->sponsor) && !is_null($c->sponsor))->first(),
+            $customers->where(fn (Customer $c) => $c->getSponsor()?->getName() === $customer?->getName())->first(),
+            $customers->where(fn (Customer $c) => array_any($c->getPurchases(), fn (Purchase $p) => $p->getAmount() > 10 && $p->getCustomer()->getId() === $c->getId()))->first(),
+            $customers->where(fn (Customer $c) => array_any($words, fn (string $w) => str_contains($c->getName(), substr($w, 0, 5))))->first(),
+            $customers->where(fn (Customer $c) => in_array($c->getId(), array_map(fn (Customer $k) => $k->getId(), $this->known), true))->first(),
+            $customers->where(function (Customer $c) use ($customer) {
+                // a closure with a body
+                return is_null($customer) || $c->getId() === $customer->getId();
+            })->first(),
+            $customers->select(fn (Customer $c) => ['name' => $c->getName(), 'label' => $c->getLabel(), 'secret' => $c->getSecret(), 'initial' => $c->getInitial()])->toList(),
+            $customers->groupBy(fn (Customer $c) => $c->isActive(), fn (bool $active, array $rows) => ['active' => $active, 'max' => max(array_map(fn (Customer $c) => $c->getId(), $rows))])->toList(),
+            $customers->where(fn (Customer $c) => $this->db->from(Purchase::class)->any(fn (Purchase $p) => $p->getCustomer()->getId() === $c->getId()))->count(),
+            array_filter($this->known, fn (Customer $c) => substr($c->getName(), 0, 1) === 'A' && isset($c->nickname)),
+        ];
+    }
+}

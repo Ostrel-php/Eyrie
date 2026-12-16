@@ -9,7 +9,7 @@ Eyrie comes with a rule for PHPStan, one for PHP-CS-Fixer and one for Rector. Th
 |---|---|---|
 | [PHPStan](#phpstan) | reports the query closures that cannot be translated to SQL | 2.4 or later |
 | [PHP-CS-Fixer](#php-cs-fixer) | writes a query with one call per line | 3.95.5 or later |
-| [Rector](#rector) | writes a query with one call per line | 2.9.3 or later |
+| [Rector](#rector) | writes a query with one call per line, and fixes closures | 2.9.3 or later |
 
 ## PHPStan
 
@@ -69,6 +69,21 @@ return RectorConfig::configure()
 ```
 
 Rector knows the types, so only the queries of Eyrie change. Run your coding standard after it: Rector writes `fn(` without a space. It cannot break the line between a variable and its first call: PHPStan reports the queries that remain ambiguous.
+
+`TranslatableClosureRector` rewrites what a closure cannot translate, when there is an equivalent:
+
+```php
+->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+```
+
+| Before | After |
+|---|---|
+| `$u->getEmail()`, when it returns the public property as it is | `$u->email` |
+| `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
+| `isset($u->country->code)` | `$u->country?->code !== null` |
+| `is_null($u->nickname)` | `$u->nickname === null` |
+
+What PHP computes before the query, such as `substr($search, 0, 3)`, does not change. PHPStan reports the closures that have no equivalent.
 
 Another rule converts the entities of Doctrine: see [Coming from Doctrine](doctrine.md).
 

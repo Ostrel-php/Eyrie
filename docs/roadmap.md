@@ -147,15 +147,17 @@ See [ADR 0021](adr/0021-properties-of-several-columns.md):
 
 ## Version 0.10.0: Doctrine and SQLite
 
-See [ADR 0023](adr/0023-converting-doctrine-entities.md):
+See [ADR 0023](adr/0023-rector-conversions.md):
 
 - [x] Rector rule converting the entities of Doctrine, on the same tables
+- [x] Rector rule fixing the closures that have a translatable equivalent, such as a getter or `substr()`
 - [x] `#[NotMapped]`, for a property without a column
 
 See [ADR 0022](adr/0022-sqlite.md):
 
 - [x] Queries and writes on SQLite, with the meaning they have on PostgreSQL
 - [x] `createTables()`, for tests without migrations, on both databases
+- [x] Generated migrations, also from the tables of Doctrine
 - [x] The integration tests on both databases in CI
 
 ## Version 1.0.0
@@ -172,8 +174,6 @@ See [ADR 0022](adr/0022-sqlite.md):
 ## Later
 
 - MySQL
-- Generated migrations for SQLite
-- Rector: fix the closures that have a translatable equivalent, such as `substr()` with `mb_substr()`
 - A document mapper (ODM) for MongoDB
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates

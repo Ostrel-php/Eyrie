@@ -59,7 +59,7 @@ test-sqlite: ## Run the test suite on SQLite, in the version of PHP
 
 # The image of Debian 12 has the lowest supported version of SQLite, and no pdo_pgsql extension
 test-sqlite-lowest: ## Run the database tests on SQLite 3.40
-	docker run --rm --user $(UID):$(GID) --volume $(CURDIR):/app --workdir /app --env DB_DSN=sqlite::memory: --env HOME=/tmp php:8.4-cli-bookworm vendor/bin/phpunit --cache-directory=/tmp/phpunit --filter 'IntegrationTest|SqliteTest|ConnectionFactoryTest|OstrelBridgeTest'
+	docker run --rm --user $(UID):$(GID) --volume $(CURDIR):/app --workdir /app --env DB_DSN=sqlite::memory: --env HOME=/tmp php:8.4-cli-bookworm vendor/bin/phpunit --cache-directory=/tmp/phpunit --filter 'IntegrationTest|Sqlite|ConnectionFactoryTest|OstrelBridgeTest'
 
 smoke: ## Check that the runtime answers a query over HTTP
 	curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors '$(SMOKE_URL)?min=30' | grep '"users":\[{"id":1,"email":"admin@example.com"}'

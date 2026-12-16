@@ -7,8 +7,9 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 ### Added
 
 - **Rector rule converting the entities of Doctrine:** `DoctrineEntityRector` replaces the attributes of Doctrine by the ones of Eyrie, on the same tables. What has no equivalent keeps its Doctrine attribute (ADR 0023).
+- **Rector rule fixing the closures:** `TranslatableClosureRector` replaces a getter by its property, `substr()` by `mb_substr()`, `isset()` and `is_null()` by a comparison with `null` (ADR 0023).
 - **`#[NotMapped]`:** a property without a column, neither read nor written.
-- **SQLite 3.40 or later:** the same entities and closures, with the same meaning, for a small application or for tests without a server. `new Database(..., driver: 'sqlite')`, a `sqlite://` URL in Symfony, a `sqlite` connection in Laravel (ADR 0022).
+- **SQLite 3.40 or later:** the same entities and closures, with the same meaning, for a small application or for tests without a server. `new Database(..., driver: 'sqlite')`, a `sqlite://` URL in Symfony, a `sqlite` connection in Laravel. Migrations are generated for it too, also from the tables of Doctrine (ADR 0022).
 - **`Database::createTables()`:** creates the tables of the entities without migrations, on both databases.
 
 ### Changed
@@ -17,13 +18,12 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - A `Database` given a connection to another database than PostgreSQL or SQLite throws at once, instead of failing on its first query.
 - The translated closures are compiled again after the update: clear and warm up the cache on deployment, as usual.
 
-## [0.9.1] - 2026-12-16
-
 ### Fixed
 
 - **Data loss:** `update()` set to `NULL` the foreign key of a relation with a default value, such as `public ?Country $country = null;`, when the entity was read without `include()`. Such a relation is now left uninitialized, as the other ones: `update()` does not write it, and reading it throws an `Error`. A default value in the constructor was not affected.
 - **Precision loss:** a `float` was sent with 14 digits, so that `0.1 + 0.2` was saved as `0.3`. It now keeps its digits, when it is written and when it is compared.
 - The default value of a text column created by another tool as a `VARCHAR` was reported as different by `eyrie:schema:check`, and set again by each generated migration.
+- A migration whose file name has only digits, such as `20261216.sql`, failed with a `TypeError`.
 
 ## [0.9.0] - 2026-12-16
 
@@ -207,7 +207,6 @@ First version.
 - **Ostrel:** `QueryPaginator` and `QueryFilter` for the lists of an Ostrel API (ADR 0013).
 - PHP 8.4, 8.5 and 8.6 on php-fpm, FrankenPHP and FrankenPHP worker mode (ADR 0002, ADR 0005).
 
-[0.9.1]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.7.0

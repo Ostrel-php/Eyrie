@@ -1,7 +1,7 @@
 ---
 title: Werkzeuge für die Codequalität
 description: "Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
-source_blob: 5cf692b8487c
+source_blob: 27dac3a179bd
 ---
 
 Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Rector mit. Es muss kein weiteres Paket installiert werden, und jede Regel wird nur von ihrem Werkzeug geladen.
@@ -10,7 +10,7 @@ Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Recto
 |---|---|---|
 | [PHPStan](#phpstan) | meldet die Abfrage-Closures, die nicht in SQL übersetzt werden können | 2.4 oder neuer |
 | [PHP-CS-Fixer](#php-cs-fixer) | schreibt eine Abfrage mit einem Aufruf pro Zeile | 3.95.5 oder neuer |
-| [Rector](#rector) | schreibt eine Abfrage mit einem Aufruf pro Zeile | 2.9.3 oder neuer |
+| [Rector](#rector) | schreibt eine Abfrage mit einem Aufruf pro Zeile und korrigiert Closures | 2.9.3 oder neuer |
 
 ## PHPStan
 
@@ -70,6 +70,21 @@ return RectorConfig::configure()
 ```
 
 Rector kennt die Typen: Nur die Abfragen von Eyrie ändern sich. Führe danach dein Werkzeug für den Codestil aus: Rector schreibt `fn(` ohne Leerzeichen. Zwischen einer Variablen und ihrem ersten Aufruf kann es nicht umbrechen: PHPStan meldet die Abfragen, die mehrdeutig bleiben.
+
+`TranslatableClosureRector` schreibt um, was eine Closure nicht übersetzen kann, wenn es ein Gegenstück gibt:
+
+```php
+->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+```
+
+| Vorher | Nachher |
+|---|---|
+| `$u->getEmail()`, wenn sie die öffentliche Eigenschaft unverändert zurückgibt | `$u->email` |
+| `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
+| `isset($u->country->code)` | `$u->country?->code !== null` |
+| `is_null($u->nickname)` | `$u->nickname === null` |
+
+Was PHP vor der Abfrage berechnet, etwa `substr($search, 0, 3)`, ändert sich nicht. PHPStan meldet die Closures ohne Gegenstück.
 
 Eine weitere Regel wandelt die Entitäten von Doctrine um: siehe [Von Doctrine kommend](doctrine.md).
 

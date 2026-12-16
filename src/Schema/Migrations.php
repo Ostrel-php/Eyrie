@@ -59,9 +59,6 @@ final readonly class Migrations
      */
     public function generate(string $name = 'migration', bool $detectRemovedEntities = false): ?string
     {
-        if ($this->isSqlite()) {
-            throw new MigrationException('The migrations of SQLite are not generated: write them by hand, from what check() reports, or create the tables with Database::createTables()');
-        }
         foreach ($this->status() as $migration => $state) {
             if ('run' !== $state && 'missing' !== $state) {
                 throw new MigrationException("The migration $migration is $state: the database must be up to date to be compared with the entities");
@@ -71,12 +68,13 @@ final readonly class Migrations
         if ([] === $statements) {
             return null;
         }
+        $isRebuilt = $this->isSqlite() && array_any($statements, static fn (string $sql) => str_contains($sql, 'DROP TABLE "') && str_contains($sql, 'RENAME TO "') && str_contains($sql, 'INSERT INTO "'));
         if (!is_dir($this->directory) && !mkdir($this->directory, 0o775, true)) {
             throw new MigrationException("Cannot create the directory {$this->directory}");
         }
         $name = trim(strtolower((string) preg_replace('/[^a-zA-Z0-9]+/', '_', $name)), '_');
         $path = \sprintf('%s/%s_%s.sql', $this->directory, gmdate('YmdHis'), '' === $name ? 'migration' : $name);
-        if (false === file_put_contents($path, self::GENERATED."\n\n".implode("\n\n", $statements)."\n")) {
+        if (false === file_put_contents($path, self::GENERATED."\n\n".implode("\n\n", [...$isRebuilt ? [SqliteSchema::WITHOUT_KEYS] : [], ...$statements])."\n")) {
             throw new MigrationException("Cannot write $path");
         }
 
@@ -102,6 +100,7 @@ final readonly class Migrations
             $sqlite || $this->db->pdo->exec('CREATE TABLE IF NOT EXISTS "'.self::TABLE.'" ("name" TEXT PRIMARY KEY, "checksum" TEXT NOT NULL, "run_at" TIMESTAMPTZ NOT NULL DEFAULT now())');
             $run = [];
             foreach ($this->status() as $name => $state) {
+                $name = (string) $name; // PHP turns a key made of digits into an int
                 if ('changed' === $state) {
                     throw new MigrationException("The migration $name was changed after it was run: restore it, and write the change in a new migration");
                 }
@@ -156,14 +155,6 @@ final readonly class Migrations
      */
     public function check(bool $detectRemovedEntities = false): array
     {
-        if ($this->isSqlite()) {
-            if (null !== $this->functions && [] !== (glob($this->functions.'/*.sql') ?: [])) {
-                throw new MigrationException("The functions of {$this->functions} need PostgreSQL: SQLite has no stored code");
-            }
-            $expected = array_filter($this->expected(), fn (string $table) => !self::matches($this->ignoredTables, $table), \ARRAY_FILTER_USE_KEY);
-
-            return new SqliteSchema($this->db)->check($expected, $this->ignoredColumns);
-        }
         $diff = $this->compare($detectRemovedEntities);
 
         return $detectRemovedEntities ? [...$diff['required'], ...$diff['tables']] : $diff['required'];
@@ -173,14 +164,21 @@ final readonly class Migrations
     private function compare(bool $everyTable): array
     {
         $expected = $this->expected();
-        $database = new DatabaseSchema($this->db);
         $migrations = $this->generated();
         preg_match_all('/(?:CREATE TABLE|RENAME TO) "([^"]+)"/', $migrations, $matches);
         $created = array_values(array_unique($matches[1]));
         $compared = fn (string $table): bool => self::TABLE !== $table && !self::matches($this->ignoredTables, $table);
-        $names = array_unique([...array_keys($expected), ...$created, ...($everyTable ? $database->names() : [])]);
-        $actual = $database->tables(array_values(array_filter($names, $compared)));
+        $database = $this->isSqlite() ? new SqliteSchema($this->db) : new DatabaseSchema($this->db);
+        $names = array_values(array_filter(array_unique([...array_keys($expected), ...$created, ...($everyTable ? $database->names() : [])]), $compared));
         $expected = array_filter($expected, $compared, \ARRAY_FILTER_USE_KEY);
+        if ($database instanceof SqliteSchema) {
+            if (null !== $this->functions && [] !== (glob($this->functions.'/*.sql') ?: [])) {
+                throw new MigrationException("The functions of {$this->functions} need PostgreSQL: SQLite has no stored code");
+            }
+
+            return ['code' => []] + $database->compare($expected, $names, $created, new History($migrations), fn (string $table, string $column) => self::matches($this->ignoredColumns, $table.'.'.$column));
+        }
+        $actual = $database->tables($names);
         $ignored = fn (Table $table): array => array_filter(array_keys($table->columns), fn (string $column) => self::matches($this->ignoredColumns, $table->name.'.'.$column));
         foreach ($actual as $table) {
             foreach ($ignored($table) as $column) {
@@ -241,7 +239,7 @@ final readonly class Migrations
     private function generated(): string
     {
         $text = '';
-        foreach (array_keys($this->status()) as $name) {
+        foreach (array_map(strval(...), array_keys($this->status())) as $name) {
             $sql = is_file($this->directory.'/'.$name.'.sql') ? $this->read($name) : '';
             $text .= str_starts_with($sql, self::GENERATED) ? $sql."\n" : '';
         }
@@ -260,9 +258,38 @@ final readonly class Migrations
             $db->execute('INSERT INTO "'.self::TABLE.'" ("name", "checksum") VALUES (?, ?)', [$name, self::checksum($sql)]);
         };
         try {
-            str_starts_with($sql, self::NO_TRANSACTION) ? $run($this->db) : $this->db->transaction($run);
+            match (true) {
+                str_starts_with($sql, self::NO_TRANSACTION) => $run($this->db),
+                $this->isSqlite() && str_contains("\n".$sql, "\n".SqliteSchema::WITHOUT_KEYS) => $this->runWithoutKeys($name, $run),
+                default => $this->db->transaction($run),
+            };
         } catch (\PDOException $e) {
             throw new MigrationException("The migration $name failed: {$e->getMessage()}", previous: $e);
+        }
+    }
+
+    /**
+     * With its foreign keys, SQLite deletes the rows that refer to a table when it is dropped. They can only be disabled
+     * outside of a transaction, and are checked before its end.
+     *
+     * @param \Closure(Database): void $run
+     */
+    private function runWithoutKeys(string $name, \Closure $run): void
+    {
+        $this->db->pdo->exec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON');
+        try {
+            if (0 !== $this->db->fetchAll('PRAGMA foreign_keys', [])[0][0]) {
+                throw new MigrationException("The migration $name creates a table again: it cannot run in a transaction");
+            }
+            $this->db->transaction(static function (Database $db) use ($name, $run): void {
+                $run($db);
+                $broken = $db->fetchAll('PRAGMA foreign_key_check', []);
+                if ([] !== $broken) {
+                    throw new MigrationException(\sprintf('The migration %s was cancelled: %d row(s) of "%s" refer to a row of "%s" that does not exist', $name, \count($broken), $broken[0][0], $broken[0][2]));
+                }
+            });
+        } finally {
+            $this->db->pdo->exec('PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF');
         }
     }
 

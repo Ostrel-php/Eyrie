@@ -1,7 +1,7 @@
 ---
 title: Ferramentas de qualidade do código
 description: "Verificar e formatar as consultas com PHPStan, PHP-CS-Fixer e Rector."
-source_blob: 5cf692b8487c
+source_blob: 27dac3a179bd
 ---
 
 O Eyrie traz uma regra para o PHPStan, uma para o PHP-CS-Fixer e uma para o Rector. Não há outro pacote para instalar, e cada regra só é carregada pela sua ferramenta.
@@ -10,7 +10,7 @@ O Eyrie traz uma regra para o PHPStan, uma para o PHP-CS-Fixer e uma para o Rect
 |---|---|---|
 | [PHPStan](#phpstan) | aponta as closures de consulta que não podem ser traduzidas para SQL | 2.4 ou posterior |
 | [PHP-CS-Fixer](#php-cs-fixer) | escreve uma consulta com uma chamada por linha | 3.95.5 ou posterior |
-| [Rector](#rector) | escreve uma consulta com uma chamada por linha | 2.9.3 ou posterior |
+| [Rector](#rector) | escreve uma consulta com uma chamada por linha, e corrige closures | 2.9.3 ou posterior |
 
 ## PHPStan
 
@@ -70,6 +70,21 @@ return RectorConfig::configure()
 ```
 
 O Rector conhece os tipos: só as consultas do Eyrie mudam. Execute sua ferramenta de estilo depois dele: o Rector escreve `fn(` sem espaço. Ele não consegue quebrar a linha entre uma variável e sua primeira chamada: o PHPStan aponta as consultas que continuam ambíguas.
+
+`TranslatableClosureRector` reescreve o que uma closure não consegue traduzir, quando existe um equivalente:
+
+```php
+->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+```
+
+| Antes | Depois |
+|---|---|
+| `$u->getEmail()`, quando retorna a propriedade pública como ela é | `$u->email` |
+| `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
+| `isset($u->country->code)` | `$u->country?->code !== null` |
+| `is_null($u->nickname)` | `$u->nickname === null` |
+
+O que o PHP calcula antes da consulta, como `substr($search, 0, 3)`, não muda. O PHPStan aponta as closures que não têm equivalente.
 
 Outra regra converte as entidades do Doctrine: veja [Vindo do Doctrine](doctrine.md).
 
