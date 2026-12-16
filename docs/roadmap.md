@@ -160,6 +160,19 @@ See [ADR 0022](adr/0022-sqlite.md):
 - [x] Generated migrations, also from the tables of Doctrine
 - [x] The integration tests on both databases in CI
 
+## Version 0.11.0: MySQL
+
+Planned, see [ADR 0024](adr/0024-mysql.md):
+
+- [ ] Queries and writes on MySQL 8.4 and 9.7, with the meaning they have on PostgreSQL
+- [ ] Generated migrations, which continue where they failed
+- [ ] Triggers, functions and procedures
+- [ ] The integration tests on the three databases in CI
+
+## Version 0.12.0: MariaDB
+
+- [ ] Its own trials and dialect: close to MySQL, it differs for JSON, dates with an offset and indexes ([ADR 0024](adr/0024-mysql.md))
+
 ## Version 1.0.0
 
 - [ ] Trial in a real project: the applications written so far are the ones of this repository
@@ -173,7 +186,6 @@ See [ADR 0022](adr/0022-sqlite.md):
 
 ## Later
 
-- MySQL
 - A document mapper (ODM) for MongoDB
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates
