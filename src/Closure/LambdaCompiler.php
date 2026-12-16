@@ -41,7 +41,7 @@ use Eyrie\Sql\SqlTranslator;
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 17;
+    private const int FORMAT = 18;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -94,6 +94,22 @@ final class LambdaCompiler
     }
 
     /**
+     * The PHP type of the key of a groupBy(), or of an aggregated value: null when it stays as the database returns it.
+     *
+     * @param array{plan?: Plan, ...} $artifact
+     */
+    public static function valueType(array $artifact): ?string
+    {
+        $value = $artifact['plan']['args'][0] ?? null;
+
+        return match ($value[0] ?? null) {
+            'c' => $value[2],
+            'o' => throw new UntranslatableExpression('A value object of several columns cannot be aggregated, nor be the key of groupBy(): use one of its properties'),
+            default => null,
+        };
+    }
+
+    /**
      * The position of a closure among the ones of its chain of calls.
      *
      * @param array<mixed> $siblings
@@ -114,15 +130,20 @@ final class LambdaCompiler
      * @param Purpose                                $purpose
      * @param class-string                           $class
      * @param array{LambdaSource, LambdaSource}|null $grouping the closures of the groupBy() before this one
+     * @param bool                                   $single   whether it gives the key of a groupBy(), or the value of an aggregate
      */
-    public function warm(LambdaSource $source, string $purpose, string $class, ?array $grouping = null): void
+    public function warm(LambdaSource $source, string $purpose, string $class, ?array $grouping = null, bool $single = false): void
     {
         $results = null;
         if (null !== $grouping) {
-            $keyType = ($this->artifact($grouping[0], 'select', $class)['plan']['args'][0] ?? null)[2] ?? null;
+            $keyType = self::valueType($this->artifact($grouping[0], 'select', $class));
             $results = SqlTranslator::results($this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new \LogicException('A projection has a plan'), $keyType);
         }
-        $chain = $this->artifact($source, $purpose, $class, $results)['chain'] ?? 0;
+        $artifact = $this->artifact($source, $purpose, $class, $results);
+        if ($single) {
+            self::valueType($artifact);
+        }
+        $chain = $artifact['chain'] ?? 0;
         for ($rank = 0; $rank < $chain; ++$rank) {
             $this->artifact($source->at($rank), $purpose, $class, $results);
         }

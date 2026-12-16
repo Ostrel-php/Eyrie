@@ -24,6 +24,8 @@ final class Hydrator
 {
     /** @var array<class-string, \Closure(list<int|float|string|bool|null>): object> bounded by the number of entities */
     private static array $hydrators = [];
+    /** @var array<string, \Closure(list<int|float|string|bool|null>, int, bool=): ?object> bounded by the number of properties holding a value object */
+    private static array $objects = [];
     /** @var array<string, array{0: \Closure(object, string, mixed): void, 1: \Closure(object, string): mixed, 2: \Closure(object): array<string, mixed>}> bounded by the number of entities */
     private static array $accessors = [];
 
@@ -44,8 +46,8 @@ final class Hydrator
      *
      * @template T of object
      *
-     * @param class-string<T>                                    $class
-     * @param int|string|object|array<string, int|string|object> $id
+     * @param class-string<T>                $class
+     * @param int|string|object|array<mixed> $id    by property for a composite key, which may hold another one
      *
      * @return T
      */
@@ -54,10 +56,15 @@ final class Hydrator
         $meta = Metadata::for($class);
         $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new \LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
         foreach ($meta->keys as $property) {
-            $value = \is_array($id) ? $id[$property] ?? throw new \InvalidArgumentException("The primary key of $class needs a value for \$$property") : $id;
+            $value = \is_array($id) ? $id[$property] ?? null : $id;
+            if (!\is_int($value) && !\is_string($value) && !\is_object($value) && !\is_array($value)) {
+                throw new \InvalidArgumentException("The primary key of $class needs a value for \$$property");
+            }
             if (isset($meta->relations[$property])) {
                 $target = $meta->relations[$property]['target'];
                 $value = $value instanceof $target ? $value : self::reference($target, $value);
+            } elseif (\is_array($value)) {
+                throw new \InvalidArgumentException("The primary key of $class needs a single value for \$$property");
             } elseif (!\is_object($value)) {
                 $value = Converter::fromDb($value, $meta->fields[$property]['type']);
             }
@@ -171,6 +178,10 @@ final class Hydrator
                     $values[$key] = $slots[$arg[1]];
                     continue;
                 }
+                if ('o' === $arg[0]) {
+                    $values[$key] = self::object($arg[2], $arg[3])($row, $arg[1], $arg[4]);
+                    continue;
+                }
                 $value = $row[$arg[1]];
                 // a property selected as is keeps its PHP type, a computed column stays as the database returns it
                 $values[$key] = null === $arg[2] ? $value : Converter::fromDb($value, $arg[2]);
@@ -185,19 +196,111 @@ final class Hydrator
         return $out;
     }
 
+    /**
+     * The primary key of a row as reference() takes it, from its columns.
+     *
+     * @param class-string                     $class
+     * @param list<int|float|string|bool|null> $row
+     *
+     * @return string|array<mixed>
+     */
+    public static function id(string $class, array $row, int &$i): string|array
+    {
+        $meta = Metadata::for($class);
+        $id = [];
+        foreach ($meta->keys as $property) {
+            $id[$property] = isset($meta->relations[$property]) ? self::id($meta->relations[$property]['target'], $row, $i) : (string) $row[$i++];
+        }
+
+        return 1 === \count($id) ? $id[$meta->keys[0]] : $id;
+    }
+
+    /** The index of the first column of a value object among the fields of its entity. */
+    private static function position(Metadata $meta, string $path): int
+    {
+        return (int) array_find_key(array_keys($meta->fields), static fn (string $field) => str_starts_with($field, $path.'.'));
+    }
+
+    /**
+     * Creates a value object from its columns in a row, which start at the given index. It is null when its required
+     * columns are, if it can be: from its type, or because the entity that holds it may be missing.
+     *
+     * @param class-string $entity
+     *
+     * @return \Closure(list<int|float|string|bool|null>, int, bool=): ?object
+     */
+    private static function object(string $entity, string $path): \Closure
+    {
+        return self::$objects["$entity.$path"] ??= self::buildObject(Metadata::for($entity), $path);
+    }
+
+    /** @return \Closure(list<int|float|string|bool|null>, int, bool=): ?object */
+    private static function buildObject(Metadata $meta, string $path): \Closure
+    {
+        ['class' => $class, 'nullable' => $nullable, 'properties' => $properties, 'required' => $required] = $meta->objects[$path];
+        $r = new \ReflectionClass($class);
+        $fields = array_flip(array_keys(Metadata::under($path, $meta->fields)));
+        $required = array_map(static fn (string $field) => $fields[substr($field, \strlen($path) + 1)], $required) ?: array_values($fields);
+        $values = $objects = [];
+        foreach ($properties as $property) {
+            isset($fields[$property])
+                ? $values[$property] = [$fields[$property], $meta->fields["$path.$property"]['type']]
+                : $objects[$property] = [self::position($meta, "$path.$property") - self::position($meta, $path), self::object($meta->class, "$path.$property")];
+        }
+        $hooks = [] !== self::hooked($class);
+        $hydrate = static function (array $row, int $start, bool $missing = false) use ($r, $nullable, $required, $values, $objects, $class, $hooks): ?object {
+            /** @var list<int|float|string|bool|null> $row a row fetched by Database::fetchAll() */
+            $nulls = 0;
+            if ($nullable || $missing) {
+                foreach ($required as $i) {
+                    $nulls += (int) (null === $row[$start + $i]);
+                }
+                if ($nulls === \count($required)) {
+                    return null;
+                }
+                if ($nullable && 0 < $nulls) {
+                    throw new MappingException("a part of the $class is missing: the columns of its required properties must all be null, or none");
+                }
+            }
+            $object = $r->newInstanceWithoutConstructor();
+            foreach ($values as $property => [$i, $type]) {
+                $value = Converter::fromDb($row[$start + $i], $type);
+                $hooks ? Hydrator::assign($object, $property, $value) : $object->$property = $value;
+            }
+            foreach ($objects as $property => [$i, $build]) {
+                $hooks ? Hydrator::assign($object, $property, $build($row, $start + $i)) : $object->$property = $build($row, $start + $i);
+            }
+
+            return $object;
+        };
+
+        // in the scope of the value object: its properties can be private or readonly
+        return \Closure::bind($hydrate, null, $class);
+    }
+
     private static function build(Metadata $meta): \Closure
     {
         $r = new \ReflectionClass($meta->class);
         $names = array_keys($meta->fields);
         $types = array_column($meta->fields, 'type');
         $hooked = array_intersect_key(self::hooked($meta->class), $meta->fields);
-        $props = array_diff($names, array_keys($hooked));
+        $props = array_filter(array_diff($names, array_keys($hooked)), static fn (string $name) => !str_contains($name, '.'));
         $hooked = array_combine(array_map(static fn (string $name) => (int) array_search($name, $names, true), array_keys($hooked)), $hooked);
-
+        $objects = [];
+        foreach (array_keys($meta->objects) as $property) {
+            if (!str_contains($property, '.')) {
+                $objects[$property] = [self::position($meta, $property), self::object($meta->class, $property)];
+            }
+        }
         // the relations of the primary key, whose columns come after the fields
-        $keys = array_map(static fn (string $property) => $meta->relation($property)['target'], \array_slice($meta->loaded, \count($names), preserve_keys: true));
+        $keys = [];
+        $next = \count($names);
+        foreach (array_diff($meta->keys, $names) as $property) {
+            $keys[$property] = [$next, $meta->relation($property)['target']];
+            $next += \count($meta->columns($property));
+        }
 
-        $hydrate = static function (array $row) use ($r, $props, $types, $hooked, $keys, $meta): object {
+        $hydrate = static function (array $row) use ($r, $props, $types, $hooked, $objects, $keys): object {
             /** @var list<int|float|string|bool|null> $row a row fetched by Database::fetchAll() */
             $entity = $r->newInstanceWithoutConstructor();
             $prop = '';
@@ -209,8 +312,11 @@ final class Hydrator
                     $prop = $property->name;
                     $property->setRawValue($entity, Converter::fromDb($row[$i], $types[$i]));
                 }
-                foreach ($keys as $i => $target) {
-                    $entity->{$meta->loaded[$i]} = Hydrator::reference($target, (string) $row[$i]); // self is the entity here
+                foreach ($objects as $prop => [$i, $object]) {
+                    Hydrator::assign($entity, $prop, $object($row, $i)); // self is the entity here
+                }
+                foreach ($keys as $prop => [$i, $target]) {
+                    $entity->$prop = Hydrator::reference($target, Hydrator::id($target, $row, $i));
                 }
             } catch (MappingException $e) {
                 throw new MappingException("{$r->name}::\${$prop}: {$e->getMessage()}", previous: $e);

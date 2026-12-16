@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Expression;
 
 /**
- * Projection `new Dto(...)`, only at the root of a select.
+ * `new Dto(...)`, at the root of a select(), or as the new value of a value object in update().
  *
  * @internal
  */

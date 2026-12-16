@@ -12,7 +12,6 @@ namespace Eyrie\Schema;
 
 use Eyrie\Closure\Warmer;
 use Eyrie\Exception\MappingException;
-use Eyrie\Mapping\Column as ColumnAttribute;
 use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\Generated;
 use Eyrie\Mapping\Index;
@@ -91,15 +90,15 @@ final class EntitySchema
                     $links[$relation['table']] ??= [$meta, $relation];
                 } elseif ('one-to-one' === $relation['kind']) {
                     $target = Metadata::for($relation['target']);
-                    $single[] = [$target->table, $target->mappedColumn($relation['mappedBy'])];
+                    $single[] = [$target->table, array_values($target->columns($relation['mappedBy']))];
                 }
             }
         }
-        foreach ($single as [$table, $column]) {
+        foreach ($single as [$table, $columns]) {
             if (isset($this->tables[$table])) {
                 // unique instead of the plain index of a foreign key
-                $this->tables[$table]->indexes = array_values(array_filter($this->tables[$table]->indexes, static fn (array $index) => $index['columns'] !== [$column]));
-                $this->tables[$table]->addIndex([$column], true);
+                $this->tables[$table]->indexes = array_values(array_filter($this->tables[$table]->indexes, static fn (array $index) => $index['columns'] !== $columns));
+                $this->tables[$table]->addIndex($columns, true);
             }
         }
         foreach ($links as $name => [$meta, $relation]) {
@@ -114,28 +113,30 @@ final class EntitySchema
     {
         $class = new \ReflectionClass($meta->class);
         $table = new Table($meta->table);
-        $table->primaryKey = $meta->keyColumns();
-        $columns = [];
+        $table->primaryKey = array_values($meta->keyColumns());
         foreach ($class->getProperties() as $property) {
             $name = $property->name;
-            $attribute = ($property->getAttributes(ColumnAttribute::class)[0] ?? null)?->newInstance();
             $relation = $meta->relations[$name] ?? null;
             if (isset($meta->fields[$name])) {
-                $field = $meta->fields[$name];
-                $columns[$name] = $field['column'];
                 $expression = ($property->getAttributes(Generated::class)[0] ?? null)?->newInstance()->expression;
-                $table->columns[$field['column']] = self::column($meta, $name, $field['column'], $field['nullable'], $attribute)->computedBy($expression);
+                self::add($table, self::column($meta, $name)->computedBy($expression));
+            } elseif (isset($meta->objects[$name])) {
+                foreach (array_keys($meta->columns($name)) as $path) {
+                    self::add($table, self::column($meta, "$name.$path"));
+                }
             } elseif ('many-to-one' === ($relation['kind'] ?? null)) {
                 $target = Metadata::for($relation['target']);
-                $columns[$name] = $relation['column'];
-                $table->columns[$relation['column']] = self::reference($target, $relation['column'], $relation['nullable']);
-                $table->foreignKeys[$relation['column']] = ['table' => $target->table, 'column' => $target->idColumn(), 'cascade' => false];
+                $columns = $meta->columns($name);
+                foreach ($columns as $path => $column) {
+                    self::add($table, self::reference($target, $path, $column, $relation['nullable']));
+                }
+                $table->foreignKeys[] = ['table' => $target->table, 'columns' => array_combine($columns, $target->keyColumns()), 'cascade' => false];
             } else {
                 continue;
             }
             foreach ([Unique::class => true, Index::class => false] as $type => $unique) {
                 foreach ($property->getAttributes($type) as $attribute) {
-                    self::addIndex($table, [$columns[$name]], $unique, $attribute->newInstance());
+                    self::addIndex($table, array_values($meta->columns($name)), $unique, $attribute->newInstance());
                 }
             }
         }
@@ -145,10 +146,12 @@ final class EntitySchema
                 if ([] === $index->properties && null === $index->expression) {
                     throw new MappingException("An index of {$meta->class} has no property and no expression");
                 }
-                self::addIndex($table, array_map(
-                    static fn (string $property) => $columns[$property] ?? throw new MappingException("{$meta->class}::\${$property} is not a column: it cannot be indexed"),
+                self::addIndex($table, array_merge(...array_map(
+                    static fn (string $property) => isset($meta->fields[$property]) || isset($meta->objects[$property]) || 'many-to-one' === ($meta->relations[$property]['kind'] ?? null)
+                        ? array_values($meta->columns($property))
+                        : throw new MappingException("{$meta->class}::\${$property} is not a column: it cannot be indexed"),
                     $index->properties,
-                ), $unique, $index);
+                )), $unique, $index);
             }
         }
         foreach ($class->getAttributes(Trigger::class) as $attribute) {
@@ -167,8 +170,8 @@ final class EntitySchema
                 $trigger->function,
             );
         }
-        foreach (array_keys($table->foreignKeys) as $column) {
-            $table->addIndex([$column], false); // PostgreSQL does not index the foreign keys by itself
+        foreach ($table->foreignKeys as $key) {
+            $table->addIndex(array_keys($key['columns']), false); // PostgreSQL does not index the foreign keys by itself
         }
 
         return $table;
@@ -182,27 +185,47 @@ final class EntitySchema
             : $table->addCustomIndex($columns, $unique, $index->where, $index->using, $index->expression);
     }
 
-    private static function column(Metadata $meta, string $property, string $name, bool $nullable, ?ColumnAttribute $attribute): Column
+    /**
+     * Adds a column. The one that several properties share is the one of a field before the one of a relation, and cannot be
+     * null when one of them cannot.
+     */
+    private static function add(Table $table, Column $column): void
     {
-        $phpType = $meta->fields[$property]['type'];
-        if (null !== $attribute?->type) {
-            $type = ColumnType::normalize($attribute->type);
-            if ('array' === $phpType && str_ends_with($type, '[]')) {
-                throw new MappingException("{$meta->class}::\${$property}: the arrays of PostgreSQL are not supported, use JSONB");
-            }
+        $shared = $table->columns[$column->name] ?? null;
+        if (null === $shared) {
+            $table->columns[$column->name] = $column;
 
-            return new Column($name, $type, $nullable, $attribute->default);
+            return;
         }
-        [$type, $compatible] = ColumnType::of($phpType) ?? throw new MappingException("{$meta->class}::\${$property} needs the type of its column: #[Column(type: '...')]");
-
-        return new Column($name, $type, $nullable, $attribute?->default, $meta->keys === [$property] && 'bigint' === $type && null === $attribute?->default, $compatible);
+        $kept = [] === array_filter([$shared->identity, $shared->default, $shared->generated]) ? $column : $shared;
+        $table->columns[$column->name] = new Column($kept->name, $kept->type, $shared->nullable && $column->nullable, $kept->default, $kept->identity, $kept->compatible, $kept->generated);
     }
 
-    /** A column holding the primary key of an entity. */
-    private static function reference(Metadata $target, string $name, bool $nullable): Column
+    /** @param string $path the one of a field */
+    private static function column(Metadata $meta, string $path): Column
     {
-        $attribute = (new \ReflectionProperty($target->class, $target->id)->getAttributes(ColumnAttribute::class)[0] ?? null)?->newInstance();
-        $id = self::column($target, $target->id, $name, $nullable, $attribute);
+        ['column' => $name, 'type' => $phpType, 'nullable' => $nullable, 'sqlType' => $sqlType, 'default' => $default] = $meta->fields[$path];
+        if (null !== $sqlType) {
+            $type = ColumnType::normalize($sqlType);
+            if ('array' === $phpType && str_ends_with($type, '[]')) {
+                throw new MappingException("{$meta->class}::\$$path: the arrays of PostgreSQL are not supported, use JSONB");
+            }
+
+            return new Column($name, $type, $nullable, $default);
+        }
+        [$type, $compatible] = ColumnType::of($phpType) ?? throw new MappingException("{$meta->class}::\$$path needs the type of its column: #[Column(type: '...')]");
+
+        return new Column($name, $type, $nullable, $default, $meta->keys === [$path] && 'bigint' === $type && null === $default, $compatible);
+    }
+
+    /** A column holding a part of the primary key of an entity, given by its path in this key. */
+    private static function reference(Metadata $target, string $path, string $name, bool $nullable): Column
+    {
+        $property = explode('.', $path, 2);
+        if (isset($property[1])) {
+            return self::reference(Metadata::for($target->relation($property[0])['target']), $property[1], $name, $nullable);
+        }
+        $id = self::column($target, $path);
 
         return new Column($name, $id->type, $nullable, compatible: $id->compatible);
     }
@@ -213,8 +236,8 @@ final class EntitySchema
         $table = new Table($name);
         $sides = [$relation['column'] => $meta, $relation['targetColumn'] => Metadata::for($relation['target'])];
         foreach ($sides as $column => $side) {
-            $table->columns[$column] = self::reference($side, $column, false);
-            $table->foreignKeys[$column] = ['table' => $side->table, 'column' => $side->idColumn(), 'cascade' => true];
+            $table->columns[$column] = self::reference($side, $side->id, $column, false);
+            $table->foreignKeys[] = ['table' => $side->table, 'columns' => [$column => $side->idColumn()], 'cascade' => true];
         }
         $table->primaryKey = array_keys($sides);
         $table->addIndex([$relation['targetColumn']], false);

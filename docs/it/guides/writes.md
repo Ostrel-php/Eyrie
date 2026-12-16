@@ -1,7 +1,7 @@
 ---
 title: Scrivere dati
 description: Inserisci, aggiorna ed elimina entità, modifica molte righe in una volta, traccia le modifiche e usa le transazioni.
-source_blob: 9f42722db83e
+source_blob: 5dc7af229862
 ---
 
 Eyrie scrive solo ciò che chiedi, quando lo chiedi: non esiste una unit of work che esegue il flush di ogni entità caricata.
@@ -22,9 +22,10 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 `insert()`, `update()` e `delete()` ricevono una o più entità.
 
 - Vengono scritte solo le proprietà inizializzate. Una proprietà lasciata non inizializzata mantiene il valore predefinito del database all'inserimento, e non viene modificata all'aggiornamento.
-- Una relazione many-to-one viene scritta come chiave esterna, a partire dalla chiave primaria dell'entità correlata. Quell'entità deve essere inserita prima.
+- Una relazione many-to-one viene scritta come chiave esterna, a partire dalla chiave primaria dell'entità correlata. Questa entità deve essere inserita prima, o nella stessa chiamata.
 - Le collezioni non vengono scritte: inserisci o aggiorna separatamente ogni entità di una collezione.
-- Le entità consecutive della stessa classe vengono inserite con una sola istruzione: `$db->insert(...$countries)` inserisce 1000 entità in pochi millisecondi. Un'entità può essere passata dopo quella a cui fa riferimento, nella stessa chiamata.
+- L'ordine degli argomenti non conta: `$db->insert($line, $order, $customer)` inserisce il cliente, l'ordine e poi la riga, e `delete()` fa il contrario. Un'entità non passata non viene mai scritta, anche quando un'altra vi fa riferimento: `$db->insert($order, ...$order->lines)`.
+- Le entità di una classe vengono inserite con una sola istruzione: `$db->insert(...$countries)` inserisce 1000 entità in pochi millisecondi.
 
 Un id generato dal database può essere dichiarato senza argomento del costruttore, con la visibilità asimmetrica di PHP 8.4: può essere letto ovunque, e solo Eyrie lo assegna.
 

@@ -100,7 +100,7 @@ final class Shipment
 
 4. **Migrations:** a `FOREIGN KEY` of several columns, and an index on them.
 
-The last form was checked on PostgreSQL 18: 1,000 keys among one million rows are read through the index in 13 ms. A condition for each key, joined with `OR`, takes 15 ms and 4 ms more to plan, and its statement changes with the number of keys.
+The arrays have the type of the key: a special one, such as `uuid`, must be declared with `#[Column]`. The last form was checked on PostgreSQL 18: 1,000 keys among one million rows are read through the index in 13 ms. A condition for each key, joined with `OR`, takes 15 ms and 4 ms more to plan, and its statement changes with the number of keys.
 
 ### `insert()` sorts what it is given
 
@@ -111,8 +111,8 @@ $db->insert($order, ...$order->lines);
 
 1. An entity is inserted after the ones it refers to, among the arguments. The others keep their order in their class.
 2. The entities of a class that do not depend on each other share a statement, even when they are not consecutive: two orders given each with its lines take two statements instead of four.
-3. Two new entities that refer to each other cannot be sorted: an exception names them. One of them must be inserted with a null relation, then updated.
-4. `delete()` sorts in the other direction.
+3. Two new entities that refer to each other cannot be sorted: an exception names them when the database must give their primary keys. One of them is then inserted with a null relation, and updated. With keys that are already known, such as UUIDs, they are inserted as given, and the constraint of the database decides.
+4. `delete()` sorts in the other direction. The relations of an entity that was read are not loaded: the order comes from the ones that the classes declare, and from the entities only when two classes refer to each other.
 
 **No cascade.** An entity that is not an argument is never written, even when an argument refers to it: the statements stay visible in the code ([ADR 0010](0010-writes.md)). The exception on a related entity without a primary key already names the problem.
 
@@ -121,7 +121,7 @@ $db->insert($order, ...$order->lines);
 - **Breaking:** `#[ValueObject]` without argument stored a class with `fromString()` and `__toString()` in one column. It was not documented, as such a class needs no attribute: remove it.
 - **Breaking:** the ids given by `insert()` follow the new order.
 - `#[ForeignKey]` accepts an array, and the meaning of `#[ValueObject]` enters the public API ([ADR 0014](0014-public-api-and-compatibility.md)).
-- The mapping holds a list of columns for each property: the joins, the conditions, the writes, the hydration and the migrations all change. A property of one column must stay as fast: the benchmark is run before and after.
+- The fields of a value object are ordinary fields named by their path, such as `total.amount`, and a relation gives its columns by path in the key. A property of one column stays as fast: the benchmark gives the same times before and after.
 - Moving existing columns into a value object needs no migration when the names match, which `#[Column(name: '')]` allows.
 
 Not covered:

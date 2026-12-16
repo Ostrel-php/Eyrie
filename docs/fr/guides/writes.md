@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 9f42722db83e
+source_blob: 5dc7af229862
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée.
@@ -22,9 +22,10 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 `insert()`, `update()` et `delete()` prennent une ou plusieurs entités.
 
 - Seules les propriétés initialisées sont écrites. Une propriété laissée non initialisée conserve sa valeur par défaut en base de données à l'insertion, et n'est pas modifiée à la mise à jour.
-- Une relation many-to-one est écrite sous la forme de sa clé étrangère, à partir de la clé primaire de l'entité liée. Cette entité doit être insérée en premier.
+- Une relation many-to-one est écrite sous la forme de sa clé étrangère, à partir de la clé primaire de l'entité liée. Cette entité doit être insérée avant, ou dans le même appel.
 - Les collections ne sont pas écrites : insérez ou mettez à jour chaque entité d'une collection séparément.
-- Les entités consécutives d'une même classe sont insérées en une seule instruction : `$db->insert(...$countries)` insère 1 000 entités en quelques millisecondes. Une entité peut être donnée après celle à laquelle elle fait référence, dans le même appel.
+- L'ordre des arguments ne compte pas : `$db->insert($line, $order, $customer)` insère le client, la commande, puis la ligne, et `delete()` fait l'inverse. Une entité qui n'est pas donnée n'est jamais écrite, même quand une autre y fait référence : `$db->insert($order, ...$order->lines)`.
+- Les entités d'une même classe sont insérées en une seule instruction : `$db->insert(...$countries)` insère 1 000 entités en quelques millisecondes.
 
 Un id généré par la base de données peut être déclaré sans argument de constructeur, grâce à la visibilité asymétrique de PHP 8.4 : il est lisible partout, et seul Eyrie l'affecte.
 

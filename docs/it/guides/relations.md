@@ -1,7 +1,7 @@
 ---
 title: Relazioni
 description: Mappa le relazioni tra entità, navigale nelle query e caricale.
-source_blob: a2a92ce5cf6c
+source_blob: 4cb162b5bb18
 ---
 
 Eyrie mappa le relazioni many-to-one, one-to-many, one-to-one e many-to-many. Le query le navigano con semplice PHP, e `include()` le carica.
@@ -84,6 +84,22 @@ $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 
 Le relazioni della chiave vengono caricate come [riferimenti](writes.md): la loro chiave è nota, e `include()` carica il resto.
 
+Una relazione verso un'entità di questo tipo ha una colonna per ognuna di quelle della sua chiave:
+
+```php
+#[Entity(table: 'shipments')]
+final class Shipment
+{
+    public private(set) int $id;
+    public OrderLine $line;           // line_order_id, line_product_id
+
+    #[ForeignKey(['order' => 'old_order_id', 'product' => 'old_product_id'])]
+    public ?OrderLine $replacement;
+}
+```
+
+`#[ForeignKey]` dà altri nomi, per proprietà della chiave. Due relazioni possono condividere una colonna, come un `tenant_id` che inizia ogni chiave: viene scritta una volta, e due valori diversi vengono rifiutati. Una chiave memorizzata in un tipo particolare, come `uuid`, lo dichiara con `#[Column(type: 'uuid')]`.
+
 ## Navigare nelle query
 
 Una closure segue una relazione verso una sola entità con `->` o `?->`. Eyrie aggiunge un `LEFT JOIN` per ogni relazione del percorso:
@@ -159,5 +175,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Limiti attuali
 
-- Nessuna relazione può fare riferimento a un'entità la cui chiave primaria è composta, o è a sua volta una relazione: dalle un `$id`, con un `#[Unique]` sulle altre proprietà.
+- Una relazione many-to-many non può collegare un'entità la cui chiave primaria è composta, o è a sua volta una relazione: dichiara la sua tabella di collegamento come un'entità.
 - Un'entità correlata condivisa da più righe, o da più collezioni, è un oggetto diverso in ciascuna di esse.

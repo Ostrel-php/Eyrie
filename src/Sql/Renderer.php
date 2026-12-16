@@ -12,12 +12,14 @@ namespace Eyrie\Sql;
 
 use Eyrie\Expression\Duration;
 use Eyrie\Mapping\Converter;
+use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
 
 /**
  * Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal.
  *
  * @phpstan-import-type Part from SqlTranslator
+ * @phpstan-import-type Source from SqlTranslator
  *
  * @internal
  */
@@ -76,14 +78,39 @@ final class Renderer
                 $sql .= [] === $elements ? ('any' === $part[2] ? 'FALSE' : 'TRUE') : ')';
                 continue;
             }
-            if ('key' === $part[0]) {
+            if ('part' === $part[0]) {
                 $sql .= '?';
-                $params[] = Converter::key($slots[$part[1]], $part[2]);
+                $params[] = null === $slots[$part[1]] ? null : self::values($slots[$part[1]], $part[2])[$part[3]];
+                continue;
+            }
+            if ('several' === $part[0]) {
+                [, $slot, $columns, $null, $negated, $source] = $part;
+                if (null === $slots[$slot]) {
+                    $sql .= "($null IS ".($negated ? 'NOT NULL)' : 'NULL)');
+                    continue;
+                }
+                $conditions = [];
+                foreach (self::values($slots[$slot], $source) as $i => $value) {
+                    ['sql' => $column, 'nullable' => $nullable] = $columns[$i];
+                    $conditions[] = match (true) {
+                        null === $value => "$column IS ".($negated ? 'NOT NULL' : 'NULL'),
+                        $negated => "$column <> ?".($nullable ? " OR $column IS NULL" : ''),
+                        default => "$column = ?",
+                    };
+                    if (null !== $value) {
+                        $params[] = $value;
+                    }
+                }
+                $sql .= '('.implode($negated ? ' OR ' : ' AND ', $conditions).')';
+                continue;
+            }
+            if ('tuples' === $part[0]) {
+                self::tuples($part[2], $part[3], $part[4], $part[5], $slots[$part[1]], $sql, $params);
                 continue;
             }
             $value = match (true) {
                 'in' === $part[0] => null, // a list: converted below, element by element
-                'eq' === $part[0] && isset($part[5]) => Converter::key($slots[$part[1]], $part[5]),
+                'eq' === $part[0] && isset($part[5]) => null === $slots[$part[1]] ? null : Converter::key($slots[$part[1]], $part[5])[0],
                 default => Converter::toDb($slots[$part[1]]),
             };
             switch ($part[0]) {
@@ -125,7 +152,7 @@ final class Renderer
                         }
                         $slots[$part[1]] = $slots[$part[1]]->toList();
                     }
-                    $values = array_map(null === $entity ? Converter::toDb(...) : static fn (mixed $v) => Converter::key($v, $entity), (array) $slots[$part[1]]);
+                    $values = array_map(null === $entity ? Converter::toDb(...) : static fn (mixed $v) => null === $v ? null : Converter::key($v, $entity)[0], (array) $slots[$part[1]]);
                     $list = array_filter($values, static fn (mixed $v) => null !== $v);
                     $sql .= '(';
                     self::render($part[2], $slots, $sql, $params);
@@ -139,6 +166,47 @@ final class Renderer
                     $sql .= ')';
                     break;
             }
+        }
+    }
+
+    /**
+     * The values of several columns: the primary key of an entity, or the properties of a value object.
+     *
+     * @param Source $source
+     *
+     * @return non-empty-list<mixed>
+     */
+    private static function values(mixed $value, array $source): array
+    {
+        return 'entity' === $source[0] ? Converter::key($value, $source[1]) : Converter::values($value, Metadata::for($source[1]), $source[2]);
+    }
+
+    /**
+     * `in_array($s->line, $lines, true)`, on the columns of a foreign key.
+     *
+     * @param list<string> $columns
+     * @param list<string> $types
+     * @param class-string $entity
+     * @param string       $null    the column that is null without entity
+     * @param list<mixed>  $params
+     */
+    private static function tuples(array $columns, array $types, string $entity, string $null, mixed $list, string &$sql, array &$params): void
+    {
+        if ($list instanceof Query) {
+            $subquery = $list->toSubquery($entity);
+            if (null !== $subquery) {
+                $sql .= '(('.implode(', ', $columns).") IN ({$subquery[0]}))";
+                array_push($params, ...$subquery[1]);
+
+                return;
+            }
+            $list = $list->toList();
+        }
+        $keys = array_map(static fn (mixed $value) => null === $value ? null : Converter::key($value, $entity), array_values((array) $list));
+        $found = array_values(array_filter($keys, \is_array(...)));
+        $sql .= '('.SqlTranslator::tuples($columns, $types).(\count($found) < \count($keys) ? " OR $null IS NULL)" : ')');
+        foreach (array_keys($columns) as $i) {
+            $params[] = Converter::toArray(array_column($found, $i));
         }
     }
 

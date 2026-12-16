@@ -22,7 +22,7 @@ $db->delete($user);   // DELETE by primary key
 1. Only initialized properties are written: an uninitialized property keeps its database default on insert, and is left unchanged on update.
 2. A many-to-one relation is written as its foreign key, from the primary key of the related entity. A related entity without a primary key must be inserted first. Collections are never written: each entity of a collection is written on its own.
 
-3. `insert()` groups the consecutive entities of the same class writing the same columns into one `INSERT ... VALUES (...), (...) RETURNING id`, split at 65,535 parameters. A group is sent before an entity that refers to one of its entities. The ids are assigned in the order of the returned rows: PostgreSQL returns them in the order of the values, as Django's `bulk_create()` relies on, although its documentation does not promise it.
+3. `insert()` sorts the entities by their relations since [ADR 0021](0021-properties-of-several-columns.md), and groups the ones of a class writing the same columns into one `INSERT ... VALUES (...), (...) RETURNING id`, split at 65,535 parameters. The ids are assigned in the order of the returned rows: PostgreSQL returns them in the order of the values, as Django's `bulk_create()` relies on, although its documentation does not promise it.
 
 ### Links of many-to-many relations
 
@@ -58,5 +58,5 @@ $changes->save();     // UPDATE "users" SET "email" = ? WHERE "id" = ?
 ## Consequences
 
 - No hidden write and no global unit of work: the cost of a write is the statement it runs.
-- Not covered yet: cascades, and the insertion order of new related entities, which is the order of the arguments.
+- No cascade: an entity that is not given is never written.
 - After a rollback, the entities keep the version and the ids they were given: they must be loaded again.

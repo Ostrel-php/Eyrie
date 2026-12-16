@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: a2a92ce5cf6c
+source_blob: 4cb162b5bb18
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -84,6 +84,22 @@ $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 
 Die Relationen des Schlüssels werden als [Referenzen](writes.md) geladen: Ihr eigener Schlüssel ist bekannt, und `include()` lädt den Rest.
 
+Eine Relation zu einer solchen Entität hat eine Spalte für jede Spalte ihres Schlüssels:
+
+```php
+#[Entity(table: 'shipments')]
+final class Shipment
+{
+    public private(set) int $id;
+    public OrderLine $line;           // line_order_id, line_product_id
+
+    #[ForeignKey(['order' => 'old_order_id', 'product' => 'old_product_id'])]
+    public ?OrderLine $replacement;
+}
+```
+
+`#[ForeignKey]` gibt andere Namen, nach Eigenschaft des Schlüssels. Zwei Relationen können sich eine Spalte teilen, etwa eine `tenant_id`, mit der jeder Schlüssel beginnt: Sie wird einmal geschrieben, und zwei verschiedene Werte werden abgelehnt. Ein in einem besonderen Typ wie `uuid` gespeicherter Schlüssel gibt ihn mit `#[Column(type: 'uuid')]` an.
+
 ## In Abfragen navigieren
 
 Eine Closure folgt einer Relation zu einer einzelnen Entität mit `->` oder `?->`. Eyrie fügt für jede Relation des Pfads einen `LEFT JOIN` hinzu:
@@ -159,5 +175,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Aktuelle Einschränkungen
 
-- Keine Relation kann auf eine Entität verweisen, deren Primärschlüssel zusammengesetzt oder selbst eine Relation ist: Gib ihr eine `$id` mit einem `#[Unique]` über die anderen Eigenschaften.
+- Eine Many-to-Many-Relation kann keine Entität verknüpfen, deren Primärschlüssel zusammengesetzt oder selbst eine Relation ist: Bilde ihre Verknüpfungstabelle mit einer Entität ab.
 - Eine verknüpfte Entität, die mehrere Zeilen oder mehrere Collections gemeinsam haben, ist in jeder von ihnen ein anderes Objekt.

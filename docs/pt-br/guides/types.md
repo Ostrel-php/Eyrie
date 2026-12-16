@@ -1,7 +1,7 @@
 ---
 title: Tipos das propriedades
 description: "O que uma propriedade pode conter: escalares, enums, datas, JSON e objetos de valor."
-source_blob: 5b5fc8073ca4
+source_blob: 4a6d1fe4e023
 ---
 
 O tipo de uma propriedade indica como ela é armazenada. Nada precisa ser registrado, e nenhum tipo é nomeado duas vezes.
@@ -13,7 +13,7 @@ O tipo de uma propriedade indica como ela é armazenada. Nada precisa ser regist
 | `\DateTimeImmutable`, `\DateTime`, e as classes que as estendem, como `CarbonImmutable` | `TIMESTAMPTZ` |
 | `array` | `JSONB` |
 | uma classe com `fromString()` e `__toString()`, como `Uuid` | `TEXT` |
-| uma classe com `#[ValueObject]` | o tipo recebido pelo seu método de criação |
+| uma classe com `#[ValueObject]` | o tipo recebido pela sua fábrica, ou uma coluna por propriedade ([mais abaixo](#várias-colunas)) |
 
 `#[Column(type: '...')]` escolhe outro tipo de coluna, como `uuid` para um `Uuid`. Uma propriedade de qualquer outro tipo é recusada no primeiro uso da sua entidade.
 
@@ -84,4 +84,47 @@ $db->from(Product::class)->where(fn(Product $p) => $p->price > $limit)->toList()
 $db->from(Product::class)->where(fn(Product $p) => $p->id == $uuid)->first();
 ```
 
-O banco de dados compara valores, enquanto `===` compara a identidade de dois objetos em PHP: escreva `==` quando a closure também precisar funcionar em memória. Um valor distribuído em várias colunas, como um montante e sua moeda, não é suportado.
+O banco de dados compara valores, enquanto `===` compara a identidade de dois objetos em PHP: escreva `==` quando a closure também precisar funcionar em memória.
+
+### Várias colunas
+
+Sem argumento, `#[ValueObject]` armazena cada propriedade da classe em sua própria coluna:
+
+```php
+#[ValueObject]
+final readonly class Price
+{
+    public function __construct(public int $amount, public Currency $currency)
+    {
+    }
+}
+
+#[Entity(table: 'orders')]
+final class Order
+{
+    public private(set) int $id;
+
+    public function __construct(
+        public Price $total,         // total_amount, total_currency
+        public Address $billing,     // billing_street, billing_city
+        public ?Address $shipping,   // shipping_street, shipping_city
+    ) {
+    }
+}
+```
+
+As consultas leem suas propriedades sem join, e comparam, selecionam ou alteram o objeto inteiro:
+
+```php
+$db->from(Order::class)->where(fn(Order $o) => $o->total->amount > 100 && $o->shipping?->city === 'Paris');
+$db->from(Order::class)->where(fn(Order $o) => $o->total == $price);
+$db->from(Order::class)->select(fn(Order $o) => $o->total)->toList();   // a list of Price
+$db->from(Order::class)->update(fn(Order $o) => ['total' => new Price($o->total->amount * 2, $o->total->currency)]);
+```
+
+- **Nomes:** `#[Column(name: '...')]` dentro do objeto de valor muda o fim do nome da coluna. Na propriedade da entidade, muda o início, e um nome vazio o remove.
+- **Null:** `?Address` é null quando as colunas de suas propriedades obrigatórias são. Pelo menos uma propriedade deve ser obrigatória.
+- **Conteúdo:** um objeto de valor pode conter outros, mas nenhuma entidade: armazene o código de um país, ou mantenha a relação na entidade.
+- **Comparações:** o objeto inteiro é comparado com `==` e `!=`. Para ordenar, agrupar ou agregar, nomeie uma propriedade: `orderBy(fn(Order $o) => $o->total->amount)`. Para uma lista, escreva `array_any($prices, fn(Price $p) => $o->total == $p)`.
+- **Índices:** `#[Index]` na propriedade usa todas as suas colunas, e `#[Index('shipping.city')]` na classe usa uma delas.
+- **Novos valores:** em `update()`, os parâmetros do construtor devem ter os nomes das propriedades.

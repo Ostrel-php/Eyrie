@@ -124,7 +124,7 @@ final readonly class QueryPaginator
             $query = $query->orderByPath($path, $field->direction);
             $sorted[] = $path;
         }
-        foreach (array_diff(Metadata::for($query->entity())->keys, $sorted) as $key) {
+        foreach (array_diff(array_keys(Metadata::for($query->entity())->keyColumns()), $sorted) as $key) {
             $query = $query->orderByPath($key);
         }
 

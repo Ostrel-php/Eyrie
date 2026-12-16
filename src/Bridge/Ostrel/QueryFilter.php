@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Ostrel;
 
 use Eyrie\Mapping\Converter;
+use Eyrie\Mapping\ValueObject;
 use Eyrie\Query;
 use Ostrel\Bridge\Doctrine\FilterBy;
 use Ostrel\Bridge\Doctrine\FilterOperator;
@@ -60,7 +61,7 @@ final readonly class QueryFilter
                 continue;
             }
             $path = $filterBy->field ?? $parentField ?? $property->name;
-            if (\is_object($value) && SchemaFactory::isDto($value::class) && null === Converter::valueType($value::class)) {
+            if (\is_object($value) && SchemaFactory::isDto($value::class) && null === Converter::valueType($value::class) && [] === new \ReflectionClass($value)->getAttributes(ValueObject::class)) {
                 $query = $this->applyObject($query, $value, $path);
                 continue;
             }

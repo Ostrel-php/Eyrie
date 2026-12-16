@@ -448,7 +448,8 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * The query as a subquery with a single column, null when its results are not the values of a column.
+     * The query as a subquery with the values to compare: a single column, or the primary key of an entity. Null when its
+     * results are something else.
      *
      * @internal
      *
@@ -465,7 +466,7 @@ final class Query implements \IteratorAggregate
             $meta = Metadata::for($entity);
             $c = $this->clauses();
 
-            return ['SELECT t0."'.$meta->idColumn().'" FROM '.$this->source($meta).$this->tail($c), $c['params']];
+            return ['SELECT '.implode(', ', SqlTranslator::names('t0', $meta->keyColumns())).' FROM '.$this->source($meta).$this->tail($c), $c['params']];
         }
         [$sql, $params, $plan] = $this->compile();
 
@@ -596,7 +597,7 @@ final class Query implements \IteratorAggregate
         if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset) {
             return [$table, $c['where'], $c['params']];
         }
-        $key = implode(', ', array_map(static fn (string $column) => "t0.\"$column\"", $meta->keyColumns()));
+        $key = implode(', ', SqlTranslator::names('t0', $meta->keyColumns()));
 
         return [$table, ' WHERE ('.$key.') IN (SELECT '.$key.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
     }
@@ -643,7 +644,7 @@ final class Query implements \IteratorAggregate
         $params = [];
         [$artifact, $values] = $this->db->compiler->compile($key, 'select', $this->class);
         Renderer::render($artifact['parts'], $values, $select, $params);
-        $keyType = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
+        $keyType = LambdaCompiler::valueType($artifact);
         $joins = array_fill_keys($artifact['joins'], true);
         [$artifact, $slots] = $this->db->compiler->compile($result, 'group', $this->class);
         if ([] !== $artifact['parts']) {
@@ -755,7 +756,7 @@ final class Query implements \IteratorAggregate
     private function loads(Metadata $root, string &$select, array &$joins): array
     {
         $loads = [];
-        $columns = \count($root->loaded);
+        $columns = \count($root->selected());
         foreach ($this->includes as $include) {
             $this->load($include, 't0', $root, '', $select, $joins, $loads, $columns);
         }
@@ -804,8 +805,8 @@ final class Query implements \IteratorAggregate
                 $meta = Metadata::for($relation['target']);
                 if (!isset($loads[$key])) {
                     $select .= ', '.self::columns($alias, $meta);
-                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->loaded), 'id' => $columns + (int) array_search($meta->keys[0], $meta->loaded, true)];
-                    $columns += \count($meta->loaded);
+                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->selected()), 'id' => $columns + (int) array_search(array_values($meta->keyColumns())[0], $meta->selected(), true)];
+                    $columns += \count($meta->selected());
                 }
                 $path = $key;
             }
@@ -824,7 +825,7 @@ final class Query implements \IteratorAggregate
     private function hydrate(iterable $rows, array $loads): array
     {
         $root = Hydrator::for($this->class);
-        $count = \count(Metadata::for($this->class)->loaded);
+        $count = \count(Metadata::for($this->class)->selected());
         $results = $entities = [];
         foreach ($rows as $row) {
             $entity = $root(\array_slice($row, 0, $count));
@@ -862,14 +863,16 @@ final class Query implements \IteratorAggregate
         if ([] === $parents) {
             return;
         }
-        $ids = [];
-        foreach ($parents as $parent) {
-            $ids[] = Persister::id($parent);
+        $ids = $keys = [];
+        foreach ($parents as $i => $parent) {
+            $key = Persister::key($parent);
+            $ids[$i] = implode("\0", $key);
+            $keys[$ids[$i]] = $key;
         }
         $query = new self($this->db, $load['relation']['target']);
         $query->includes = $load['includes'];
         $query->navigations = $this->navigations;
-        $children = $query->ownedBy($load['relation'], array_values(array_unique($ids)), $load['filters']);
+        $children = $query->ownedBy($load['relation'], Metadata::for($load['owner']), array_values($keys), $load['filters']);
         foreach ($parents as $i => $parent) {
             Hydrator::assign($parent, $load['property'], $children[$ids[$i]] ?? []);
         }
@@ -879,33 +882,35 @@ final class Query implements \IteratorAggregate
      * The entities of a collection, with their own includes, by primary key of their owner.
      *
      * @param OneToManyRelation|ManyToManyRelation $relation
-     * @param list<int|string>                     $ids
+     * @param list<non-empty-list<int|string>>     $keys
      * @param list<Filter>                         $filters
      *
      * @return array<int|string, non-empty-list<object>>
      */
-    private function ownedBy(array $relation, array $ids, array $filters): array
+    private function ownedBy(array $relation, Metadata $owner, array $keys, array $filters): array
     {
         $meta = Metadata::for($this->class);
-        [$owner, $link] = SqlTranslator::owner('t0', $relation);
+        [$columns, $link] = SqlTranslator::owner('t0', $relation);
         $select = self::columns('t0', $meta);
         $joins = $owners = $children = [];
         $loads = $this->loads($meta, $select, $joins);
         $where = '';
-        $params = [Converter::toArray($ids)];
+        $params = array_map(static fn (int $i) => Converter::toArray(array_column($keys, $i)), array_keys($columns));
         foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'values' => $values]) {
             $joins += array_fill_keys($needed, true);
             $where .= ' AND ';
             Renderer::render($parts, $values, $where, $params);
         }
         $sql = \sprintf(
-            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?)%s ORDER BY %s',
-            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $where, implode(', ', array_map(static fn (string $column) => "t0.\"$column\"", $meta->keyColumns())),
+            'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',
+            $select, implode(', ', $columns), $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))),
+            1 === \count($columns) ? $columns[0].' = ANY(?)' : SqlTranslator::tuples($columns, SqlTranslator::keyTypes($owner)),
+            $where, implode(', ', SqlTranslator::names('t0', $meta->keyColumns())),
         );
-        // the last column is the owner: kept apart while the rows are streamed to the hydration
-        $rows = (function () use ($sql, $params, &$owners): \Generator {
+        // the last columns are the owner: kept apart while the rows are streamed to the hydration
+        $rows = (function () use ($sql, $params, $columns, &$owners): \Generator {
             foreach ($this->db->iterate($sql, $params) as $row) {
-                $owners[] = (string) array_pop($row);
+                $owners[] = implode("\0", array_splice($row, -\count($columns)));
                 yield $row;
             }
         })();
@@ -930,11 +935,11 @@ final class Query implements \IteratorAggregate
         if (null !== $selector) {
             $select = '';
             [$artifact, $slots] = $this->db->compiler->compile($selector, 'select', $this->class);
-            if ('scalar' !== ($artifact['plan']['shape'] ?? null)) {
+            $type = LambdaCompiler::valueType($artifact);
+            if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {
                 throw new \LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
             }
             Renderer::render($artifact['parts'], $slots, $select, $params);
-            $type = ($artifact['plan']['args'][0] ?? null)[2] ?? null;
             $joins = array_fill_keys($artifact['joins'], true);
         }
         $c = $this->clauses($joins);
@@ -952,6 +957,6 @@ final class Query implements \IteratorAggregate
 
     private static function columns(string $alias, Metadata $meta): string
     {
-        return implode(', ', array_map(static fn (string $property) => $alias.'."'.$meta->column($property).'"', $meta->loaded));
+        return implode(', ', SqlTranslator::names($alias, $meta->selected()));
     }
 }

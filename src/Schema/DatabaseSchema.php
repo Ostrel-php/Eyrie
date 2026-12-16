@@ -79,14 +79,14 @@ final readonly class DatabaseSchema
             }
         }
         foreach ($this->read(
-            "SELECT c.relname, a.attname, t.relname, b.attname, k.confdeltype
+            "SELECT c.relname, t.relname, k.confdeltype,
+                array_to_string(ARRAY(SELECT a.attname FROM unnest(k.conkey) WITH ORDINALITY AS x (attnum, position) JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = x.attnum ORDER BY x.position), E'\\n'),
+                array_to_string(ARRAY(SELECT b.attname FROM unnest(k.confkey) WITH ORDINALITY AS x (attnum, position) JOIN pg_attribute b ON b.attrelid = t.oid AND b.attnum = x.attnum ORDER BY x.position), E'\\n')
             FROM pg_constraint k
             JOIN pg_class c ON c.oid = k.conrelid
             JOIN pg_class t ON t.oid = k.confrelid
-            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
-            JOIN pg_attribute b ON b.attrelid = t.oid AND b.attnum = k.confkey[1]
-            WHERE k.contype = 'f' AND cardinality(k.conkey) = 1 AND ".self::TABLES, $names) as [$table, $column, $target, $targetColumn, $onDelete]) {
-            $tables[$table]->foreignKeys[$column] = ['table' => $target, 'column' => $targetColumn, 'cascade' => 'c' === $onDelete];
+            WHERE k.contype = 'f' AND ".self::TABLES, $names) as [$table, $target, $onDelete, $columns, $targets]) {
+            $tables[$table]->foreignKeys[] = ['table' => $target, 'columns' => array_combine(explode("\n", $columns), explode("\n", $targets)), 'cascade' => 'c' === $onDelete];
         }
 
         return $tables;

@@ -13,7 +13,6 @@ namespace Eyrie\Sql;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression as E;
 use Eyrie\Expression\Op;
-use Eyrie\Mapping\Column;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\ColumnType;
@@ -29,6 +28,9 @@ use Eyrie\Schema\ColumnType;
  * says true: unknown counts as false in a filter (predicate()), and is turned into false or true where the
  * difference matters, in a value (expression()) and in a negation.
  *
+ * Several values make a single one in PHP when they are the properties of a value object, or the primary key of an entity:
+ * several() gives their columns, and Source tells where the captured ones come from.
+ *
  * Each lambda parameter is a scope: the query closure reads the root table (`t0`), a closure nested in
  * `array_any()` reads a correlated subquery (`s1`, `s2`...). A many-to-one navigation adds a LEFT JOIN
  * whose alias is its path (`"t0.user.country"`): closures compiled separately share it without coordination.
@@ -37,10 +39,13 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-import-type OneToOneRelation from Metadata
  * @phpstan-import-type OneToManyRelation from Metadata
  * @phpstan-import-type ManyToManyRelation from Metadata
+ * @phpstan-import-type Field from Metadata
  *
  * @phpstan-type Parts list<string|array<mixed>>
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'key', 1: int, 2: class-string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
- * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'v', 1: int}|array{0: 'k'}
+ * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
+ * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|null}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5?: class-string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
  * @internal
@@ -98,7 +103,7 @@ final class SqlTranslator
                 null === $names => $key,
                 default => $names[$key] ?? null,
             };
-            if (null !== $name && 'v' !== $argument[0]) {
+            if (null !== $name && 'v' !== $argument[0] && 'o' !== $argument[0]) {
                 $columns[$name] = 'k' === $argument[0] ? ['sql' => 'g.c0', 'type' => $keyType] : ['sql' => 'g.c'.$argument[1], 'type' => $argument[2]];
             }
         }
@@ -125,29 +130,65 @@ final class SqlTranslator
         $joined = '"'.trim($alias, '"').'.'.$property.'"';
 
         [$theirs, $ours] = 'many-to-one' === $relation['kind']
-            ? [$target->idColumn(), $relation['column']]
-            : [$target->mappedColumn($relation['mappedBy']), $meta->idColumn()];
+            ? [$target->keyColumns(), $meta->columns($property)]
+            : [$target->columns($relation['mappedBy']), $meta->keyColumns()];
 
-        return [$joined, \sprintf('LEFT JOIN "%s" %s ON %s."%s" = %s."%s"', $target->table, $joined, $joined, $theirs, $alias, $ours)];
+        return [$joined, \sprintf('LEFT JOIN "%s" %s ON %s', $target->table, $joined, self::pairs(self::names($joined, $theirs), self::names($alias, $ours)))];
     }
 
     /**
-     * How the rows of a collection, read from an alias, know their owner: the column holding its primary key,
+     * @param array<int|string, string> $columns
+     *
+     * @return list<string>
+     */
+    public static function names(string $alias, array $columns): array
+    {
+        return array_map(static fn (string $column) => "$alias.\"$column\"", array_values($columns));
+    }
+
+    /**
+     * @param list<string> $left
+     * @param list<string> $right
+     */
+    private static function pairs(array $left, array $right): string
+    {
+        return implode(' AND ', array_map(static fn (string $l, string $r) => "$l = $r", $left, $right));
+    }
+
+    /**
+     * The columns whose values are among the ones of several arrays, given as parameters: one for each column.
+     *
+     * @param list<string> $columns
+     * @param list<string> $types
+     */
+    public static function tuples(array $columns, array $types): string
+    {
+        return \sprintf('(%s) IN (SELECT * FROM unnest(%s))', implode(', ', $columns), implode(', ', array_map(static fn (string $type) => "?::{$type}[]", $types)));
+    }
+
+    /** @return list<string> the types of the columns of a primary key */
+    public static function keyTypes(Metadata $meta): array
+    {
+        return array_map(static fn (array $field) => null === $field['sqlType'] ? ColumnType::of($field['type'])[0] ?? 'text' : ColumnType::normalize($field['sqlType']), array_values($meta->keyFields()));
+    }
+
+    /**
+     * How the rows of a collection, read from an alias, know their owner: the columns holding its primary key,
      * and for a many-to-many relation the join of the link table.
      *
      * @param OneToManyRelation|ManyToManyRelation $relation
      *
-     * @return array{0: string, 1: string} column, SQL of the join
+     * @return array{0: list<string>, 1: string} columns, SQL of the join
      */
     public static function owner(string $alias, array $relation): array
     {
         $target = Metadata::for($relation['target']);
         if ('one-to-many' === $relation['kind']) {
-            return [$alias.'."'.$target->mappedColumn($relation['mappedBy']).'"', ''];
+            return [self::names($alias, $target->columns($relation['mappedBy'])), ''];
         }
 
         return [
-            $alias.'_link."'.$relation['column'].'"',
+            [$alias.'_link."'.$relation['column'].'"'],
             \sprintf(' INNER JOIN "%s" %s_link ON %2$s_link."%s" = %2$s."%s"', $relation['table'], $alias, $relation['targetColumn'], $target->idColumn()),
         ];
     }
@@ -198,6 +239,7 @@ final class SqlTranslator
             },
             $n instanceof E\DatabaseFunction => $this->databaseFunction($n),
             $n instanceof E\Subquery => $this->subquery($n),
+            $n instanceof E\NewObject => throw new UntranslatableExpression('new is only translated as the result of select(), or as the new value of a value object in update()'),
             $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
@@ -217,6 +259,12 @@ final class SqlTranslator
         };
         $columns = $plan = [];
         foreach ($items as $key => $item) {
+            $several = $this->several($item);
+            if (null !== $several && 'object' === $several['source'][0]) {
+                $plan[$key] = ['o', $firstColumn + \count($columns), $several['source'][1], $several['source'][2], !\in_array(false, array_column($several['columns'], 'nullable'), true)];
+                array_push($columns, ...array_map(static fn (string $sql) => [$sql], array_column($several['columns'], 'sql')));
+                continue;
+            }
             if ($item instanceof E\Captured) {
                 $plan[$key] = ['v', $item->slot]; // local value: no need to go through the database
                 continue;
@@ -262,14 +310,10 @@ final class SqlTranslator
             if (\in_array($property, $meta->generated, true)) {
                 throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is computed by the database");
             }
-            if (isset($meta->fields[$property])) {
-                $column = $meta->fields[$property]['column'];
-            } else {
-                $relation = $meta->relation($property);
-                $column = 'many-to-one' === $relation['kind'] ? $relation['column'] : throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is not a column of the entity");
-                $value = $value instanceof E\Captured ? [['key', $value->slot, $relation['target']]] : $value;
+            if (!isset($meta->fields[$property]) && !isset($meta->objects[$property]) && 'many-to-one' !== $meta->relation($property)['kind']) {
+                throw new UntranslatableExpression("update() cannot assign {$meta->class}::\${$property}: it is not a column of the entity");
             }
-            $parts = self::merge($parts, [] === $parts ? '' : ', ', '"'.$column.'" = ', $value instanceof E\Node ? $this->expression($value) : $value);
+            $parts = self::merge($parts, [] === $parts ? '' : ', ', $this->assignment($meta, $property, $value));
         }
         if ([] !== $this->scopes[0]->joins) {
             throw new UntranslatableExpression('update() can only compute new values from the columns of the entity itself');
@@ -278,6 +322,64 @@ final class SqlTranslator
             // the entities loaded before this update are stale
             $column = $meta->fields[$meta->version]['column'];
             $parts = self::merge($parts, \sprintf(', "%s" = t0."%1$s" + 1', $column));
+        }
+
+        return $parts;
+    }
+
+    /**
+     * The new value of a property, column by column.
+     *
+     * @return Parts
+     */
+    private function assignment(Metadata $meta, string $path, E\Node $value): array
+    {
+        if (isset($meta->objects[$path]) && $value instanceof E\NewObject) {
+            return $this->newValue($meta, $path, $value);
+        }
+        $columns = $meta->columns($path);
+        $several = $this->several($value);
+        if (null !== $several && array_keys($several['columns']) !== array_keys($columns)) {
+            throw new UntranslatableExpression("update() cannot give this value to {$meta->class}::\$$path: it has other columns");
+        }
+        $source = isset($meta->objects[$path]) ? ['object', $meta->class, $path] : (isset($meta->relations[$path]) ? ['entity', $meta->relations[$path]['target']] : null);
+        if (null === $several && null !== $source && !$value instanceof E\Captured && !self::isNull($value) && (1 < \count($columns) || 'object' === $source[0])) {
+            throw new UntranslatableExpression("update() needs an object for {$meta->class}::\$$path, or the same property of the entity");
+        }
+        $parts = [];
+        foreach (array_keys($columns) as $i => $column) {
+            $parts = self::merge($parts, 0 === $i ? '' : ', ', '"'.$columns[$column].'" = ', match (true) {
+                null !== $several => $several['columns'][$column]['sql'],
+                $value instanceof E\Captured && null !== $source => [['part', $value->slot, $source, $i]],
+                default => $this->expression($value),
+            });
+        }
+
+        return $parts;
+    }
+
+    /**
+     * `new Money($o->total->amount * 2, $o->total->currency)`: the parameters of the constructor are the properties with
+     * the same names.
+     *
+     * @return Parts
+     */
+    private function newValue(Metadata $meta, string $path, E\NewObject $value): array
+    {
+        ['class' => $class, 'properties' => $properties] = $meta->objects[$path];
+        $arguments = [];
+        foreach ($value->class === $class ? new \ReflectionClass($class)->getConstructor()?->getParameters() ?? [] : [] as $i => $parameter) {
+            $argument = $value->args[$i] ?? $value->args[$parameter->name] ?? null;
+            if (null !== $argument) {
+                $arguments[$parameter->name] = $argument;
+            }
+        }
+        if (\count($arguments) !== \count($value->args) || [] !== array_diff($properties, array_keys($arguments)) || [] !== array_diff(array_keys($arguments), $properties)) {
+            throw new UntranslatableExpression(\sprintf('update() needs new %s() with every argument, and parameters that have the names of its properties: %s', new \ReflectionClass($class)->getShortName(), implode(', ', $properties)));
+        }
+        $parts = [];
+        foreach ($properties as $property) {
+            $parts = self::merge($parts, [] === $parts ? '' : ', ', $this->assignment($meta, $path.'.'.$property, $arguments[$property]));
         }
 
         return $parts;
@@ -309,6 +411,10 @@ final class SqlTranslator
 
         [$left, $right] = self::operands($n);
         $negated = Op::Neq === $n->op;
+        $several = $this->several($left) ?? $this->several($right);
+        if (null !== $several) {
+            return $this->compareSeveral($several, $this->several($right) ?? $right, $negated);
+        }
         if (self::isNull($right)) {
             return self::merge('(', $this->expression($left), $negated ? ' IS NOT NULL)' : ' IS NULL)');
         }
@@ -329,6 +435,49 @@ final class SqlTranslator
     }
 
     /**
+     * A value object or a relation to a composite key, compared as `==` does in PHP: property by property.
+     *
+     * @param Several        $left
+     * @param Several|E\Node $right
+     *
+     * @return Parts
+     */
+    private function compareSeveral(array $left, array|E\Node $right, bool $negated): array
+    {
+        if ($right instanceof E\Node && self::isNull($right)) {
+            return ['('.$left['null'].($negated ? ' IS NOT NULL)' : ' IS NULL)')];
+        }
+        if ($right instanceof E\Captured) {
+            return [['several', $right->slot, array_values($left['columns']), $left['null'], $negated, $left['source']]];
+        }
+        if ($right instanceof E\Node || array_keys($left['columns']) !== array_keys($right['columns']) || self::compared($left) !== self::compared($right)) {
+            throw new UntranslatableExpression('A value object is compared with one of the same class, and a relation with one to the same entity');
+        }
+        $conditions = [];
+        foreach ($left['columns'] as $path => ['sql' => $sql, 'nullable' => $nullable]) {
+            $other = $right['columns'][$path];
+            $conditions[] = $sql.match (true) {
+                $nullable || $other['nullable'] => $negated ? ' IS DISTINCT FROM ' : ' IS NOT DISTINCT FROM ',
+                default => $negated ? ' <> ' : ' = ',
+            }.$other['sql'];
+        }
+
+        return ['('.implode($negated ? ' OR ' : ' AND ', $conditions).')'];
+    }
+
+    /**
+     * The class of a value of several columns.
+     *
+     * @param Several $several
+     */
+    private static function compared(array $several): string
+    {
+        $source = $several['source'];
+
+        return 'entity' === $source[0] ? $source[1] : Metadata::for($source[1])->objects[$source[2]]['class'];
+    }
+
+    /**
      * The operands of an equality: a null literal or a captured value goes to the right.
      *
      * @return array{E\Node, E\Node}
@@ -342,9 +491,10 @@ final class SqlTranslator
 
     /**
      * Resolves a member: joins the relations of its path, and returns where its last property is. The primary key of a
-     * related entity (`$o->customer->id`) is the foreign key itself: `column` then names it, and nothing is joined.
+     * related entity (`$o->customer->id`) is the foreign key itself: `columns` then names it, and nothing is joined. The
+     * property of a value object is named by its path.
      *
-     * @return array{alias: string, meta: Metadata, property: string, nullable: bool, column: ?string}
+     * @return array{alias: string, meta: Metadata, property: string, nullable: bool, columns: ?array<string, string>}
      */
     private function resolve(E\Member $m): array
     {
@@ -353,22 +503,87 @@ final class SqlTranslator
         $nullable = false;
         $last = \count($m->path) - 1;
         $scope->linked = $scope->linked && $m->path === $meta->keys;
+        $object = '';
         foreach (\array_slice($m->path, 0, $last) as $i => $property) {
+            $property = $object.$property;
+            if (isset($meta->objects[$property])) {
+                $object = $property.'.';
+                continue;
+            }
             $relation = $this->toOne($meta, $property);
-            $target = Metadata::for($relation['target']);
             $nullable = $nullable || $relation['nullable'];
-            if ('many-to-one' === $relation['kind'] && $i + 1 === $last && $m->path[$last] === $target->id) {
-                return ['alias' => $alias, 'meta' => $target, 'property' => $target->id, 'nullable' => $nullable, 'column' => $relation['column']];
+            $rest = \array_slice($m->path, $i + 1);
+            $columns = 'many-to-one' === $relation['kind'] ? self::keyPart(implode('.', $rest), $meta->columns($property)) : [];
+            if ([] !== $columns) {
+                foreach ([$property, ...\array_slice($rest, 0, -1)] as $step) {
+                    $meta = Metadata::for($meta->relation($step)['target']);
+                }
+
+                return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last], 'nullable' => $nullable, 'columns' => $columns];
             }
             [$alias, $sql] = self::join($alias, $meta, $property, $relation);
             $scope->joins[$alias] ??= $sql;
-            $meta = $target;
+            $meta = Metadata::for($relation['target']);
         }
 
-        return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last] ?? throw new UntranslatableExpression('An entity cannot be used as a value: use one of its properties'), 'nullable' => $nullable, 'column' => null];
+        return ['alias' => $alias, 'meta' => $meta, 'property' => $object.($m->path[$last] ?? throw new UntranslatableExpression('An entity cannot be used as a value: use one of its properties')), 'nullable' => $nullable, 'columns' => null];
     }
 
-    /** @return array{column: string, type: string, nullable: bool}|null the mapped field of a member, null for a relation */
+    /**
+     * The columns of a foreign key holding a part of the primary key, by path in this part: `order` is one of `order.id`.
+     *
+     * @param array<string, string> $columns
+     *
+     * @return array<string, string>
+     */
+    private static function keyPart(string $path, array $columns): array
+    {
+        return isset($columns[$path]) ? ['' => $columns[$path]] : Metadata::under($path, $columns);
+    }
+
+    /**
+     * A value object, or a relation to an entity whose primary key has several columns: null for any other node.
+     *
+     * @return Several|null
+     */
+    private function several(E\Node $n): ?array
+    {
+        if (!$n instanceof E\Member || null !== $this->scopes[$n->scope]->columns || [] === $n->path) {
+            return null;
+        }
+        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'nullable' => $nullable, 'columns' => $columns] = $this->resolve($n);
+        if (isset($meta->objects[$property])) {
+            $several = [];
+            foreach ($meta->columns($property) as $path => $column) {
+                $several[$path] = ['sql' => "$alias.\"$column\"", 'nullable' => $nullable || $meta->fields["$property.$path"]['nullable']];
+            }
+
+            return ['columns' => $several, 'null' => "$alias.\"".([] === $meta->objects[$property]['required'] ? array_values($meta->keyColumns())[0] : $meta->nullColumn($property)).'"', 'source' => ['object', $meta->class, $property]];
+        }
+        $relation = $meta->relations[$property] ?? null;
+        if (null === $relation || !\in_array($relation['kind'], ['many-to-one', 'one-to-one'], true) || 2 > \count(Metadata::for($relation['target'])->keyFields())) {
+            return null;
+        }
+        $null = null;
+        if ('one-to-one' === $relation['kind']) {
+            [$joined, $sql] = self::join($alias, $meta, $property, $relation);
+            $this->scopes[$n->scope]->joins[$joined] ??= $sql;
+            $alias = $joined;
+            $columns = Metadata::for($relation['target'])->keyColumns();
+        } elseif (null === $columns) {
+            $columns = $meta->columns($property);
+            $null = $meta->nullColumn($property);
+        }
+        $nullable = $nullable || $relation['nullable'];
+
+        return [
+            'columns' => array_map(static fn (string $column) => ['sql' => "$alias.\"$column\"", 'nullable' => $nullable], $columns),
+            'null' => "$alias.\"".($null ?? array_values($columns)[0]).'"',
+            'source' => ['entity', $relation['target']],
+        ];
+    }
+
+    /** @return Field|null the mapped field of a member, null for a relation or a value object */
     private function field(E\Member $m): ?array
     {
         ['meta' => $meta, 'property' => $property, 'nullable' => $nullable] = $this->resolve($m);
@@ -447,25 +662,23 @@ final class SqlTranslator
         if (null !== $scope->columns) {
             return Scope::value($scope->columns, $m->path)['sql'];
         }
-        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'column' => $column] = $this->resolve($m);
+        ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'columns' => $columns] = $this->resolve($m);
         if (null !== $scope->key && $m->path === $meta->keys) {
             return $scope->key;
         }
-        if (isset($meta->fields[$property])) {
-            return $alias.'."'.($column ?? $meta->fields[$property]['column']).'"';
+        if (null !== $this->several($m)) {
+            throw new UntranslatableExpression("{$meta->class}::\$".str_replace('.', '->', $property).' has several columns: use one of its properties');
         }
-        $relation = $meta->relation($property);
-        if ('many-to-one' === $relation['kind']) {
-            return $alias.'."'.$relation['column'].'"'; // the relation itself: only compared with null
-        }
-        if ('one-to-one' === $relation['kind']) {
-            [$joined, $sql] = self::join($alias, $meta, $property, $relation);
-            $scope->joins[$joined] ??= $sql;
-
-            return $joined.'."'.Metadata::for($relation['target'])->keyColumns()[0].'"';
+        $kind = isset($meta->fields[$property]) ? 'field' : $meta->relation($property)['kind'];
+        if ('one-to-one' === $kind) {
+            [$alias, $sql] = self::join($alias, $meta, $property, $this->toOne($meta, $property));
+            $scope->joins[$alias] ??= $sql;
+            $columns = Metadata::for($meta->relation($property)['target'])->keyColumns();
+        } elseif ('field' !== $kind && 'many-to-one' !== $kind) {
+            throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
         }
 
-        throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
+        return self::names($alias, $columns ?? $meta->columns($property))[0]; // the one of a relation is only compared
     }
 
     /** @return ManyToOneRelation|OneToOneRelation */
@@ -508,7 +721,7 @@ final class SqlTranslator
         $table = null !== $link && $scope->linked
             ? \sprintf('"%s" %s_link', $link['table'], $alias)
             : \sprintf('"%s" %s%s', $target->table, $alias, $join.implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)));
-        $from = \sprintf('FROM %s WHERE %s = %s."%s"', $table, $key, $owner, $meta->idColumn());
+        $from = \sprintf('FROM %s WHERE %s', $table, self::pairs($key, self::names($owner, $meta->keyColumns())));
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1 ', $from, [] === $predicate ? '' : ' AND ', $predicate, ')'),
@@ -550,6 +763,12 @@ final class SqlTranslator
         }
         if (isset(self::LIKE[$n->function]) || 'in' === $n->function) {
             $value = $n->args[1] ?? null;
+            $several = 'in' === $n->function ? $this->several($n->args[0]) : null;
+            if (null !== $several && $value instanceof E\Captured) {
+                return 'entity' === $several['source'][0]
+                    ? [['tuples', $value->slot, array_column($several['columns'], 'sql'), self::keyTypes(Metadata::for($several['source'][1])), $several['source'][1], $several['null']]]
+                    : throw new UntranslatableExpression('in_array() cannot compare a value object of several columns: use array_any($values, fn(...) => ... == ...)');
+            }
             $subject = $this->expression($n->args[0]);
             if ($value instanceof E\Captured) {
                 return 'in' === $n->function
@@ -674,7 +893,7 @@ final class SqlTranslator
             return false;
         }
         ['meta' => $meta, 'property' => $property] = $this->resolve($n);
-        $type = isset($meta->fields[$property]) ? (new \ReflectionProperty($meta->class, $property)->getAttributes(Column::class)[0] ?? null)?->newInstance()->type : null;
+        $type = $meta->fields[$property]['sqlType'] ?? null;
 
         return null !== $type && \in_array(ColumnType::base(ColumnType::normalize($type)), ['timestamp without time zone', 'date'], true);
     }
@@ -691,7 +910,7 @@ final class SqlTranslator
         }
         ['meta' => $meta, 'property' => $property] = $this->resolve($n);
 
-        return isset($meta->fields[$property]) ? null : $meta->relation($property)['target'];
+        return isset($meta->fields[$property]) || isset($meta->objects[$property]) ? null : $meta->relation($property)['target'];
     }
 
     private static function isCondition(E\Node $n): bool
@@ -764,6 +983,10 @@ final class SqlTranslator
         $field = $this->field($n);
         if (null !== $field) {
             return $field['nullable'];
+        }
+        $several = $this->several($n);
+        if (null !== $several) {
+            return \in_array(true, array_column($several['columns'], 'nullable'), true);
         }
         ['meta' => $meta, 'property' => $property, 'nullable' => $nullable] = $this->resolve($n);
         $relation = $meta->relation($property);

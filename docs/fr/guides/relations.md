@@ -1,7 +1,7 @@
 ---
 title: Relations
 description: Mapper les relations entre entités, les parcourir dans les requêtes et les charger.
-source_blob: a2a92ce5cf6c
+source_blob: 4cb162b5bb18
 ---
 
 Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. Les requêtes les parcourent en PHP standard, et `include()` les charge.
@@ -84,6 +84,22 @@ $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 
 Les relations de la clé sont chargées comme des [références](writes.md) : leur propre clé est connue, et `include()` charge le reste.
 
+Une relation vers une telle entité a une colonne pour chacune de celles de sa clé :
+
+```php
+#[Entity(table: 'shipments')]
+final class Shipment
+{
+    public private(set) int $id;
+    public OrderLine $line;           // line_order_id, line_product_id
+
+    #[ForeignKey(['order' => 'old_order_id', 'product' => 'old_product_id'])]
+    public ?OrderLine $replacement;
+}
+```
+
+`#[ForeignKey]` donne d'autres noms, par propriété de la clé. Deux relations peuvent partager une colonne, comme un `tenant_id` qui commence chaque clé : elle est écrite une fois, et deux valeurs différentes sont refusées. Une clé stockée dans un type particulier, comme `uuid`, le déclare avec `#[Column(type: 'uuid')]`.
+
 ## Parcourir les relations dans les requêtes
 
 Une closure suit une relation vers une seule entité avec `->` ou `?->`. Eyrie ajoute un `LEFT JOIN` pour chaque relation du chemin :
@@ -159,5 +175,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Limites actuelles
 
-- Aucune relation ne peut faire référence à une entité dont la clé primaire est composée, ou est elle-même une relation : donnez-lui un `$id`, avec un `#[Unique]` sur les autres propriétés.
+- Une relation many-to-many ne peut pas lier une entité dont la clé primaire est composée, ou est elle-même une relation : déclarez sa table de liaison comme une entité.
 - Une entité liée partagée par plusieurs lignes, ou par plusieurs collections, est un objet différent dans chacune d'elles.

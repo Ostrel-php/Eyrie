@@ -12,12 +12,14 @@ namespace Eyrie\Mapping;
 
 /**
  * Optional: a property typed with an entity holds a foreign key by convention, in the column named after
- * the property in snake case followed by `_id`.
+ * the property in snake case followed by `_id`. When the primary key of the entity has several columns, each one is named
+ * after the property and the column of the key.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class ForeignKey
 {
-    public function __construct(public ?string $column = null)
+    /** @param string|array<string, string>|null $column the name of the column, or of each one by property of the primary key: `['order' => 'order_id', 'product' => 'product_id']` */
+    public function __construct(public string|array|null $column = null)
     {
     }
 }

@@ -130,7 +130,7 @@ final class LambdaParser
         $this->needsBind = $this->hasQueries = false;
 
         $node = match ($purpose) {
-            'select', 'update', 'group' => $this->projection($body),
+            'select', 'update', 'group' => $this->projection($body, 'update' === $purpose),
             'include' => $this->navigation($body),
             default => $this->convert($body),
         };
@@ -290,7 +290,7 @@ final class LambdaParser
         throw $this->untranslatable('The closure body must be a single `return <expression>;`', $lambda);
     }
 
-    private function projection(Expr $e): Expression\Node
+    private function projection(Expr $e, bool $update): Expression\Node
     {
         if ($e instanceof Expr\New_ && $e->class instanceof Node\Name) {
             $class = $e->class->toString();
@@ -311,7 +311,7 @@ final class LambdaParser
                     $item->key instanceof Node\Scalar\String_, $item->key instanceof Node\Scalar\Int_ => $item->key->value,
                     default => throw $this->untranslatable('Projection keys must be literals', $e),
                 };
-                $items[$key] = $this->convert($item->value);
+                $items[$key] = $update ? $this->newValue($item->value) : $this->convert($item->value);
             }
 
             return new Expression\ArrayLiteral($items);
@@ -320,15 +320,30 @@ final class LambdaParser
         return $this->convert($e);
     }
 
-    /** @return array<int|string, Expression\Node> */
-    private function arguments(Expr\New_|Expr\FuncCall $call): array
+    /** A new value in update(): `new Money($o->total->amount * 2, $o->total->currency)` is computed by the database. */
+    private function newValue(Expr $e): Expression\Node
+    {
+        if (!$e instanceof Expr\New_ || !$e->class instanceof Node\Name || !$this->dependsOnParam($e)) {
+            return $this->convert($e);
+        }
+        $class = $e->class->toString();
+
+        return new Expression\NewObject(class_exists($class) ? $class : throw $this->untranslatable('Unknown class', $e), $this->arguments($e, $this->newValue(...)));
+    }
+
+    /**
+     * @param (\Closure(Expr): Expression\Node)|null $convert
+     *
+     * @return array<int|string, Expression\Node>
+     */
+    private function arguments(Expr\New_|Expr\FuncCall $call, ?\Closure $convert = null): array
     {
         $args = [];
         foreach ($call->args as $i => $arg) {
             if (!$arg instanceof Node\Arg || $arg->unpack || $arg->byRef) {
                 throw $this->untranslatable('Spread, by-reference and placeholder arguments are not supported', $call);
             }
-            $args[$arg->name?->toString() ?? $i] = $this->convert($arg->value);
+            $args[$arg->name?->toString() ?? $i] = null === $convert ? $this->convert($arg->value) : $convert($arg->value);
         }
 
         return $args;

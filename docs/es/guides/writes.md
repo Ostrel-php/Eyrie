@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 9f42722db83e
+source_blob: 5dc7af229862
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas.
@@ -22,9 +22,10 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 `insert()`, `update()` y `delete()` reciben una o varias entidades.
 
 - Solo se escriben las propiedades inicializadas. Una propiedad sin inicializar conserva su valor por defecto de la base de datos al insertar, y no se modifica al actualizar.
-- Una relación many-to-one se escribe como su clave foránea, a partir de la clave primaria de la entidad relacionada. Esa entidad debe insertarse antes.
+- Una relación many-to-one se escribe como su clave foránea, a partir de la clave primaria de la entidad relacionada. Esa entidad debe insertarse antes, o en la misma llamada.
 - Las colecciones no se escriben: inserta o actualiza cada entidad de una colección por separado.
-- Las entidades consecutivas de la misma clase se insertan con una sola sentencia: `$db->insert(...$countries)` inserta 1000 entidades en unos milisegundos. Una entidad puede pasarse después de aquella a la que hace referencia, en la misma llamada.
+- El orden de los argumentos no importa: `$db->insert($line, $order, $customer)` inserta el cliente, el pedido y después la línea, y `delete()` hace lo contrario. Una entidad que no se pasa nunca se escribe, aunque otra haga referencia a ella: `$db->insert($order, ...$order->lines)`.
+- Las entidades de una clase se insertan con una sola sentencia: `$db->insert(...$countries)` inserta 1000 entidades en unos milisegundos.
 
 Un id generado por la base de datos se puede declarar sin argumento en el constructor, con la visibilidad asimétrica de PHP 8.4: se puede leer desde cualquier lugar, y solo Eyrie lo asigna.
 

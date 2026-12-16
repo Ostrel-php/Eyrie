@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Mapping;
 
 use Eyrie\Exception\MappingException;
+use Eyrie\Hydrator;
 use Eyrie\Persister;
 
 /**
@@ -143,17 +144,45 @@ final class Converter
     }
 
     /**
-     * The primary key of an entity compared with a relation, or given to one. A key is accepted as is.
+     * The primary key of an entity compared with a relation, or given to one. A key of one column is accepted as is.
      *
      * @param class-string $entity
+     *
+     * @return non-empty-list<mixed> in the order of its columns
      */
-    public static function key(mixed $value, string $entity): mixed
+    public static function key(mixed $value, string $entity): array
     {
         return match (true) {
-            $value instanceof $entity => Persister::id($value),
+            $value instanceof $entity => Persister::key($value),
             \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new \InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
-            default => self::toDb($value),
+            1 === \count(Metadata::for($entity)->keyFields()) => [self::toDb($value)],
+            default => throw new \InvalidArgumentException(\sprintf('The primary key of %s has several columns: give an entity, or a reference(), instead of %s', $entity, get_debug_type($value))),
         };
+    }
+
+    /**
+     * The values of a value object of several columns, in the order of its columns, all null without object.
+     *
+     * @param string $path the one of the property that holds it
+     *
+     * @return non-empty-list<mixed>
+     */
+    public static function values(mixed $value, Metadata $meta, string $path): array
+    {
+        $class = $meta->objects[$path]['class'];
+        if (null !== $value && !$value instanceof $class) {
+            throw new \InvalidArgumentException(\sprintf('%s::$%s is a %s, %s given', $meta->class, $path, $class, get_debug_type($value)));
+        }
+        $properties = null === $value ? [] : Hydrator::values($value);
+        $values = [];
+        foreach ($meta->objects[$path]['properties'] as $property) {
+            $child = $path.'.'.$property;
+            isset($meta->objects[$child])
+                ? array_push($values, ...self::values($properties[$property] ?? null, $meta, $child))
+                : $values[] = self::toDb($properties[$property] ?? null);
+        }
+
+        return $values;
     }
 
     /**

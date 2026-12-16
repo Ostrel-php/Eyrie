@@ -44,7 +44,11 @@ final readonly class ValueType
         if (null === $definition && (!method_exists($class, 'fromString') || !method_exists($class, '__toString'))) {
             return null;
         }
-        ['from' => $factory, 'to' => $to] = (array) ($definition ?? new ValueObject());
+        if (null !== $definition && null === $definition->from && null === $definition->to) {
+            return null; // several columns: see Metadata
+        }
+        $factory = $definition->from ?? 'fromString';
+        $to = $definition->to ?? '__toString';
         [$owner, $method] = str_contains($factory, '::') ? explode('::', $factory, 2) : [$class, $factory];
         if (!method_exists($owner, $method) || (!method_exists($class, $to) && !property_exists($class, $to))) {
             throw new MappingException("#[ValueObject] of $class needs $factory() and $to");

@@ -31,40 +31,164 @@ final readonly class Persister
     }
 
     /**
-     * Inserts entities, with one statement for the consecutive ones of the same class that write the same columns.
+     * Inserts entities, each one after the ones it refers to: their primary keys may be assigned by the database. The
+     * entities of a class that write the same columns share a statement.
      *
      * @param array<object> $entities
      */
     public function insert(array $entities): void
     {
-        $batch = $columns = [];
-        $meta = null;
-        foreach ($entities as $entity) {
-            // the foreign key of an entity needs the primary key of a related one, assigned when its batch is inserted
-            if (null !== $meta && ($meta->class !== $entity::class || self::dependsOn($entity, $meta, $batch))) {
-                $this->insertBatch($meta, $columns, $batch);
-                $batch = [];
+        foreach (self::sort($entities) as $group) {
+            $batch = $columns = [];
+            $meta = Metadata::for($group[0]::class);
+            foreach ($group as $entity) {
+                if (null !== $meta->version && !\array_key_exists($meta->version, Hydrator::values($entity))) {
+                    Hydrator::assign($entity, $meta->version, 1);
+                }
+                $row = self::row($entity, $meta);
+                if ([] !== $batch && ([] === $row || array_keys($row) !== $columns || (\count($batch) + 1) * \count($row) > self::MAX_PARAMETERS)) {
+                    $this->insertBatch($meta, $columns, $batch);
+                    $batch = [];
+                }
+                $columns = array_keys($row);
+                $batch[] = [$entity, $row];
             }
-            $meta = Metadata::for($entity::class);
-            if (null !== $meta->version && !\array_key_exists($meta->version, Hydrator::values($entity))) {
-                Hydrator::assign($entity, $meta->version, 1);
-            }
-            $row = self::row($entity, $meta);
-            if ([] !== $batch && ([] === $row || array_keys($row) !== $columns || (\count($batch) + 1) * \count($row) > self::MAX_PARAMETERS)) {
-                $this->insertBatch($meta, $columns, $batch);
-                $batch = [];
-            }
-            $columns = array_keys($row);
-            $batch[spl_object_id($entity)] = [$entity, $row];
-        }
-        if (null !== $meta) {
             $this->insertBatch($meta, $columns, $batch);
         }
     }
 
     /**
-     * @param list<string>                                          $columns
-     * @param array<int, array{0: object, 1: array<string, mixed>}> $batch
+     * The entities grouped by class, each group after the ones of the entities that it refers to. The ones of a class keep
+     * their order, unless they refer to each other. An entity given twice is kept once.
+     *
+     * @param array<object> $entities
+     *
+     * @return list<non-empty-list<object>>
+     */
+    public static function sort(array $entities): array
+    {
+        $given = $edges = $inside = $classes = $groups = [];
+        foreach ($entities as $entity) {
+            $given[spl_object_id($entity)] = $entity;
+        }
+        foreach ($given as $id => $entity) {
+            $edges[$id] = $inside[$id] = [];
+            $classes[$entity::class] ??= [];
+            foreach (self::foreignKeys($entity) as $property) {
+                $related = Hydrator::read($entity, $property);
+                if (!\is_object($related) || !isset($given[$target = spl_object_id($related)])) {
+                    continue;
+                }
+                $edges[$id][$target] = $target;
+                if ($related::class === $entity::class) {
+                    $inside[$id][$target] = $target;
+                } else {
+                    $classes[$entity::class][$related::class] = $related::class;
+                }
+            }
+        }
+        // the mapping first: the relations of an entity that was read are not all loaded
+        [$order, $cycle] = self::levels(self::relatedClasses(array_keys($classes)));
+        if (null !== $cycle) {
+            [$order, $cycle] = self::levels($classes);
+        }
+        if (null !== $cycle) {
+            [$order, $inside] = [[], $edges]; // two classes refer to each other: their entities are sorted one by one
+        }
+        for ([$levels, $cycle] = self::levels($inside); null !== $cycle; [$levels, $cycle] = self::levels($inside)) {
+            [$from, $to] = $cycle;
+            self::checkKey($given[$to], $given[$from]);
+            unset($inside[$from][$to]);
+        }
+        foreach ($given as $id => $entity) {
+            $groups[($order[$entity::class] ?? 0).'.'.$levels[$id].'.'.$entity::class][] = $entity;
+        }
+        uksort($groups, static fn (string $a, string $b) => \array_slice(explode('.', $a, 3), 0, 2) <=> \array_slice(explode('.', $b, 3), 0, 2));
+
+        return array_values($groups);
+    }
+
+    /**
+     * The other classes of a list that each one can refer to.
+     *
+     * @param list<class-string> $classes
+     *
+     * @return array<class-string, array<class-string, class-string>>
+     */
+    private static function relatedClasses(array $classes): array
+    {
+        $related = [];
+        foreach ($classes as $class) {
+            $related[$class] = [];
+            foreach (Metadata::for($class)->relations as $relation) {
+                foreach ('many-to-one' === $relation['kind'] ? $classes : [] as $other) {
+                    if ($other !== $class && is_a($other, $relation['target'], true)) {
+                        $related[$class][$other] = $other;
+                    }
+                }
+            }
+        }
+
+        return $related;
+    }
+
+    /**
+     * The number of nodes that each one must wait for, or the edge that closes a cycle.
+     *
+     * @param array<int|string, array<int|string, int|string>> $edges the nodes that each one refers to
+     *
+     * @return array{array<int|string, int>, array{int|string, int|string}|null}
+     */
+    private static function levels(array $edges): array
+    {
+        $levels = [];
+        $visit = static function (int|string $node) use (&$visit, &$levels, $edges): ?array {
+            $levels[$node] = -1; // being visited
+            $level = 0;
+            foreach ($edges[$node] as $next) {
+                $cycle = 0 > ($levels[$next] ?? 0) ? [$node, $next] : (isset($levels[$next]) ? null : $visit($next));
+                if (null !== $cycle) {
+                    return $cycle;
+                }
+                $level = max($level, $levels[$next] + 1);
+            }
+            $levels[$node] = $level;
+
+            return null;
+        };
+        foreach (array_keys($edges) as $node) {
+            /** @var array{int|string, int|string}|null $cycle */
+            $cycle = isset($levels[$node]) ? null : $visit($node);
+            if (null !== $cycle) {
+                return [[], $cycle];
+            }
+        }
+
+        return [$levels, null];
+    }
+
+    /** @return list<string> the many-to-one relations of an entity that can be read: the ones of the primary key for a reference */
+    private static function foreignKeys(object $entity): array
+    {
+        $meta = Metadata::for($entity::class);
+        $properties = array_keys(array_filter($meta->relations, static fn (array $relation) => 'many-to-one' === $relation['kind']));
+
+        return [] !== $properties && new \ReflectionClass($entity)->isUninitializedLazyObject($entity) ? array_values(array_intersect($properties, $meta->keys)) : $properties;
+    }
+
+    /** Two entities that refer to each other can only be written when the primary key of the first one is known. */
+    private static function checkKey(object $related, object $entity): void
+    {
+        try {
+            self::key($related);
+        } catch (\LogicException $e) {
+            throw new \LogicException(\sprintf('%s and %s refer to each other: insert one of them without the other, then update it', $entity::class, $related::class), previous: $e);
+        }
+    }
+
+    /**
+     * @param list<string>                                    $columns
+     * @param list<array{0: object, 1: array<string, mixed>}> $batch
      */
     private function insertBatch(Metadata $meta, array $columns, array $batch): void
     {
@@ -85,7 +209,7 @@ final readonly class Persister
         }
         // PostgreSQL returns the rows of INSERT ... VALUES in the order of the values
         $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($returned, $meta), $params);
-        foreach (array_values($batch) as $i => [$entity]) {
+        foreach ($batch as $i => [$entity]) {
             $row = $rows[$i] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
             self::assign($entity, $meta, \array_slice($row, \count($keys)));
             foreach ($keys as $k => $property) {
@@ -94,23 +218,6 @@ final readonly class Persister
                 }
             }
         }
-    }
-
-    /** @param array<int, array{0: object, 1: array<string, mixed>}> $batch by object id */
-    private static function dependsOn(object $entity, Metadata $meta, array $batch): bool
-    {
-        if (isset($batch[spl_object_id($entity)])) {
-            return true;
-        }
-        $values = Hydrator::values($entity);
-        foreach ($meta->relations as $property => $relation) {
-            $related = 'many-to-one' === $relation['kind'] ? $values[$property] ?? null : null;
-            if (\is_object($related) && isset($batch[spl_object_id($related)])) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -149,7 +256,7 @@ final readonly class Persister
         }
         if (null !== $version) {
             if (0 === $updated) {
-                throw new StaleEntityException($entity, implode(', ', self::key($entity, $meta)));
+                throw new StaleEntityException($entity, implode(', ', self::key($entity)));
             }
             Hydrator::assign($entity, $version['property'], $version['value'] + 1);
         }
@@ -165,7 +272,7 @@ final readonly class Persister
         [$where, $params] = self::identity($entity, $meta, $version);
         $deleted = $this->db->execute(\sprintf('DELETE FROM "%s" WHERE %s', $meta->table, $where), $params);
 
-        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity, $meta)));
+        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity)));
     }
 
     /**
@@ -243,20 +350,35 @@ final readonly class Persister
     private static function identity(object $entity, Metadata $meta, ?array $version): array
     {
         $where = implode(' AND ', array_map(static fn (string $column) => "\"$column\" = ?", $meta->keyColumns()));
-        $key = self::key($entity, $meta);
+        $key = self::key($entity);
 
         return null === $version ? [$where, $key] : [$where.\sprintf(' AND "%s" = ?', $version['column']), [...$key, $version['value']]];
     }
 
     /** @return non-empty-list<int|string> the values of the primary key, in the order of its columns */
-    private static function key(object $entity, Metadata $meta): array
+    public static function key(object $entity): array
     {
-        return array_map(static function (string $property) use ($entity, $meta): int|string {
-            $value = Hydrator::read($entity, $property);
-            $value = \is_object($value) && isset($meta->relations[$property]) ? self::id($value) : Converter::toDb($value);
+        $meta = Metadata::for($entity::class);
+        $key = [];
+        foreach ($meta->keys as $property) {
+            $value = Hydrator::read($entity, $property); // the other properties of a reference cannot be read
+            if (\is_object($value) && isset($meta->relations[$property])) {
+                array_push($key, ...self::key($value));
+                continue;
+            }
+            $value = Converter::toDb($value);
+            $key[] = \is_int($value) || \is_string($value) ? $value : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
+        }
 
-            return \is_int($value) || \is_string($value) ? $value : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
-        }, $meta->keys);
+        return $key;
+    }
+
+    /** The primary key of an entity linked by a many-to-many relation. */
+    private static function id(object $entity): int|string
+    {
+        $meta = Metadata::for($entity::class);
+
+        return self::key($entity)[(int) array_search($meta->id, $meta->keys, true)]; // Metadata::$id refuses a composite key
     }
 
     /**
@@ -273,22 +395,28 @@ final readonly class Persister
                 $row[$field['column']] = Converter::toDb($values[$property]);
             }
         }
+        foreach ($meta->objects as $property => $object) {
+            if (\array_key_exists($property, $values)) { // a nested one is written with the object around it
+                $row += array_combine($meta->columns($property), Converter::values($values[$property], $meta, $property));
+            }
+        }
         foreach ($meta->relations as $property => $relation) {
-            if ('many-to-one' === $relation['kind'] && \array_key_exists($property, $values)) {
-                $related = $values[$property];
-                $row[$relation['column']] = \is_object($related) ? self::id($related) : null;
+            if ('many-to-one' !== $relation['kind'] || !\array_key_exists($property, $values)) {
+                continue;
+            }
+            $related = $values[$property];
+            $columns = array_values($meta->columns($property));
+            $key = \is_object($related) ? self::key($related) : array_fill(0, \count($columns), null);
+            foreach ($columns as $i => $column) {
+                // a column shared with another property: only one of them may give its value
+                if (isset($row[$column]) && null !== $key[$i] && (string) $row[$column] !== (string) $key[$i]) { // @phpstan-ignore cast.string (a key is an int or a string)
+                    throw new \LogicException(\sprintf('%s::$%s gives %s to the column "%s", and another property %s', $meta->class, $property, $key[$i], $column, $row[$column])); // @phpstan-ignore argument.type
+                }
+                $row[$column] ??= $key[$i];
             }
         }
 
         return $row;
-    }
-
-    public static function id(object $entity): int|string
-    {
-        $meta = Metadata::for($entity::class);
-        $id = Converter::toDb(Hydrator::read($entity, $meta->id)); // the other properties of a reference cannot be read
-
-        return \is_int($id) || \is_string($id) ? $id : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
     }
 
     /** @param list<string> $properties */

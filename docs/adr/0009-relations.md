@@ -37,7 +37,7 @@ final class User
 2. **One-to-many**: an `array` property with `#[ReferencedBy(Target::class, 'property')]`, naming the property of the target that holds the foreign key.
 3. **One-to-one**: the side holding the foreign key is a many-to-one relation, the uniqueness being a constraint of the database. The other side is a nullable property with `#[ReferencedBy(Target::class, 'property')]`.
 4. **Many-to-many**: an `array` property with `#[LinkedBy(Target::class, table: 'user_tags')]`. Each side names the link table, without an owning side; its columns follow the class names (`user_id`, `tag_id`). A link table with more columns is an entity of its own.
-5. **Primary key**: the `id` property, or the property marked `#[PrimaryKey]`. Several of them make a composite key, and a many-to-one relation can be one: the entity of a link table with more columns needs no other key. The relations of a key are read with the entity, as references ([ADR 0018](0018-property-types-and-references.md)), since writing it needs them. No relation can refer to such an entity: a foreign key of several columns would spread one property over several columns.
+5. **Primary key**: the `id` property, or the property marked `#[PrimaryKey]`. Several of them make a composite key, and a many-to-one relation can be one: the entity of a link table with more columns needs no other key. The relations of a key are read with the entity, as references ([ADR 0018](0018-property-types-and-references.md)), since writing it needs them. A relation to such an entity has several columns ([ADR 0021](0021-properties-of-several-columns.md)), except a many-to-many one: its table is then an entity.
 
 ### Navigation in closures
 

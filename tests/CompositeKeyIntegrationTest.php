@@ -15,6 +15,7 @@ use Eyrie\Database;
 use Eyrie\Exception\MappingException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Mapping\PrimaryKey;
 use Eyrie\Schema\Migrations;
@@ -140,15 +141,17 @@ final class CompositeKeyIntegrationTest extends TestCase
         self::assertCount(1, $paginator->paginateByCursor($this->database->from(Line::class), new CursorPagination($paginator->paginateByCursor($this->database->from(Line::class), new CursorPagination(itemsPerPage: 2))->next, 2))->items);
     }
 
-    public function testNoRelationRefersToACompositeKey(): void
+    public function testNoManyToManyRelationRefersToACompositeKey(): void
     {
         $entity = new #[Entity] class {
             public int $id = 1;
-            public Setting $setting;
+            /** @var list<Setting> */
+            #[LinkedBy(Setting::class, table: 'links', column: 'entity_id')]
+            public array $settings;
         };
         $this->expectException(MappingException::class);
-        $this->expectExceptionMessage('The primary key of Eyrie\Tests\Fixtures\Composite\Setting is composite, or a relation: no relation can refer to it');
-        $this->database->from($entity::class)->include(static fn (object $e) => $e->setting)->toSql();
+        $this->expectExceptionMessage('The primary key of Eyrie\Tests\Fixtures\Composite\Setting is composite, or a relation: a many-to-many relation cannot refer to it, map its table with an entity');
+        $this->database->link($entity, static fn (object $e) => $e->settings, $this->database->from(Setting::class)->first() ?? self::fail());
     }
 
     public function testAKeyCannotBeNull(): void

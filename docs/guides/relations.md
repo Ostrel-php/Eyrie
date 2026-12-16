@@ -83,6 +83,22 @@ $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 
 The relations of the key are loaded as [references](writes.md): their own key is known, and `include()` loads the rest.
 
+A relation to such an entity has a column for each one of its key:
+
+```php
+#[Entity(table: 'shipments')]
+final class Shipment
+{
+    public private(set) int $id;
+    public OrderLine $line;           // line_order_id, line_product_id
+
+    #[ForeignKey(['order' => 'old_order_id', 'product' => 'old_product_id'])]
+    public ?OrderLine $replacement;
+}
+```
+
+`#[ForeignKey]` gives other names, by property of the key. Two relations can share a column, such as a `tenant_id` that starts every key: it is written once, and two different values are refused. A key stored in a special type, such as `uuid`, declares it with `#[Column(type: 'uuid')]`.
+
 ## Navigating in queries
 
 A closure follows a relation to one entity with `->` or `?->`. Eyrie adds a `LEFT JOIN` for each relation of the path:
@@ -158,5 +174,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Current limits
 
-- No relation can refer to an entity whose primary key is composite, or is itself a relation: give it an `$id`, with a `#[Unique]` on the other properties.
+- A many-to-many relation cannot link an entity whose primary key is composite, or is itself a relation: map its link table with an entity.
 - A related entity shared by several rows, or by several collections, is a different object in each of them.

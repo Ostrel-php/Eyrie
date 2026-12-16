@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 9f42722db83e
+source_blob: 5dc7af229862
 ---
 
 Eyrie schreibt nur, was du anforderst, und erst dann, wenn du es anforderst: Es gibt keine Unit of Work, die per Flush jede geladene Entität schreibt.
@@ -22,9 +22,10 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 `insert()`, `update()` und `delete()` erhalten eine oder mehrere Entitäten.
 
 - Nur initialisierte Eigenschaften werden geschrieben. Eine nicht initialisierte Eigenschaft behält beim Einfügen ihren Standardwert aus der Datenbank und wird beim Aktualisieren nicht geändert.
-- Eine Many-to-One-Relation wird als ihr Fremdschlüssel geschrieben, der aus dem Primärschlüssel der verknüpften Entität stammt. Diese Entität muss zuerst eingefügt werden.
+- Eine Many-to-One-Relation wird als ihr Fremdschlüssel geschrieben, ausgehend vom Primärschlüssel der verknüpften Entität. Diese Entität muss vorher oder im selben Aufruf eingefügt werden.
 - Collections werden nicht geschrieben: Füge jede Entität einer Collection einzeln ein oder aktualisiere sie einzeln.
-- Aufeinanderfolgende Entitäten derselben Klasse werden mit einer einzigen Anweisung eingefügt: `$db->insert(...$countries)` fügt 1.000 Entitäten in wenigen Millisekunden ein. Eine Entität kann im selben Aufruf nach derjenigen übergeben werden, auf die sie verweist.
+- Die Reihenfolge der Argumente spielt keine Rolle: `$db->insert($line, $order, $customer)` fügt den Kunden, die Bestellung und dann die Zeile ein, und `delete()` macht das Gegenteil. Eine Entität, die nicht übergeben wird, wird nie geschrieben, auch wenn eine andere auf sie verweist: `$db->insert($order, ...$order->lines)`.
+- Die Entitäten einer Klasse werden mit einer einzigen Anweisung eingefügt: `$db->insert(...$countries)` fügt 1.000 Entitäten in wenigen Millisekunden ein.
 
 Eine von der Datenbank generierte ID kann ohne Konstruktorargument deklariert werden, mit der asymmetrischen Sichtbarkeit von PHP 8.4: Sie kann überall gelesen werden, und nur Eyrie weist sie zu.
 

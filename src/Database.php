@@ -95,8 +95,9 @@ final class Database
     }
 
     /**
-     * Inserts the entities, and assigns the generated primary key to those without one.
-     * Consecutive entities of the same class are inserted with one statement.
+     * Inserts the entities, and assigns the generated primary key to those without one. An entity is inserted after the
+     * ones it refers to, whatever their order. The ones of a class are inserted with one statement.
+     * A related entity that is not given is not inserted.
      */
     public function insert(object ...$entities): void
     {
@@ -115,10 +116,14 @@ final class Database
         }
     }
 
-    /** @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded */
+    /**
+     * Deletes the entities by primary key, each one before the ones it refers to.
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     */
     public function delete(object ...$entities): void
     {
-        foreach ($entities as $entity) {
+        foreach (array_merge(...array_reverse(Persister::sort($entities))) as $entity) {
             $this->persister->delete($entity);
         }
     }
@@ -171,8 +176,8 @@ final class Database
      *
      * @template T of object
      *
-     * @param class-string<T>                                    $class
-     * @param int|string|object|array<string, int|string|object> $id
+     * @param class-string<T>                        $class
+     * @param int|string|object|array<string, mixed> $id
      *
      * @return T
      */

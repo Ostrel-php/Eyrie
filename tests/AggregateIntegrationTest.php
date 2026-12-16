@@ -29,6 +29,14 @@ final class AggregateIntegrationTest extends TestCase
         $this->database = self::db(new \PDO((string) getenv('DB_DSN'), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')));
     }
 
+    public function testAnAggregateNeedsAValueOfTheDatabase(): void
+    {
+        $value = 5;
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('An aggregate needs a single value');
+        $this->database->from(Order::class)->sum(static fn (Order $o) => $value);
+    }
+
     public function testCountAndAny(): void
     {
         $users = $this->database->from(User::class)->toList();

@@ -28,4 +28,5 @@ parameters:
         - tests/Fixtures/Untranslatable/BrokenQuery.php
         - tests/QueriesIntegrationTest.php
         - tests/RelationTranslationTest.php
+        - tests/SeveralColumnsIntegrationTest.php
         - tests/TranslationTest.php

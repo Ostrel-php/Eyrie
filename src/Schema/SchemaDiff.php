@@ -113,6 +113,16 @@ final class SchemaDiff
                 $lines[] = 'UNIQUE ('.self::columns($index['columns']).')';
             }
         }
+        foreach ($table->foreignKeys as $key) {
+            if (1 === \count($key['columns'])) {
+                continue; // in the definition of its column
+            }
+            if ($this->exists($key['table'])) {
+                $lines[] = self::foreignKey($key);
+            } else {
+                $this->deferred[] = self::addForeignKey($table, $key);
+            }
+        }
         $this->statements[] = $this->structure[] = \sprintf("CREATE TABLE \"%s\" (\n    %s\n);", $table->name, implode(",\n    ", $lines));
         foreach ($table->indexes as $index) {
             if (!$index['unique']) {
@@ -151,10 +161,12 @@ final class SchemaDiff
                 $this->statements[] = $index['sql'];
             }
         }
-        foreach (array_diff_key($table->foreignKeys, $added) as $column => $key) {
-            $current = $actual->foreignKeys[$column] ?? null;
-            if ([$current['table'] ?? null, $current['column'] ?? null] !== [$key['table'], $key['column']]) {
-                $this->statements[] = self::foreignKey($table, $column);
+        foreach ($table->foreignKeys as $key) {
+            if (1 === \count($key['columns']) && isset($added[array_key_first($key['columns'])])) {
+                continue; // in the definition of its column
+            }
+            if (!array_any($actual->foreignKeys, static fn (array $current) => $current['table'] === $key['table'] && $current['columns'] == $key['columns'])) { // in another order, it is the same key
+                $this->statements[] = self::addForeignKey($table, $key);
             }
         }
         foreach (array_diff_key($actual->columns, $table->columns) as $column) {
@@ -299,27 +311,42 @@ final class SchemaDiff
         if (\in_array(['columns' => [$column->name], 'unique' => true], $table->indexes, true)) {
             $sql .= ' UNIQUE';
         }
-        $key = $table->foreignKeys[$column->name] ?? null;
-        if (null !== $key) {
-            if (isset($this->actual[$key['table']]) || !isset($this->expected[$key['table']])) {
+        foreach ($table->foreignKeys as $key) {
+            if ([$column->name] !== array_keys($key['columns'])) {
+                continue;
+            }
+            if ($this->exists($key['table'])) {
                 $sql .= self::references($key);
             } else {
-                $this->deferred[] = self::foreignKey($table, $column->name);
+                $this->deferred[] = self::addForeignKey($table, $key);
             }
         }
 
         return $sql;
     }
 
-    private static function foreignKey(Table $table, string $column): string
+    /** Whether a foreign key can already refer to a table: the other ones are created later. */
+    private function exists(string $table): bool
     {
-        return \sprintf('ALTER TABLE "%s" ADD FOREIGN KEY ("%s")%s;', $table->name, $column, self::references($table->foreignKeys[$column]));
+        return isset($this->actual[$table]) || !isset($this->expected[$table]);
     }
 
-    /** @param array{table: string, column: string, cascade: bool} $key */
+    /** @param array{table: string, columns: non-empty-array<string, string>, cascade: bool} $key */
+    private static function addForeignKey(Table $table, array $key): string
+    {
+        return \sprintf('ALTER TABLE "%s" ADD %s;', $table->name, self::foreignKey($key));
+    }
+
+    /** @param array{table: string, columns: non-empty-array<string, string>, cascade: bool} $key */
+    private static function foreignKey(array $key): string
+    {
+        return 'FOREIGN KEY ('.self::columns(array_keys($key['columns'])).')'.self::references($key);
+    }
+
+    /** @param array{table: string, columns: non-empty-array<string, string>, cascade: bool} $key */
     private static function references(array $key): string
     {
-        return \sprintf(' REFERENCES "%s" ("%s")%s', $key['table'], $key['column'], $key['cascade'] ? ' ON DELETE CASCADE' : '');
+        return \sprintf(' REFERENCES "%s" (%s)%s', $key['table'], self::columns(array_values($key['columns'])), $key['cascade'] ? ' ON DELETE CASCADE' : '');
     }
 
     /** @param list<string> $columns */

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo dados
 description: Insira, atualize e exclua entidades, altere muitas linhas de uma vez, rastreie alterações e use transações.
-source_blob: 9f42722db83e
+source_blob: 5dc7af229862
 ---
 
 O Eyrie grava apenas o que você pede, quando você pede: não há nenhuma unit of work fazendo o flush de todas as entidades carregadas.
@@ -22,9 +22,10 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 `insert()`, `update()` e `delete()` recebem uma ou várias entidades.
 
 - Apenas as propriedades inicializadas são gravadas. Uma propriedade deixada não inicializada mantém o valor padrão do banco de dados na inserção e não é alterada na atualização.
-- Uma relação many-to-one é gravada como sua chave estrangeira, a partir da chave primária da entidade relacionada. Essa entidade deve ser inserida antes.
+- Uma relação many-to-one é escrita como sua chave estrangeira, a partir da chave primária da entidade relacionada. Essa entidade deve ser inserida antes, ou na mesma chamada.
 - As coleções não são gravadas: insira ou atualize cada entidade de uma coleção separadamente.
-- As entidades consecutivas da mesma classe são inseridas com uma única instrução: `$db->insert(...$countries)` insere 1.000 entidades em poucos milissegundos. Uma entidade pode ser informada depois daquela à qual faz referência, na mesma chamada.
+- A ordem dos argumentos não importa: `$db->insert($line, $order, $customer)` insere o cliente, o pedido e depois a linha, e `delete()` faz o contrário. Uma entidade que não é informada nunca é escrita, mesmo quando outra faz referência a ela: `$db->insert($order, ...$order->lines)`.
+- As entidades de uma classe são inseridas com uma única instrução: `$db->insert(...$countries)` insere 1.000 entidades em poucos milissegundos.
 
 Um id gerado pelo banco de dados pode ser declarado sem argumento no construtor, com a visibilidade assimétrica do PHP 8.4: ele pode ser lido em qualquer lugar, e apenas o Eyrie o atribui.
 

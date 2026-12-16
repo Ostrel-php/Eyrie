@@ -12,7 +12,7 @@ The type of a property tells how it is stored. Nothing is registered, and no typ
 | `\DateTimeImmutable`, `\DateTime`, and the classes extending them, such as `CarbonImmutable` | `TIMESTAMPTZ` |
 | `array` | `JSONB` |
 | a class with `fromString()` and `__toString()`, such as `Uuid` | `TEXT` |
-| a class with `#[ValueObject]` | the type given to its factory |
+| a class with `#[ValueObject]` | the type given to its factory, or one column for each property ([below](#several-columns)) |
 
 `#[Column(type: '...')]` chooses another column type, such as `uuid` for a `Uuid`. A property with any other type is refused when its entity is first used.
 
@@ -83,4 +83,47 @@ $db->from(Product::class)->where(fn(Product $p) => $p->price > $limit)->toList()
 $db->from(Product::class)->where(fn(Product $p) => $p->id == $uuid)->first();
 ```
 
-The database compares values, where `===` compares the identity of two objects in PHP: write `==` when the closure must also work in memory. A value spread over several columns, such as an amount and its currency, is not supported.
+The database compares values, where `===` compares the identity of two objects in PHP: write `==` when the closure must also work in memory.
+
+### Several columns
+
+Without argument, `#[ValueObject]` stores each property of the class in its own column:
+
+```php
+#[ValueObject]
+final readonly class Price
+{
+    public function __construct(public int $amount, public Currency $currency)
+    {
+    }
+}
+
+#[Entity(table: 'orders')]
+final class Order
+{
+    public private(set) int $id;
+
+    public function __construct(
+        public Price $total,         // total_amount, total_currency
+        public Address $billing,     // billing_street, billing_city
+        public ?Address $shipping,   // shipping_street, shipping_city
+    ) {
+    }
+}
+```
+
+The queries read its properties without a join, and compare, select or update the whole object:
+
+```php
+$db->from(Order::class)->where(fn(Order $o) => $o->total->amount > 100 && $o->shipping?->city === 'Paris');
+$db->from(Order::class)->where(fn(Order $o) => $o->total == $price);
+$db->from(Order::class)->select(fn(Order $o) => $o->total)->toList();   // a list of Price
+$db->from(Order::class)->update(fn(Order $o) => ['total' => new Price($o->total->amount * 2, $o->total->currency)]);
+```
+
+- **Names:** `#[Column(name: '...')]` inside the value object changes the end of the name of the column. On the property of the entity, it changes the start, and an empty name removes it.
+- **Null:** `?Address` is null when the columns of its required properties are. At least one property must be required.
+- **Content:** a value object can hold other ones, and no entity: store the code of a country, or keep the relation in the entity.
+- **Comparisons:** the whole object is compared with `==` and `!=`. To sort, group or aggregate, name a property: `orderBy(fn(Order $o) => $o->total->amount)`. For a list, write `array_any($prices, fn(Price $p) => $o->total == $p)`.
+- **Indexes:** `#[Index]` on the property takes all its columns, and `#[Index('shipping.city')]` on the class takes one of them.
+- **New values:** in `update()`, the parameters of the constructor must have the names of the properties.

@@ -60,5 +60,5 @@ Without element, `array_any()` is false and `array_all()` true, as in PHP.
 - PHP compares two objects with `===` by identity, and the database by value. `==` on value objects and the primary key of an entity is what the query means.
 - The keys of a JSON column are read with a function of the application ([ADR 0017](0017-database-functions-and-triggers.md)): `#[SqlFunction(expression: '{0} ->> {1}')]`.
 - An empty PHP array is saved as `[]`, not `{}`.
-- A value object spread over several columns, such as an amount and its currency, is not supported.
+- A value object spread over several columns, such as an amount and its currency, came with [ADR 0021](0021-properties-of-several-columns.md).
 - PostgreSQL arrays, such as `TEXT[]`, are not supported: `JSONB` holds the same lists.

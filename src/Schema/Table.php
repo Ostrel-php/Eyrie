@@ -25,7 +25,7 @@ final class Table
     public array $existing = [];
     /** Name of the constraint of the primary key in the database. */
     public ?string $primaryKeyName = null;
-    /** @var array<string, array{table: string, column: string, cascade: bool}> by column; cascade deletes the rows with their target */
+    /** @var list<array{table: string, columns: non-empty-array<string, string>, cascade: bool}> the columns of the target by column; cascade deletes the rows with their target */
     public array $foreignKeys = [];
     /** @var array<string, string> CREATE TRIGGER statements, by name */
     public array $triggers = [];
@@ -53,7 +53,8 @@ final class Table
     /** Removes a column, with its foreign key and the indexes using it. */
     public function forget(string $column): void
     {
-        unset($this->columns[$column], $this->foreignKeys[$column]);
+        unset($this->columns[$column]);
+        $this->foreignKeys = array_values(array_filter($this->foreignKeys, static fn (array $key) => !isset($key['columns'][$column])));
         $this->indexes = array_values(array_filter($this->indexes, static fn (array $index) => !\in_array($column, $index['columns'], true)));
         $this->customIndexes = array_filter($this->customIndexes, static fn (array $index) => !\in_array($column, $index['columns'], true));
     }

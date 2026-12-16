@@ -2,6 +2,23 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Value objects of several columns:** `#[ValueObject]` without argument stores each property in its own column, such as an amount and its currency, or an address. Queries read its properties, and compare, select and update the whole object (ADR 0021).
+- **Relations to an entity with a composite primary key:** `public OrderLine $line` has a column for each one of the key. `#[ForeignKey(['order' => 'order_id', 'product' => 'product_id'])]` names them, and two relations can share one, such as a `tenant_id`.
+- **`insert()` sorts the entities:** each one is inserted after the ones it refers to, whatever the order of the arguments, with one statement for each class. `delete()` does the opposite.
+
+### Changed
+
+- **Breaking:** `#[ValueObject]` without argument stored a class with `fromString()` and `__toString()` in one column. Such a class needs no attribute: remove it.
+- The primary keys given by `insert()` follow its new order. An entity given twice is written once.
+
+### Fixed
+
+- An aggregate of a value that does not depend on the entity, `sum(fn(Order $o) => $x)`, produced invalid SQL: it is refused.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

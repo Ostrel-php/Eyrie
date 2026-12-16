@@ -139,11 +139,11 @@ See [ADR 0020](adr/0020-code-tools.md):
 
 ## Version 0.9.0: properties of several columns
 
-Planned, see [ADR 0021](adr/0021-properties-of-several-columns.md):
+See [ADR 0021](adr/0021-properties-of-several-columns.md):
 
-- [ ] Value objects of several columns, such as an amount and its currency or an address
-- [ ] Relations to an entity with a composite primary key
-- [ ] `insert()` sorts the entities by their relations, and `delete()` in the other direction
+- [x] Value objects of several columns, such as an amount and its currency or an address
+- [x] Relations to an entity with a composite primary key
+- [x] `insert()` sorts the entities by their relations, and `delete()` in the other direction
 
 ## Version 1.0.0
 
@@ -151,8 +151,8 @@ Planned, see [ADR 0021](adr/0021-properties-of-several-columns.md):
 
 ## Known limits
 
-- No relation refers to an entity with a composite primary key ([ADR 0009](adr/0009-relations.md))
-- Value objects spread over several columns, and PostgreSQL arrays ([ADR 0018](adr/0018-property-types-and-references.md))
+- A relation in a value object, and a many-to-many relation to an entity with a composite primary key ([ADR 0021](adr/0021-properties-of-several-columns.md))
+- PostgreSQL arrays: `JSONB` holds the same lists ([ADR 0018](adr/0018-property-types-and-references.md))
 - Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure. PHPStan reports them, PHP-CS-Fixer and Rector separate them ([ADR 0020](adr/0020-code-tools.md))
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
 
