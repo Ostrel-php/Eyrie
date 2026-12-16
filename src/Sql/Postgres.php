@@ -49,9 +49,9 @@ final class Postgres implements Dialect
         return $phpType;
     }
 
-    public function json(): string
+    public function json(string $sql, bool $negated): string
     {
-        return '?';
+        return $sql.($negated ? ' <> ?' : ' = ?');
     }
 
     /** PostgreSQL reads an offset such as +02:00 the other way round, as POSIX does. */
@@ -129,7 +129,7 @@ final class Postgres implements Dialect
         return intdiv($this->maxParameters(), max(1, $columns));
     }
 
-    public function returns(): bool
+    public function returns(string $statement): bool
     {
         return true;
     }

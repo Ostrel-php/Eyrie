@@ -15,7 +15,7 @@ use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 
 /**
- * Expression tree -> SQL of MySQL, in the session of Mysql::connect().
+ * Expression tree -> SQL of MySQL and MariaDB, in the session of Mysql::connect().
  *
  * @phpstan-import-type Parts from SqlTranslator
  *
@@ -23,6 +23,13 @@ use Eyrie\Mapping\Metadata;
  */
 final class MysqlTranslator extends SqlTranslator
 {
+    protected const string DOUBLE = 'DOUBLE';
+
+    public function __construct(Metadata|array $root, private readonly Mysql $dialect)
+    {
+        parent::__construct($root);
+    }
+
     /** The letters of format() for DATE_FORMAT(). */
     private const array LETTERS = [
         'd' => '%d', 'D' => '%a', 'j' => '%e', 'l' => '%W', 'W' => '%v', 'F' => '%M', 'm' => '%m', 'M' => '%b', 'n' => '%c', 'o' => '%x',
@@ -64,7 +71,7 @@ final class MysqlTranslator extends SqlTranslator
     {
         $type = $this->type($n);
 
-        return null === $type ? null : new Mysql()->type($type, $this->localType($n));
+        return null === $type ? null : $this->dialect->type($type, $this->localType($n));
     }
 
     protected function same(string|array $left, string|array $right, bool $negated): array
@@ -202,6 +209,6 @@ final class MysqlTranslator extends SqlTranslator
     {
         $parts = parent::databaseFunction($n);
 
-        return 'string' === $n->type ? self::merge('(', $parts, ' COLLATE '.Mysql::COLLATION.')') : $parts;
+        return 'string' === $n->type ? self::merge('(', $parts, ' COLLATE '.$this->dialect->collation().')') : $parts;
     }
 }

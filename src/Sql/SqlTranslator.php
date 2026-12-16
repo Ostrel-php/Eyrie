@@ -59,6 +59,8 @@ class SqlTranslator
         Op::Mod->name => ' % ', Op::Concat->name => ' || ',
     ];
 
+    protected const string DOUBLE = 'DOUBLE PRECISION';
+
     private const array FUNCTIONS = [
         'lower' => 'LOWER', 'upper' => 'UPPER', 'abs' => 'ABS', 'sqrt' => 'SQRT',
         'length' => 'CHAR_LENGTH', 'byteLength' => 'OCTET_LENGTH',
@@ -415,7 +417,7 @@ class SqlTranslator
         }
         if (Op::Div === $n->op) {
             // PHP: 7 / 2 is 3.5; SQL: integer division, 3. Divide as floating point numbers, as PHP does.
-            return self::merge('(CAST(', $this->expression($n->left), ' AS DOUBLE PRECISION) / ', $this->expression($n->right), ')');
+            return self::merge('(CAST(', $this->expression($n->left), ' AS '.static::DOUBLE.') / ', $this->expression($n->right), ')');
         }
         if (Op::And === $n->op || Op::Or === $n->op) {
             foreach ([[$n->left, $n->right], [$n->right, $n->left]] as [$local, $other]) {

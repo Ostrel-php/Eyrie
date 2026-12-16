@@ -35,7 +35,7 @@ final class QueriesIntegrationTest extends TestCase
     public function testResultsAreReadByBatches(): void
     {
         $this->database->transaction(function (Database $db): void {
-            self::isMysql() && $db->pdo->exec('SET SESSION cte_max_recursion_depth = 10000');
+            self::isMysql() && $db->pdo->exec(self::isMariadb() ? 'SET SESSION max_recursive_iterations = 10000' : 'SET SESSION cte_max_recursion_depth = 10000');
             $db->pdo->exec('CREATE '.(self::isMysql() ? 'TEMPORARY' : 'TEMP').' TABLE countries '.(self::isPostgres() ? 'ON COMMIT DROP ' : '').'AS WITH RECURSIVE s (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2500) SELECT i AS id, CAST(i AS '.(self::isMysql() ? 'CHAR' : 'TEXT').") AS code, 'c' || i AS name FROM s");
             $max = 2400;
             $query = $db->from(Country::class)->where(static fn (Country $c) => $c->id <= $max)->orderBy(static fn (Country $c) => $c->id);
@@ -189,7 +189,7 @@ final class QueriesIntegrationTest extends TestCase
         $big = $this->database->from(Order::class)->where(static fn (Order $o) => $o->amount > 100);
         $users = $this->database->from(User::class);
 
-        $subquery = self::isSqlite()
+        $subquery = self::isSqlite() || self::isMariadb()
             ? '(WITH q (v) AS (SELECT t0."user_id" FROM "orders" t0 WHERE (t0."amount" > 100)) SELECT * FROM q) AS q'
             : '(SELECT t0."user_id" FROM "orders" t0 WHERE (t0."amount" > 100)) AS q (v)';
         self::assertStringContainsString("(t0.\"id\" IN (SELECT v FROM $subquery WHERE v IS NOT NULL))", $users->where(static fn (User $u) => \in_array($u->id, $big->select(static fn (Order $o) => $o->user->id)->toList(), true))->toSql()[0]);

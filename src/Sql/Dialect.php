@@ -22,7 +22,7 @@ use Eyrie\Mapping\Metadata;
  */
 interface Dialect
 {
-    /** The name of the PDO driver. */
+    /** The name of the PDO driver, or `mariadb`, which has the one of MySQL. */
     public function driver(): string;
 
     /**
@@ -52,8 +52,8 @@ interface Dialect
     /** The type that reads a value into a property: see Converter::fromDb(). */
     public function type(string $phpType, ?string $sqlType): string;
 
-    /** The parameter compared with a JSON column. */
-    public function json(): string;
+    /** A JSON column compared with a parameter. */
+    public function json(string $sql, bool $negated): string;
 
     /** The name of a time zone of PHP, as the database reads it. */
     public function zone(\DateTimeZone $zone): string;
@@ -118,8 +118,8 @@ interface Dialect
     /** The number of rows inserted at once by a statement that gives their keys. */
     public function insertedRows(int $columns): int;
 
-    /** Whether INSERT and UPDATE return the columns that the database computed. */
-    public function returns(): bool;
+    /** Whether a statement, `INSERT` or `UPDATE`, returns the columns that the database computed. */
+    public function returns(string $statement): bool;
 
     /** What follows INSERT INTO for a row of default values. */
     public function defaults(): string;

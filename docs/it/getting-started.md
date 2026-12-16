@@ -1,7 +1,7 @@
 ---
 title: Per iniziare
 description: Mappa un'entità e scrivi una prima query con Eyrie.
-source_blob: 50f5a64bfdd0
+source_blob: 5427d7ab6af2
 ---
 
 Questa pagina installa Eyrie, mappa una classe su una tabella, poi la interroga.
@@ -13,7 +13,7 @@ Eyrie è nelle sue versioni 0.x: la sua API può cambiare tra due versioni minor
 ## Requisiti
 
 - PHP 8.4.28 o superiore sul ramo 8.4, 8.5.13 o superiore sul ramo 8.5, oppure PHP 8.6
-- PostgreSQL con l'estensione `pdo_pgsql`, [MySQL](guides/mysql.md) 8.4 con `pdo_mysql`, o [SQLite](guides/sqlite.md) 3.40 con `pdo_sqlite`
+- PostgreSQL con l'estensione `pdo_pgsql`, [MySQL](guides/mysql.md) 8.4 o MariaDB 10.11 con `pdo_mysql`, o [SQLite](guides/sqlite.md) 3.40 con `pdo_sqlite`
 - L'estensione `mbstring`
 
 ## Installazione

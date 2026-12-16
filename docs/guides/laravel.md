@@ -7,7 +7,7 @@ Eyrie ships a service provider for Laravel 13. Laravel discovers it when the pac
 
 ## Configuration
 
-Eyrie uses the database connection of `config/database.php`, which must be a `pgsql`, [`mysql`](mysql.md) or [`sqlite`](sqlite.md) connection: the default one, or the one named by `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` sets a URL instead.
+Eyrie uses the database connection of `config/database.php`, which must be a `pgsql`, [`mysql`](mysql.md), `mariadb` or [`sqlite`](sqlite.md) connection: the default one, or the one named by `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` sets a URL instead.
 
 To change the other settings, publish the configuration:
 

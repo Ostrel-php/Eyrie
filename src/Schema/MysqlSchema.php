@@ -12,11 +12,12 @@ namespace Eyrie\Schema;
 
 use Eyrie\Database;
 use Eyrie\Exception\MappingException;
+use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
 
 /**
- * The tables of the entities on MySQL: created, or compared with the ones of a database. MySQL writes the expected columns
- * itself, in a temporary table: both tables are then described in the same way, with their default values as SQL.
+ * The tables of the entities on MySQL or MariaDB: created, or compared with the ones of a database. The database writes the
+ * expected columns itself, in a temporary table: both tables are then described in the same way, with their default values as SQL.
  *
  * @phpstan-type Definition array{type: string, collation: ?string, nullable: bool, default: ?string, extra: string, comment: string, generated: ?string}
  * @phpstan-type ForeignKey array{table: string, columns: non-empty-array<string, string>, cascade: bool}
@@ -25,13 +26,20 @@ use Eyrie\Sql\Mysql;
  */
 final readonly class MysqlSchema
 {
-    private const string OPTIONS = 'DEFAULT CHARACTER SET utf8mb4 COLLATE '.Mysql::COLLATION;
     private const string TEMPORARY = 'eyrie_expected';
     /** The longest name of an index. */
     private const int NAME = 64;
 
+    private Mysql $dialect;
+
     public function __construct(private Database $db)
     {
+        $this->dialect = $db->dialect instanceof Mysql ? $db->dialect : throw new \LogicException('The connection is not the one of MySQL or MariaDB');
+    }
+
+    private function options(): string
+    {
+        return 'DEFAULT CHARACTER SET utf8mb4 COLLATE '.$this->dialect->collation();
     }
 
     /**
@@ -42,15 +50,15 @@ final readonly class MysqlSchema
      *
      * @return list<string>
      */
-    public static function create(iterable $tables, array $existing = []): array
+    public function create(iterable $tables, array $existing = []): array
     {
         $statements = $keys = [];
         foreach ($tables as $table) {
-            SqliteSchema::numberKeys($table, 'MySQL');
-            $lines = array_map(static fn (Column $column) => self::column($table, $column, $existing), array_values($table->columns));
+            SqliteSchema::numberKeys($table, $this->dialect->name());
+            $lines = array_map(fn (Column $column) => $this->column($table, $column, $existing), array_values($table->columns));
             $lines[] = 'PRIMARY KEY ('.self::columns($table->primaryKey).')';
-            $statements[] = \sprintf("CREATE TABLE `%s` (\n    %s\n) %s;", $table->name, implode(",\n    ", $lines), self::OPTIONS);
-            array_push($statements, ...array_values(self::indexes($table)));
+            $statements[] = \sprintf("CREATE TABLE `%s` (\n    %s\n) %s;", $table->name, implode(",\n    ", $lines), $this->options());
+            array_push($statements, ...array_values($this->indexes($table)));
             array_push($keys, ...array_map(static fn (array $key) => self::foreignKey($table->name, $key), $table->foreignKeys));
         }
 
@@ -87,18 +95,18 @@ final readonly class MysqlSchema
                     $table->forget($column);
                 }
             }
-            SqliteSchema::numberKeys($table, 'MySQL');
+            SqliteSchema::numberKeys($table, $this->dialect->name());
             foreach (array_intersect_key($table->columns, $definitions[$name] ?? []) as $column => $definition) {
-                if (self::accepts($table, $definition, $definitions[$name][$column]['type'])) {
+                if ($this->accepts($table, $definition, $definitions[$name][$column]['type'])) {
                     // its collation is the one that it is about to have
-                    $types["$name.$column"] = ['type' => $definitions[$name][$column]['type'], 'collation' => self::type($table, $definition)[1]];
+                    $types["$name.$column"] = ['type' => $definitions[$name][$column]['type'], 'collation' => $this->type($table, $definition)[1]];
                 }
             }
         }
         foreach (array_intersect_key($expected, $actual) as $name => $table) {
             $this->alter($table, $actual[$name], $definitions[$name], $types, $required, $keys);
         }
-        $new = self::create(array_diff_key($expected, $actual), $types);
+        $new = $this->create(array_diff_key($expected, $actual), $types);
         foreach ($actual as $name => $table) {
             foreach (array_keys($table->columns) as $column) {
                 if ($ignored($name, $column)) {
@@ -106,7 +114,7 @@ final readonly class MysqlSchema
                 }
             }
         }
-        $diff = new SchemaDiff(array_map(self::typed(...), $actual), array_map(self::typed(...), $expected), $created, $history);
+        $diff = new SchemaDiff(array_map($this->typed(...), $actual), array_map($this->typed(...), $expected), $created, $history);
 
         return [
             'required' => [...$required, ...$new, ...$keys],
@@ -133,10 +141,10 @@ final readonly class MysqlSchema
     {
         $expected = $this->expected($table, $types);
         foreach ($table->columns as $name => $column) {
-            $sql = self::column($table, $column, $types, true);
+            $sql = $this->column($table, $column, $types, true);
             if (!isset($actual[$name])) {
                 $note = !$column->nullable && null === $column->default && !$column->identity && null === $column->generated
-                    ? "-- MySQL writes an empty value in the rows of `{$table->name}`: give them one with a DEFAULT, or let it be null, then UPDATE and change it.\n"
+                    ? "-- {$this->dialect->name()} writes an empty value in the rows of `{$table->name}`: give them one with a DEFAULT, or let it be null, then UPDATE and change it.\n"
                     : '';
                 $statements[] = \sprintf('%sALTER TABLE `%s` ADD COLUMN %s;', $note, $table->name, $sql);
                 continue;
@@ -148,7 +156,7 @@ final readonly class MysqlSchema
         } elseif ([] !== array_diff($current->primaryKey, $table->primaryKey) || [] !== array_diff($table->primaryKey, $current->primaryKey)) { // in another order, it is the same key
             $statements[] = \sprintf("-- The primary key of `%s` was (%s): drop the foreign keys that refer to it first.\n-- ALTER TABLE `%1\$s` DROP PRIMARY KEY, ADD PRIMARY KEY (%s);", $table->name, self::columns($current->primaryKey), self::columns($table->primaryKey));
         }
-        foreach (self::indexes($table) as $name => $sql) {
+        foreach ($this->indexes($table) as $name => $sql) {
             $index = array_find($table->indexes, static fn (array $index) => self::name($table, $index) === $name);
             if (null === $index ? !$current->hasCustomIndex($name) : !$current->hasIndex($index['columns'], $index['unique'])) {
                 $statements[] = $sql;
@@ -168,7 +176,7 @@ final readonly class MysqlSchema
      */
     private function change(Table $table, Column $column, array $expected, array $actual, array &$statements): void
     {
-        $accepted = self::accepts($table, $column, $actual['type']);
+        $accepted = $this->accepts($table, $column, $actual['type']);
         $isComputed = $expected['generated'] !== $actual['generated'];
         if ($accepted && $expected['nullable'] === $actual['nullable'] && !$isComputed
             && (null === $expected['collation'] || null === $actual['collation'] || $expected['collation'] === $actual['collation'])
@@ -179,7 +187,7 @@ final readonly class MysqlSchema
         $name = "`{$column->name}`";
         $alter = "ALTER TABLE `{$table->name}` ";
         if ($isComputed) {
-            $sql = $alter."DROP COLUMN $name, ADD COLUMN ".self::column($table, $column, [], true).';';
+            $sql = $alter."DROP COLUMN $name, ADD COLUMN ".$this->column($table, $column, [], true).';';
             // computed again from the other columns: nothing is lost
             $statements[] = null !== $actual['generated'] && null !== $expected['generated'] ? $sql : "-- `{$table->name}`.$name changes whether it is computed: this loses its current values.\n-- $sql";
 
@@ -228,11 +236,13 @@ final readonly class MysqlSchema
     }
 
     /** Whether a column of the database can hold the values of an entity. */
-    private static function accepts(Table $table, Column $column, string $actual): bool
+    private function accepts(Table $table, Column $column, string $actual): bool
     {
-        $expected = self::type($table, $column)[0];
+        $expected = $this->type($table, $column)[0];
         $accepted = match (true) {
             $expected === $actual => true,
+            'uuid' === $actual && 'uuid' === ColumnType::base($column->type) => true, // MariaDB has this type
+            'json' === $expected && 'longtext' === $actual => $this->dialect instanceof Mariadb, // without the check that it is valid
             [] === $column->compatible => false, // the type is given by #[Column]
             'bigint' === $expected => '/^((small|medium)?int)( unsigned)?$|^tinyint/',
             'longtext' === $expected, 'varchar(255)' === $expected => '/char|text|^enum/',
@@ -249,7 +259,7 @@ final readonly class MysqlSchema
      *
      * @return array{string, ?string}
      */
-    private static function type(Table $table, Column $column): array
+    private function type(Table $table, Column $column): array
     {
         [$type, $collation] = 1 === preg_match('/^(.*?) collate "?(\w+)"?$/i', $column->type, $m) ? [ColumnType::normalize($m[1]), $m[2]] : [$column->type, null];
         $size = 1 === preg_match('/\(([^)]*)\)/', $type, $m) ? $m[1] : null;
@@ -265,7 +275,7 @@ final readonly class MysqlSchema
             'text' => $indexed ? 'varchar(255)' : 'longtext', // an index needs a size
             'character varying' => $sized('varchar', '255'),
             'character' => $sized('char', '1'),
-            'uuid' => 'char(36)',
+            'uuid' => 'char(36)', // the type UUID of MariaDB refuses the identifiers that do not follow its standard, such as a ULID
             'jsonb' => 'json',
             'timestamp with time zone', 'timestamp without time zone' => $sized('datetime', '6'),
             'time without time zone', 'time with time zone' => $sized('time', '6'),
@@ -278,26 +288,26 @@ final readonly class MysqlSchema
      * @param array<string, array{type: string, collation: ?string}> $existing see create()
      * @param bool                                                   $alone    added to a table that may have another collation
      */
-    private static function column(Table $table, Column $column, array $existing, bool $alone = false): string
+    private function column(Table $table, Column $column, array $existing, bool $alone = false): string
     {
-        [$type, $collation] = self::type($table, $column);
+        [$type, $collation] = $this->type($table, $column);
         $key = array_find($table->foreignKeys, static fn (array $key) => isset($key['columns'][$column->name]));
         $target = null === $key ? null : $existing[$key['table'].'.'.$key['columns'][$column->name]] ?? null;
         if (null !== $target) {
-            ['type' => $type, 'collation' => $collation] = $target; // MySQL wants the same type on both sides
+            ['type' => $type, 'collation' => $collation] = $target; // both sides must have the same type
         }
         $isText = 1 === preg_match('/char|text/', $type);
-        $collation ??= $alone && $isText ? Mysql::COLLATION : null;
+        $collation ??= $alone && $isText ? $this->dialect->collation() : null;
 
         return "`{$column->name}` ".strtoupper($type)
             .(null === $collation || !$isText ? '' : " COLLATE $collation")
             .(null === $column->generated ? '' : " GENERATED ALWAYS AS ({$column->generated}) STORED")
-            .($column->nullable ? ' NULL' : ' NOT NULL')
+            .(null !== $column->generated && $this->dialect instanceof Mariadb ? '' : ($column->nullable ? ' NULL' : ' NOT NULL')) // MariaDB computes it alone
             .($column->identity ? ' AUTO_INCREMENT' : '')
-            .(null === $column->default ? '' : ' DEFAULT '.self::default($column->default, $type));
+            .(null === $column->default ? '' : ' DEFAULT '.$this->default($column->default, $type));
     }
 
-    private static function default(string $default, string $type): string
+    private function default(string $default, string $type): string
     {
         if (\in_array(strtolower($default), ['now()', 'current_timestamp'], true)) {
             $precision = 1 === preg_match('/\((\d)\)/', $type, $m) ? "($m[1])" : '';
@@ -317,7 +327,7 @@ final readonly class MysqlSchema
     }
 
     /** @return array<string, string> the statements creating the indexes, by name */
-    private static function indexes(Table $table): array
+    private function indexes(Table $table): array
     {
         $indexes = [];
         foreach ($table->indexes as $index) {
@@ -326,7 +336,10 @@ final readonly class MysqlSchema
         }
         foreach ($table->customIndexes as $name => ['sql' => $sql]) {
             if (1 !== preg_match('/^CREATE (UNIQUE )?INDEX "[^"]+" ON "[^"]+" (?:USING (\w+) )?\((.*?)\)(?: WHERE (.*))?;$/s', $sql, $m) || '' !== $m[2] || isset($m[4])) {
-                throw new MappingException(\sprintf('An index of the table "%s" has the option "%s", which MySQL does not have', $table->name, '' === ($m[2] ?? '') ? 'where' : 'using'));
+                throw new MappingException(\sprintf('An index of the table "%s" has the option "%s", which %s does not have', $table->name, '' === ($m[2] ?? '') ? 'where' : 'using', $this->dialect->name()));
+            }
+            if ($this->dialect instanceof Mariadb) {
+                throw new MappingException(\sprintf('MariaDB has no index on an expression, such as "%s" in the table "%s": give the expression to a property, with #[Generated], and index this property', $m[3], $table->name));
             }
             $indexes[$name] = \sprintf('CREATE %sINDEX `%s` ON `%s` (%s);', $m[1], $name, $table->name, implode(', ', array_map(static fn (string $item) => 1 === preg_match('/^\w+$/', $item) ? "`$item`" : "($item)", self::items($m[3]))));
         }
@@ -368,7 +381,7 @@ final readonly class MysqlSchema
     }
 
     /**
-     * The columns of an entity as MySQL describes them.
+     * The columns of an entity as the database describes them.
      *
      * @param array<string, array{type: string, collation: ?string}> $types see create()
      *
@@ -376,10 +389,10 @@ final readonly class MysqlSchema
      */
     private function expected(Table $table, array $types): array
     {
-        $lines = array_map(static fn (Column $column) => self::column($table, $column, $types), array_values($table->columns));
+        $lines = array_map(fn (Column $column) => $this->column($table, $column, $types), array_values($table->columns));
         $lines[] = 'PRIMARY KEY ('.self::columns($table->primaryKey).')';
         $this->db->pdo->exec('DROP TEMPORARY TABLE IF EXISTS `'.self::TEMPORARY.'`');
-        $this->db->pdo->exec(\sprintf('CREATE TEMPORARY TABLE `%s` (%s) %s', self::TEMPORARY, implode(', ', $lines), self::OPTIONS));
+        $this->db->pdo->exec(\sprintf('CREATE TEMPORARY TABLE `%s` (%s) %s', self::TEMPORARY, implode(', ', $lines), $this->options()));
         try {
             return $this->definitions(self::TEMPORARY);
         } finally {
@@ -395,11 +408,13 @@ final readonly class MysqlSchema
         $definitions = [];
         foreach ($this->db->fetchAll("SHOW FULL COLUMNS FROM `$table`", []) as [$name, $type, $collation, $null, , , $extra, , $comment]) {
             $extra = strtolower((string) $extra);
+            $isJson = str_contains($create, "CHECK (json_valid(`$name`))") || str_contains($create, "CHECK (json_valid(\"$name\"))");
             $isGenerated = 1 === preg_match('/\b(stored|virtual) generated\b/', $extra);
             preg_match('/^\s*["`]'.preg_quote((string) $name, '/').'["`] .*? GENERATED ALWAYS AS \((.*)\) (?:STORED|VIRTUAL)/m', $create, $m);
             $definitions[(string) $name] = [
-                'type' => (string) $type,
-                'collation' => null === $collation ? null : (string) $collation,
+                // MariaDB gives the integers a width, and a JSON column the type of the text that it is
+                'type' => $isJson ? 'json' : (string) preg_replace('/^((?:small|medium|big)?int|tinyint(?!\(1\)))\(\d+\)/', '$1', (string) $type),
+                'collation' => null === $collation || $isJson ? null : (string) $collation,
                 'nullable' => 'YES' === $null,
                 'default' => self::written($create, (string) $name),
                 'extra' => $extra,
@@ -418,7 +433,7 @@ final readonly class MysqlSchema
         preg_match('/^\s*["`]'.preg_quote($column, '/').'["`] (.*?),?$/m', $create, $m);
         $definition = (string) preg_replace("/ COMMENT $text$/", '', $m[1] ?? '');
 
-        return 1 === preg_match("/ DEFAULT (?<value>(?<group>\((?:[^()']++|$text|(?&group))*\))|$text|\S+)/", $definition, $m) && 'NULL' !== $m['value'] ? $m['value'] : null;
+        return 1 === preg_match("/ DEFAULT (?<value>\w*(?<group>\((?:[^()']++|$text|(?&group))*\))|$text|\S+)/", $definition, $m) && 'NULL' !== $m['value'] ? $m['value'] : null;
     }
 
     /** @param array<string, Definition> $definitions */
@@ -457,11 +472,11 @@ final readonly class MysqlSchema
     }
 
     /** A table whose columns have the family of their type, to recognize a renamed one. */
-    private static function typed(Table $table): Table
+    private function typed(Table $table): Table
     {
         $typed = clone $table;
-        $typed->columns = array_map(static function (Column $column) use ($table): Column {
-            $type = self::type($table, $column)[0];
+        $typed->columns = array_map(function (Column $column) use ($table): Column {
+            $type = $this->type($table, $column)[0];
             $type = match (true) {
                 1 === preg_match('/int/', $type) => 'INTEGER',
                 1 === preg_match('/char|text|enum/', $type) => 'TEXT',

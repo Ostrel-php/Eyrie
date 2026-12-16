@@ -41,10 +41,18 @@ final class ConnectionFactoryTest extends TestCase
         }
     }
 
+    public function testTheDriverComesFromTheUrl(): void
+    {
+        self::assertSame(['pgsql', 'mysql', 'mariadb', 'mariadb', 'mysql'], array_map(ConnectionFactory::driver(...), [
+            'postgresql://app@db/app?serverVersion=18', 'mysql://app@db/app?serverVersion=8.4.13&charset=utf8mb4', 'mariadb://app@db/app',
+            'mysql://app@db/app?charset=utf8mb4&serverVersion=10.11.2-MariaDB', 'mysql://mariadb@db/mariadb?serverVersion=9.7',
+        ]));
+    }
+
     public function testAnotherDatabaseIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL and SQLite');
-        ConnectionFactory::fromUrl('mariadb://root@localhost/app');
+        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite');
+        ConnectionFactory::fromUrl('oracle://root@localhost/app');
     }
 }

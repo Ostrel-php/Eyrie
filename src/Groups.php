@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Sql\Mysql;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -136,7 +137,7 @@ final class Groups
         [$sql, $params, $plan, $slots, $keyType] = ($this->rows)();
         $dialect = $this->db->dialect;
         $order = '';
-        if ([] !== $this->wheres || [] !== $this->orders || 'mysql' === $dialect->driver()) { // MySQL cannot set apart the null of a column given by its position
+        if ([] !== $this->wheres || [] !== $this->orders || $dialect instanceof Mysql) { // MySQL cannot set apart the null of a column given by its position
             // the results are named, so that each aggregate is written once, with its parameters
             $results = SqlTranslator::results($plan, $keyType);
             $columns = 1 + \count(array_filter($plan['args'], static fn (array $argument) => 'c' === $argument[0]));

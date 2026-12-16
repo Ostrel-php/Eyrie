@@ -74,7 +74,7 @@ final class EyrieServiceProvider extends ServiceProvider
 
         return match (true) {
             \is_string($connection) => ConnectionFactory::driver($connection),
-            'sqlite' === ($connection['driver'] ?? null), 'mysql' === ($connection['driver'] ?? null) => $connection['driver'],
+            \in_array($connection['driver'] ?? null, ['mysql', 'mariadb', 'sqlite'], true) => $connection['driver'],
             default => 'pgsql',
         };
     }
@@ -101,14 +101,14 @@ final class EyrieServiceProvider extends ServiceProvider
             return ConnectionFactory::fromUrl($connection, $persistent);
         }
         $driver = $connection['driver'] ?? null;
-        if ('pgsql' !== $driver && 'mysql' !== $driver && 'sqlite' !== $driver) {
-            throw new \InvalidArgumentException('Eyrie supports PostgreSQL, MySQL and SQLite: set eyrie.url, or eyrie.connection to a pgsql, mysql or sqlite connection');
+        if (!\in_array($driver, ['pgsql', 'mysql', 'mariadb', 'sqlite'], true)) {
+            throw new \InvalidArgumentException('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite: set eyrie.url, or eyrie.connection to a pgsql, mysql, mariadb or sqlite connection');
         }
 
         return ConnectionFactory::fromParameters([
             'driver' => $driver,
             'host' => \is_string($connection['host'] ?? null) ? $connection['host'] : 'localhost',
-            'port' => \is_int($connection['port'] ?? null) || \is_string($connection['port'] ?? null) ? $connection['port'] : ('mysql' === $driver ? 3306 : 5432),
+            'port' => \is_int($connection['port'] ?? null) || \is_string($connection['port'] ?? null) ? $connection['port'] : ('pgsql' === $driver ? 5432 : 3306),
             'database' => \is_string($connection['database'] ?? null) ? $connection['database'] : '',
             'username' => \is_string($connection['username'] ?? null) ? $connection['username'] : null,
             'password' => \is_string($connection['password'] ?? null) ? $connection['password'] : null,

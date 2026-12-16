@@ -139,12 +139,13 @@ final readonly class Renderer
                 case 'eq':
                     [, , $left, $negated, $compensate] = $part;
                     $sql .= '(';
+                    $start = \strlen($sql);
                     $this->render($left, $slots, $sql, $params);
                     if (null === $value) {
                         $sql .= $negated ? ' IS NOT NULL)' : ' IS NULL)';
                         break;
                     }
-                    $sql .= ($negated ? ' <> ' : ' = ').(\is_array($slots[$part[1]]) ? $this->dialect->json() : '?');
+                    $sql = \is_array($slots[$part[1]]) ? substr($sql, 0, $start).$this->dialect->json(substr($sql, $start), $negated) : $sql.($negated ? ' <> ?' : ' = ?');
                     $params[] = $value;
                     if ($compensate) {
                         $sql .= ' OR ';
@@ -302,7 +303,7 @@ final readonly class Renderer
         $from = self::integer($start, $slots) ?? 0;
         $count = self::integer($length, $slots);
         $cut = null !== $count && (0 > $count || 0 > $from);
-        if (null !== $count && 0 > $count && 'mysql' === $this->dialect->driver()) {
+        if (null !== $count && 0 > $count && $this->dialect instanceof Mysql) {
             // its LEFT() has no negative length: what is left of the text is counted
             $text = '';
             $own = [];

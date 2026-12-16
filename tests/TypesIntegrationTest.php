@@ -72,7 +72,7 @@ final class TypesIntegrationTest extends TestCase
         $loaded = $this->database->from(Parcel::class)->first() ?? self::fail();
 
         self::assertEquals($this->parcel, $loaded);
-        self::assertSame(['note' => 'é/"', 'color' => 'red', 'sizes' => [1, 2.0]], $loaded->options, 'JSONB orders the keys');
+        self::assertSame(self::isMariadb() ? $this->parcel->options : ['note' => 'é/"', 'color' => 'red', 'sizes' => [1, 2.0]], $loaded->options, 'JSONB orders the keys, MariaDB keeps the text');
         self::assertInstanceOf(CarbonImmutable::class, $loaded->receivedAt);
         self::assertSame(0, $this->database->track($loaded)->save());
     }

@@ -21,6 +21,7 @@ use Eyrie\Schema\MysqlSchema;
 use Eyrie\Schema\SchemaDiff;
 use Eyrie\Schema\SqliteSchema;
 use Eyrie\Sql\Dialect;
+use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
 use Eyrie\Sql\Postgres;
 use Eyrie\Sql\Renderer;
@@ -53,7 +54,7 @@ final class Database
     private readonly Persister $persister;
     /** Depth of the running transaction() calls. */
     private int $depth = 0;
-    /** MySQL cancelled the whole transaction after a deadlock: a statement run before its end would be saved alone. */
+    /** MySQL or MariaDB cancelled the whole transaction after a deadlock: a statement run before its end would be saved alone. */
     private bool $isCancelled = false;
     /** Number of cursors opened by batches(): each one has its name. */
     private int $cursors = 0;
@@ -63,7 +64,7 @@ final class Database
     /**
      * @param \PDO|(\Closure(): \PDO) $pdo    a closure creating the connection is called for the first statement, and lets a
      *                                        worker open it again when it is lost
-     * @param string                  $driver the one of the connection that the closure creates: `pgsql`, `mysql` or `sqlite`
+     * @param string                  $driver the one of the connection that the closure creates: `pgsql`, `mysql`, `mariadb` or `sqlite`
      */
     public function __construct(
         \PDO|\Closure $pdo,
@@ -72,7 +73,7 @@ final class Database
         private readonly ?QueryLogger $logger = null,
         string $driver = 'pgsql',
     ) {
-        $this->dialect = self::dialect($pdo instanceof \PDO ? $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) : $driver);
+        $this->dialect = self::dialect($pdo instanceof \PDO ? self::driver($pdo) : $driver);
         if ($pdo instanceof \Closure) {
             $this->connect = $pdo;
         } else {
@@ -86,6 +87,13 @@ final class Database
         $this->persister = new Persister($this);
     }
 
+    private static function driver(\PDO $pdo): mixed
+    {
+        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+
+        return 'mysql' === $driver && Mysql::isMariadb($pdo) ? 'mariadb' : $driver;
+    }
+
     /** @internal */
     public static function dialect(mixed $driver): Dialect
     {
@@ -93,7 +101,8 @@ final class Database
             'pgsql' => new Postgres(),
             'sqlite' => new Sqlite(),
             'mysql' => new Mysql(),
-            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL, MySQL and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
+            'mariadb' => new Mariadb(),
+            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
         };
     }
 
@@ -147,11 +156,11 @@ final class Database
             foreach ($tables as $table) {
                 [] === $table->triggers || throw new \LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
             }
-            $statements = 'mysql' === $this->dialect->driver() ? MysqlSchema::create($tables) : new SchemaDiff([], $tables, [], new History(''))->required();
+            $statements = $this->dialect instanceof Mysql ? new MysqlSchema($this)->create($tables) : new SchemaDiff([], $tables, [], new History(''))->required();
         }
-        if ('mysql' === $this->dialect->driver()) {
+        if ($this->dialect instanceof Mysql) {
             if ($this->pdo->inTransaction()) {
-                throw new \LogicException('createTables() cannot run in a transaction: MySQL commits it when a table is created');
+                throw new \LogicException("createTables() cannot run in a transaction: {$this->dialect->name()} commits it when a table is created");
             }
             array_walk($statements, fn (string $sql) => $this->pdo->exec($sql));
 
@@ -335,7 +344,7 @@ final class Database
     private function checkTransaction(): void
     {
         if ($this->isCancelled) {
-            throw new \PDOException('MySQL cancelled the transaction after a deadlock: run it again from its beginning');
+            throw new \PDOException('The database cancelled the transaction after a deadlock: run it again from its beginning');
         }
     }
 
@@ -428,7 +437,7 @@ final class Database
     {
         $statement = $this->run($sql, $params);
         $count = $statement->rowCount();
-        if ('mysql' === $this->dialect->driver()) {
+        if ($this->dialect instanceof Mysql) {
             while ($statement->nextRowset()) { // a procedure may fail after its first result
             }
         }
@@ -463,7 +472,7 @@ final class Database
             $statement->execute();
         } catch (\PDOException $e) {
             $this->suspect = true;
-            $this->isCancelled = 0 < $this->depth && '40001' === $e->getCode() && 'mysql' === $this->dialect->driver();
+            $this->isCancelled = 0 < $this->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
             throw $e;
         }
         $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);
@@ -475,7 +484,7 @@ final class Database
     {
         $connect = $this->connect ?? throw new \LogicException('The connection was given to the constructor');
         $pdo = $connect();
-        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        $driver = self::driver($pdo);
         if ($this->dialect->driver() !== $driver) {
             throw new \LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s')", \is_string($driver) ? $driver : '?'));
         }

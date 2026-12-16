@@ -1,10 +1,10 @@
 ---
-title: MySQL
-description: "Usar Eyrie en MySQL 8.4 o posterior: conexión, textos, fechas, migraciones, triggers y procedimientos."
-source_blob: 98975c5afdf6
+title: MySQL y MariaDB
+description: "Usar Eyrie en MySQL 8.4 o MariaDB 10.11, o posterior: conexión, textos, fechas, migraciones, triggers y procedimientos."
+source_blob: d18c93c8d754
 ---
 
-Eyrie funciona en MySQL 8.4 o posterior, con la extensión `pdo_mysql`. Las entidades y las closures son las mismas que en PostgreSQL, y significan lo mismo:
+Eyrie funciona en MySQL 8.4 o posterior, y en MariaDB 10.11 o posterior, con la extensión `pdo_mysql`. Las entidades y las closures son las mismas que en PostgreSQL, y significan lo mismo:
 
 ```php
 use Eyrie\Database;
@@ -26,11 +26,11 @@ En un framework, todo esto viene de la configuración: una URL `mysql://app:secr
 
 Eyrie cambia la sesión de su conexión: modo estricto, UTC, y nombres entre comillas dobles, como en el SQL estándar. No compartas esta conexión con código que escribe textos entre comillas dobles.
 
-MariaDB difiere de MySQL, y por ahora se rechaza: está previsto para la próxima versión.
+**Para MariaDB,** indica el driver `mariadb`: en el constructor, en una URL `mariadb://`, o con una conexión `mariadb` de Laravel. Una URL `mysql://` que contiene `serverVersion=11.8.10-MariaDB`, como para Doctrine, también funciona. Eyrie lanza una excepción cuando el servidor no es el que indica el driver.
 
 ## Los textos
 
-Por defecto, MySQL ignora las mayúsculas y los acentos: `'ada' = 'ÀDA'`. Las tablas creadas por Eyrie comparan los textos exactamente, como PHP, con la colación `utf8mb4_0900_bin`. Esto vale también para los grupos y las restricciones de unicidad.
+Por defecto, MySQL ignora las mayúsculas y los acentos: `'ada' = 'ÀDA'`. Las tablas creadas por Eyrie comparan los textos exactamente, como PHP, con la colación `utf8mb4_0900_bin`, o `utf8mb4_nopad_bin` en MariaDB. Esto vale también para los grupos y las restricciones de unicidad.
 
 Un `string` es un `LONGTEXT`. En una clave, un índice, una restricción de unicidad o una clave foránea, es un `VARCHAR(255)`, porque MySQL solo indexa un texto de tamaño limitado. `#[Column]` da otro tamaño:
 
@@ -46,7 +46,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignora mayúsculas y acentos
 
     public string $notes;                                            // LONGTEXT
@@ -58,7 +58,7 @@ Un texto más largo se rechaza, nunca se corta. Para `#[Index(expression: 'lower
 ## Lo que difiere de PostgreSQL
 
 - **Las fechas** son columnas `DATETIME(6)` en UTC. Escríbelas así si insertas filas sin Eyrie.
-- **Las zonas horarias:** `format()`, `modify()` y `setTimezone()` necesitan las zonas horarias del servidor cuando la de PHP no es UTC. Cárgalas una vez:
+- **Las zonas horarias:** `format()`, `modify()` y `setTimezone()` necesitan las zonas horarias del servidor cuando la de PHP no es UTC. Cárgalas una vez, con `mariadb-tzinfo-to-sql` en MariaDB:
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -78,6 +78,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` y las opciones `where` y `using` de un índice se rechazan.
+
+## Lo que difiere en MariaDB
+
+- **Los valores calculados:** las claves y los valores de `#[Generated]` los devuelve el propio `insert()`, también para una clave como `(UUID())`.
+- **Los índices:** no existe un índice sobre una expresión. Da la expresión a una propiedad, `#[Generated('lower(email)')]`, e indexa esta propiedad.
+- **`forUpdate()`** bloquea también las filas leídas con `include()` o a través de una relación.
+- **El JSON** se guarda como un texto, con el orden de sus claves. Aun así, dos valores se comparan sin ese orden.
 
 ## Cambiar las tablas
 

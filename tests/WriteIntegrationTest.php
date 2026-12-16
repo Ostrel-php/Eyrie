@@ -86,7 +86,7 @@ final class WriteIntegrationTest extends TestCase
     public function testFloatsKeepTheirDigits(): void
     {
         $floats = [0.1 + 0.2, 1234567.891234567, 1 / 3, 2.0, 1.5e300, -0.1];
-        self::assertSame([$floats], $this->database->fetchAll('SELECT '.implode(', ', array_fill(0, \count($floats), 'CAST(? AS DOUBLE PRECISION)')), $floats));
+        self::assertSame([$floats], $this->database->fetchAll('SELECT '.implode(', ', array_fill(0, \count($floats), self::isMysql() ? 'CAST(? AS DOUBLE)' : 'CAST(? AS DOUBLE PRECISION)')), $floats));
         self::assertSame([[2]], $this->database->fetchAll(self::isMysql() ? 'SELECT CAST(? AS SIGNED)' : 'SELECT CAST(? AS INTEGER)', [2.0]));
     }
 

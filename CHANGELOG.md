@@ -7,8 +7,9 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 ### Added
 
 - **MySQL 8.4 or later:** the same entities and closures, with the same meaning, such as texts compared exactly. `new Database(..., driver: 'mysql')`, a `mysql://` URL in Symfony, a `mysql` connection in Laravel (ADR 0024).
-- **Migrations for MySQL:** generated, checked, and run statement by statement. One that fails keeps what it did, and continues from the statement that failed once its file is fixed.
-- **Triggers, functions and procedures of MySQL:** kept in `.sql` files and followed by the migrations, as on PostgreSQL. `call()` returns their `OUT` and `INOUT` parameters.
+- **MariaDB 10.11 or later:** in the same way, with the driver `mariadb`, also recognized by the `serverVersion` of a URL.
+- **Migrations for MySQL and MariaDB:** generated, checked, and run statement by statement. One that fails keeps what it did, and continues from the statement that failed once its file is fixed.
+- **Triggers, functions and procedures of MySQL and MariaDB:** kept in `.sql` files and followed by the migrations, as on PostgreSQL. `call()` returns their `OUT` and `INOUT` parameters.
 
 ### Changed
 

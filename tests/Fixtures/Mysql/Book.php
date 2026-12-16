@@ -20,7 +20,6 @@ use Eyrie\Mapping\Unique;
 /** Texts of every size, dates stored in three ways, and default values. */
 #[Entity(table: 'my_books')]
 #[Index('title', 'day')]
-#[Index(expression: 'lower(isbn), title')]
 final class Book
 {
     public private(set) int $id;

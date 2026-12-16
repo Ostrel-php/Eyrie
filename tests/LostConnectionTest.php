@@ -182,7 +182,7 @@ final class LostConnectionTest extends TestCase
 
     private static function driver(): string
     {
-        return self::isMysql() ? 'mysql' : 'pgsql';
+        return self::isMariadb() ? 'mariadb' : (self::isMysql() ? 'mysql' : 'pgsql');
     }
 
     private static function pid(Database $database): int

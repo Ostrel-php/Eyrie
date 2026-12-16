@@ -206,7 +206,7 @@ final readonly class Persister
 
             return;
         }
-        if (!$this->db->dialect->returns()) {
+        if (!$this->db->dialect->returns('INSERT')) {
             $this->insertNumbered($meta, $batch, $sql, $params);
 
             return;
@@ -295,7 +295,7 @@ final readonly class Persister
         [$where, $params] = $this->identity($entity, $meta, $version);
         $sql = \sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where);
         $params = [...array_values($row), ...$params];
-        if ([] === $meta->generated || !$this->db->dialect->returns()) {
+        if ([] === $meta->generated || !$this->db->dialect->returns('UPDATE')) {
             $updated = $this->db->execute($sql, $params);
             if ([] !== $meta->generated && 0 < $updated) {
                 $this->assign($entity, $meta, $this->computed($entity, $meta));

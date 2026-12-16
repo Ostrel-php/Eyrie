@@ -160,18 +160,14 @@ See [ADR 0022](adr/0022-sqlite.md):
 - [x] Generated migrations, also from the tables of Doctrine
 - [x] The integration tests on both databases in CI
 
-## Version 0.11.0: MySQL
+## Version 0.11.0: MySQL and MariaDB
 
 See [ADR 0024](adr/0024-mysql.md):
 
-- [x] Queries and writes on MySQL 8.4 and 9.7, with the meaning they have on PostgreSQL
+- [x] Queries and writes on MySQL 8.4 and 9.7, and on MariaDB 10.11 to 12.3, with the meaning they have on PostgreSQL
 - [x] Generated migrations, which continue where they failed
 - [x] Triggers, functions and procedures
-- [x] The integration tests on the three databases in CI
-
-## Version 0.12.0: MariaDB
-
-- [ ] Its own trials and dialect: close to MySQL, it differs for JSON, dates with an offset and indexes ([ADR 0024](adr/0024-mysql.md))
+- [x] The integration tests on the four databases in CI
 
 ## Version 1.0.0
 

@@ -38,9 +38,15 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         return str_starts_with((string) getenv('DB_DSN'), 'pgsql:');
     }
 
+    /** MySQL or MariaDB. */
     protected static function isMysql(): bool
     {
         return str_starts_with((string) getenv('DB_DSN'), 'mysql:');
+    }
+
+    protected static function isMariadb(): bool
+    {
+        return self::isMysql() && str_contains((string) getenv('DB_DSN'), 'host=mariadb');
     }
 
     private static function connection(): \PDO
@@ -74,7 +80,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
     /** The database of the bridges: the one of the tests, or PostgreSQL when it is in memory. */
     protected static function url(): string
     {
-        return self::isMysql() ? \sprintf('mysql://%s:%s@mysql/eyrie?serverVersion=8.4', getenv('DB_USER'), getenv('DB_PASSWORD')) : \sprintf('postgresql://%s:%s@db:5432/eyrie', getenv('DB_USER') ?: 'eyrie', getenv('DB_PASSWORD') ?: 'eyrie');
+        return self::isMysql() ? \sprintf(self::isMariadb() ? 'mysql://%s:%s@mariadb/eyrie?serverVersion=11.8.10-MariaDB&charset=utf8mb4' : 'mysql://%s:%s@mysql/eyrie?serverVersion=8.4', getenv('DB_USER'), getenv('DB_PASSWORD')) : \sprintf('postgresql://%s:%s@db:5432/eyrie', getenv('DB_USER') ?: 'eyrie', getenv('DB_PASSWORD') ?: 'eyrie');
     }
 
     /** Closes the connection on the side of the server. */

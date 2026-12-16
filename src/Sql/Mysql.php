@@ -17,17 +17,12 @@ use Eyrie\Schema\ColumnType;
 
 /**
  * MySQL, in a session where the SQL is the one of the standard, where a value is refused instead of being cut, and where
- * texts are compared exactly (ADR 0024).
+ * texts are compared exactly (ADR 0024). MariaDB has its own class for what differs.
  *
  * @internal
  */
-final class Mysql implements Dialect
+class Mysql implements Dialect
 {
-    /** The oldest version with long-term support. */
-    private const string VERSION = '8.4.0';
-
-    public const string COLLATION = 'utf8mb4_0900_bin';
-
     private ?\PDO $pdo = null;
     private ?int $step = null;
     /** Whether the server knows the time zones by their names, null when it was not asked. */
@@ -40,15 +35,50 @@ final class Mysql implements Dialect
         return 'mysql';
     }
 
-    public function connect(\PDO $pdo, bool $opened): void
+    /** The name of the database, in the messages. */
+    public function name(): string
+    {
+        return 'MySQL';
+    }
+
+    /** The one where a text only equals itself. */
+    public function collation(): string
+    {
+        return 'utf8mb4_0900_bin';
+    }
+
+    /** The oldest version with long-term support. */
+    protected function oldest(): string
+    {
+        return '8.4';
+    }
+
+    /** Other variables of the session, after a comma. */
+    protected function session(string $version): string
+    {
+        return '';
+    }
+
+    protected function zoneTool(): string
+    {
+        return 'mysql_tzinfo_to_sql';
+    }
+
+    /** MariaDB has the PDO driver of MySQL: only its version tells it apart. */
+    public static function isMariadb(\PDO $pdo): bool
     {
         $version = $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
-        $version = \is_string($version) ? $version : '';
-        if (false !== stripos($version, 'mariadb')) {
-            throw new \LogicException("Eyrie does not support MariaDB yet, this server is $version");
-        }
-        if (version_compare($version, self::VERSION, '<')) {
-            throw new \LogicException(\sprintf('Eyrie needs MySQL 8.4 or later, this one is %s', $version));
+
+        return \is_string($version) && false !== stripos($version, 'mariadb');
+    }
+
+    public function connect(\PDO $pdo, bool $opened): void
+    {
+        $server = $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
+        // MariaDB may give 5.5.5-10.11.20-MariaDB
+        $version = \is_string($server) && 1 === preg_match('/(\d+\.\d+\.\d+)(?:-MariaDB|(?!.*MariaDB))/i', $server, $m) ? $m[1] : '0';
+        if (version_compare($version, $this->oldest(), '<')) {
+            throw new \LogicException(\sprintf('Eyrie needs %s %s or later, this one is %s', $this->name(), $this->oldest(), $version));
         }
         $this->pdo = $pdo;
         $this->hasZones = null;
@@ -56,7 +86,7 @@ final class Mysql implements Dialect
             // PDO escapes the values with the character set of its own connection: another one for the server would let a value
             // end its text. It is therefore refused here, without another round trip, and not changed.
             $pdo->exec("SET SESSION sql_mode = 'ANSI_QUOTES,PIPES_AS_CONCAT,STRICT_ALL_TABLES,ONLY_FULL_GROUP_BY,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', "
-                ."time_zone = IF(@@character_set_client = 'utf8mb4', '+00:00', 'another character set'), lc_time_names = 'en_US', collation_connection = '".self::COLLATION."'");
+                ."time_zone = IF(@@character_set_client = 'utf8mb4', '+00:00', 'another character set'), lc_time_names = 'en_US', collation_connection = '{$this->collation()}'".$this->session($version));
         } catch (\PDOException $e) {
             throw str_contains($e->getMessage(), 'another character set') ? new \LogicException('Eyrie needs the character set utf8mb4: add charset=utf8mb4 to the DSN of the connection', previous: $e) : $e;
         }
@@ -64,7 +94,7 @@ final class Mysql implements Dialect
 
     public function translator(Metadata|array $root): SqlTranslator
     {
-        return new MysqlTranslator($root);
+        return new MysqlTranslator($root, $this);
     }
 
     /**
@@ -98,9 +128,9 @@ final class Mysql implements Dialect
         return is_a($phpType, \DateTimeInterface::class, true) && null === SqlTranslator::zoneless($sqlType) ? Converter::UTC.$phpType : $phpType;
     }
 
-    public function json(): string
+    public function json(string $sql, bool $negated): string
     {
-        return 'CAST(? AS JSON)';
+        return $sql.($negated ? ' <> ' : ' = ').'CAST(? AS JSON)';
     }
 
     /** UTC is the only name that needs no table of time zones. */
@@ -125,7 +155,7 @@ final class Mysql implements Dialect
             $result = $this->pdo?->query("SELECT CONVERT_TZ('2000-01-01 00:00:00', '+00:00', 'Europe/Paris') IS NOT NULL");
             $this->hasZones = $result instanceof \PDOStatement && 1 === (int) $result->fetchColumn();
             if (!$this->hasZones) {
-                throw new \LogicException('MySQL does not know the time zones by their names: load them once with mysql_tzinfo_to_sql, or set the time zone of PHP to UTC');
+                throw new \LogicException(\sprintf('%s does not know the time zones by their names: load them once with %s, or set the time zone of PHP to UTC', $this->name(), $this->zoneTool()));
             }
         }
 
@@ -219,7 +249,7 @@ final class Mysql implements Dialect
         return [$first, $this->step];
     }
 
-    public function returns(): bool
+    public function returns(string $statement): bool
     {
         return false;
     }
@@ -233,9 +263,15 @@ final class Mysql implements Dialect
     public function link(string $table, string $column, string $targetColumn, int $count): string
     {
         return \sprintf(
-            'INSERT INTO "%s" ("%s", "%s") SELECT * FROM (VALUES %s) AS v (a, b) WHERE NOT EXISTS (SELECT 1 FROM "%1$s" l WHERE l."%2$s" = v.a AND l."%3$s" = v.b) ON DUPLICATE KEY UPDATE "%2$s" = "%1$s"."%2$s"',
-            $table, $column, $targetColumn, implode(', ', array_fill(0, $count, 'ROW(?, ?)')),
+            'INSERT INTO "%s" ("%s", "%s") %s WHERE NOT EXISTS (SELECT 1 FROM "%1$s" l WHERE l."%2$s" = v.a AND l."%3$s" = v.b) ON DUPLICATE KEY UPDATE "%2$s" = "%1$s"."%2$s"',
+            $table, $column, $targetColumn, $this->rows($count),
         );
+    }
+
+    /** Pairs of parameters as the rows of v (a, b). */
+    protected function rows(int $count): string
+    {
+        return 'SELECT * FROM (VALUES '.implode(', ', array_fill(0, $count, 'ROW(?, ?)')).') AS v (a, b)';
     }
 
     public function maxParameters(): int

@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Utiliser Eyrie dans une application Symfony, avec le préchauffage du cache, une commande de lint et un panneau du profiler.
-source_blob: 50533a149d9c
+source_blob: "9038983e1529"
 ---
 
 Eyrie fournit un bundle Symfony, pour Symfony 8.2 et versions ultérieures.
@@ -44,7 +44,7 @@ return [
 
 ### Configuration
 
-Par défaut, Eyrie se connecte à la base de données PostgreSQL, [MySQL](mysql.md) ou [SQLite](sqlite.md) de `DATABASE_URL`. Pour en utiliser une autre, ou pour changer l'endroit où les requêtes sont recherchées :
+Par défaut, Eyrie se connecte à la base de données PostgreSQL, [MySQL](mysql.md), MariaDB ou [SQLite](sqlite.md) de `DATABASE_URL`. Pour en utiliser une autre, ou pour changer l'endroit où les requêtes sont recherchées :
 
 ```yaml
 # config/packages/eyrie.yaml

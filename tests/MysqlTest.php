@@ -11,12 +11,15 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use Eyrie\Database;
+use Eyrie\Exception\MappingException;
 use Eyrie\Exception\MigrationException;
+use Eyrie\Exception\StaleEntityException;
 use Eyrie\Schema\Migrations;
+use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
 use Eyrie\Tests\Fixtures\Mysql\Book;
 use Eyrie\Tests\Fixtures\Mysql\Shelf;
-use Eyrie\Tests\Fixtures\Schema\After\Sheet;
+use Eyrie\Tests\Fixtures\MysqlKey\Ticket;
 use Eyrie\Tests\Fixtures\StatementLog;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -35,7 +38,7 @@ final class MysqlTest extends TestCase
         mkdir($this->directory.'/code', recursive: true);
         $this->database = self::database(seeded: false);
         $this->database->pdo->exec('SET foreign_key_checks = 0');
-        foreach (['my_books', 'my_shelves', 'products', 'sheets', 'guests', 'bookings', 'order_lines', 'items', 'eyrie_migrations', 'old'] as $table) {
+        foreach (['my_books', 'my_shelves', 'my_tickets', 'my_articles', 'products', 'sheets', 'guests', 'bookings', 'order_lines', 'items', 'eyrie_migrations', 'old'] as $table) {
             $this->database->pdo->exec("DROP TABLE IF EXISTS `$table`");
         }
         $this->database->pdo->exec('SET foreign_key_checks = 1');
@@ -56,7 +59,7 @@ final class MysqlTest extends TestCase
     public function testTheTablesHaveTheTypesOfMysql(): void
     {
         $check = $this->migrations()->check();
-        self::assertSame([
+        self::assertSame(array_map(self::sql(...), [
             <<<'SQL'
                 CREATE TABLE `my_books` (
                     `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -80,9 +83,8 @@ final class MysqlTest extends TestCase
             'CREATE UNIQUE INDEX `my_books_isbn_key` ON `my_books` (`isbn`);',
             'CREATE INDEX `my_books_title_day_idx` ON `my_books` (`title`, `day`);',
             'CREATE INDEX `my_books_shelf_id_idx` ON `my_books` (`shelf_id`);',
-        ], \array_slice($check, 0, 4));
-        self::assertMatchesRegularExpression('/^CREATE INDEX `my_books_lower_isbn_title_\w{8}` ON `my_books` \(\(lower\(isbn\)\), `title`\);$/', $check[4]);
-        self::assertSame('ALTER TABLE `my_books` ADD FOREIGN KEY (`shelf_id`) REFERENCES `my_shelves` (`id`);', $check[8]);
+        ]), \array_slice($check, 0, 4));
+        self::assertSame('ALTER TABLE `my_books` ADD FOREIGN KEY (`shelf_id`) REFERENCES `my_shelves` (`id`);', $check[7]);
 
         $this->generateAndRun('1');
         self::assertSame([], $this->migrations()->check());
@@ -216,16 +218,54 @@ final class MysqlTest extends TestCase
         self::assertSame(1, $this->database->from(Book::class)->update(static fn (Book $b) => ['title' => $b->title]), 'the rows that match are counted, also when nothing changes');
     }
 
-    public function testAKeyComputedByMysqlIsRefused(): void
+    public function testAKeyThatIsNotNumbered(): void
     {
-        $this->database->createTables([__DIR__.'/Fixtures/Schema/After']);
+        $this->database->createTables([__DIR__.'/Fixtures/MysqlKey']);
+        if (self::isMariadb()) {
+            $this->database->insert($ticket = new Ticket('a'), $other = new Ticket('b'));
+            self::assertSame([[$ticket->code, 'a']], $this->database->fetchAll("SELECT code, title FROM my_tickets WHERE title = 'a'", []));
+            self::assertNotSame($ticket->code, $other->code);
+
+            return;
+        }
         try {
-            $this->database->insert(new \ReflectionClass(Sheet::class)->newInstanceWithoutConstructor());
+            $this->database->insert(new Ticket('a'));
             self::fail('its key cannot be read back');
         } catch (\LogicException $e) {
             self::assertStringContainsString('MySQL only tells the keys that it numbers', $e->getMessage());
         }
-        self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM sheets', []), 'nothing is inserted');
+        self::assertSame([[0]], $this->database->fetchAll('SELECT COUNT(*) FROM my_tickets', []), 'nothing is inserted');
+    }
+
+    public function testAnIndexOnAnExpression(): void
+    {
+        if (self::isMariadb()) {
+            $this->expectException(MappingException::class);
+            $this->expectExceptionMessage('MariaDB has no index on an expression, such as "lower(title), stock"');
+        }
+        $this->generateAndRun('1', __DIR__.'/Fixtures/MysqlIndex');
+        self::assertSame([], $this->migrations(__DIR__.'/Fixtures/MysqlIndex')->check());
+        self::assertSame([[1]], $this->database->fetchAll("SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'my_articles' AND INDEX_NAME LIKE 'my_articles_lower_title_stock_%'", []));
+    }
+
+    public function testAnEntityChangedByAnotherTransactionIsStale(): void
+    {
+        $this->database->createTables([self::FIXTURES]);
+        $this->database->insert(new Shelf('before'));
+        $other = self::database(seeded: false);
+        try {
+            $this->database->transaction(static function (Database $db) use ($other): void {
+                $mine = $db->from(Shelf::class)->first() ?? self::fail(); // the transaction now sees the rows as they are
+                $theirs = $other->from(Shelf::class)->first() ?? self::fail();
+                $theirs->name = 'theirs';
+                $other->update($theirs);
+                $mine->name = 'mine';
+                $db->update($mine);
+            });
+            self::fail('the second change would hide the first one');
+        } catch (StaleEntityException) {
+        }
+        self::assertSame(['theirs'], $this->database->from(Shelf::class)->select(static fn (Shelf $s) => $s->name)->toList());
     }
 
     public function testNothingIsSavedAloneAfterADeadlock(): void
@@ -283,11 +323,11 @@ final class MysqlTest extends TestCase
             CREATE TABLE my_shelves (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(180) NOT NULL COMMENT 'shown', above_id INT NULL, FOREIGN KEY (above_id) REFERENCES my_shelves (id)) COLLATE utf8mb4_unicode_ci
             SQL);
         self::assertSame([
-            "ALTER TABLE `my_shelves` MODIFY COLUMN `name` VARCHAR(180) COLLATE utf8mb4_0900_bin NOT NULL COMMENT 'shown';",
+            self::sql("ALTER TABLE `my_shelves` MODIFY COLUMN `name` VARCHAR(180) COLLATE utf8mb4_0900_bin NOT NULL COMMENT 'shown';"),
         ], array_values(array_filter($this->migrations()->check(), static fn (string $sql) => str_contains($sql, '`my_shelves` M'))), 'INT is enough for an int');
         $this->generateAndRun('1');
         self::assertSame([], $this->migrations()->check());
-        self::assertSame([['int']], $this->database->fetchAll("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'my_books' AND COLUMN_NAME = 'shelf_id'", []), 'both sides of a foreign key have the same type');
+        self::assertSame([['int']], $this->database->fetchAll("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'my_books' AND COLUMN_NAME = 'shelf_id'", []), 'both sides of a foreign key have the same type');
         $this->database->insert(new Book('1', 'a', new \DateTimeImmutable(), $shelf = new Shelf('s')), $shelf);
     }
 
@@ -300,21 +340,21 @@ final class MysqlTest extends TestCase
         }
         $sql = (string) file_get_contents((glob($this->directory.'/*_after.sql') ?: [''])[0]);
         self::assertStringContainsString('-- Renamed? Run this instead of adding `name`: ALTER TABLE `products` RENAME COLUMN `title` TO `name`;', $sql);
-        self::assertStringContainsString("-- Fails if a row has no value: UPDATE `products` first.\nALTER TABLE `products` MODIFY COLUMN `note` LONGTEXT COLLATE utf8mb4_0900_bin NOT NULL;", $sql);
-        self::assertStringContainsString('-- MySQL writes an empty value in the rows of `products`', $sql);
+        self::assertStringContainsString(self::sql("-- Fails if a row has no value: UPDATE `products` first.\nALTER TABLE `products` MODIFY COLUMN `note` LONGTEXT COLLATE utf8mb4_0900_bin NOT NULL;"), $sql);
+        self::assertStringContainsString((self::isMariadb() ? '-- MariaDB' : '-- MySQL').' writes an empty value in the rows of `products`', $sql);
     }
 
     public function testWhatMayLoseDataIsLeftToTheDeveloper(): void
     {
         // another primary key, a type that cannot hold every value, and a computed column
-        $this->database->pdo->exec('CREATE TABLE my_books (id BIGINT NOT NULL, label VARCHAR(20), day DATETIME NOT NULL, opens_at DATETIME(6) NOT NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), isbn VARCHAR(20) PRIMARY KEY, title VARCHAR(255) NOT NULL, sold_at TIMESTAMP NOT NULL, shelf_id VARCHAR(9), note TEXT NOT NULL, price DECIMAL(10, 2) NOT NULL DEFAULT 9.50, tags JSON NOT NULL, open TINYINT(1) NOT NULL DEFAULT 1, stock INT UNSIGNED NOT NULL, sold BIGINT NOT NULL) COLLATE utf8mb4_0900_bin');
-        self::assertSame([
+        $this->database->pdo->exec(self::sql('CREATE TABLE my_books (id BIGINT NOT NULL, label VARCHAR(20), day DATETIME NOT NULL, opens_at DATETIME(6) NOT NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), isbn VARCHAR(20) PRIMARY KEY, title VARCHAR(255) NOT NULL, sold_at TIMESTAMP NOT NULL, shelf_id VARCHAR(9), note TEXT NOT NULL, price DECIMAL(10, 2) NOT NULL DEFAULT 9.50, tags JSON NOT NULL, open TINYINT(1) NOT NULL DEFAULT 1, stock INT UNSIGNED NOT NULL, sold BIGINT NOT NULL) COLLATE utf8mb4_0900_bin'));
+        self::assertSame(array_map(self::sql(...), [
             "-- `my_books`.`label` changes whether it is computed: this loses its current values.\n-- ALTER TABLE `my_books` DROP COLUMN `label`, ADD COLUMN `label` VARCHAR(20) COLLATE utf8mb4_0900_bin GENERATED ALWAYS AS (upper(isbn)) STORED NULL;",
             "-- `my_books`.`day` is a DATETIME: check that its values can be converted.\n-- ALTER TABLE `my_books` MODIFY COLUMN `day` DATE NOT NULL;",
             "-- `my_books`.`shelf_id` is a VARCHAR(9): check that its values can be converted.\n-- ALTER TABLE `my_books` MODIFY COLUMN `shelf_id` BIGINT NULL;",
             "ALTER TABLE `my_books` MODIFY COLUMN `note` TEXT COLLATE utf8mb4_0900_bin NOT NULL DEFAULT ('it\\'s new');",
             "-- The primary key of `my_books` was (`isbn`): drop the foreign keys that refer to it first.\n-- ALTER TABLE `my_books` DROP PRIMARY KEY, ADD PRIMARY KEY (`id`);",
-        ], array_values(array_filter($this->migrations()->check(), static fn (string $sql) => 1 === preg_match('/MODIFY|computed|PRIMARY KEY, /', $sql) && !str_contains($sql, '`id` BIGINT'))));
+        ]), array_values(array_filter($this->migrations()->check(), static fn (string $sql) => 1 === preg_match('/MODIFY|computed|PRIMARY KEY, /', $sql) && !str_contains($sql, '`id` BIGINT'))));
     }
 
     public function testARenamedEntityKeepsItsRows(): void
@@ -365,7 +405,7 @@ final class MysqlTest extends TestCase
             $migrations->run();
             self::fail('what was run cannot change');
         } catch (MigrationException $e) {
-            self::assertStringContainsString('failed after 3 statement(s), which MySQL kept', $e->getMessage());
+            self::assertStringContainsString('failed after 3 statement(s), which the database kept', $e->getMessage());
         }
         file_put_contents($path, str_replace('nowhere VALUES (1)', 'old VALUES (3)', $sql));
         self::assertSame(['1_old'], $migrations->run());
@@ -422,11 +462,17 @@ final class MysqlTest extends TestCase
         self::assertSame(2, $three->total);
     }
 
+    /** The SQL of MySQL as MariaDB writes it. */
+    private static function sql(string $sql): string
+    {
+        return self::isMariadb() ? strtr($sql, ['utf8mb4_0900_bin' => 'utf8mb4_nopad_bin', ' STORED NULL' => ' STORED', "DEFAULT ('it\\'s new')" => "DEFAULT 'it\\'s new'"]) : $sql;
+    }
+
     /** @return iterable<string, array{\Closure(self): mixed, string}> */
     public static function refused(): iterable
     {
         yield 'function returning rows' => [static fn (self $test) => $test->database->from(Book::class, function: 'near'), 'from(function: ...) needs PostgreSQL'];
-        yield 'partial index' => [static fn (self $test) => $test->database->createTables([__DIR__.'/Fixtures/Lite']), 'has the option "where", which MySQL does not have'];
+        yield 'partial index' => [static fn (self $test) => $test->database->createTables([__DIR__.'/Fixtures/Lite']), 'has the option "where", which '.(self::isMariadb() ? 'MariaDB' : 'MySQL').' does not have'];
         yield 'tables in a transaction' => [static fn (self $test) => $test->database->transaction(static fn (Database $db) => $db->createTables([self::FIXTURES])), 'createTables() cannot run in a transaction'];
         yield 'a body without a trigger' => [static function (self $test): void {
             file_put_contents($test->directory.'/code/x.sql', 'SET NEW.a = 1');
@@ -434,7 +480,8 @@ final class MysqlTest extends TestCase
         }, 'is not the body of a trigger'];
         yield 'a trigger without its body' => [static fn (self $test) => $test->migrations(__DIR__.'/Fixtures/MysqlCode')->check(), 'needs its body in a file set_total.sql'];
         yield 'another character set' => [static fn (self $test) => new Mysql()->connect(new \PDO(str_replace('utf8mb4', 'gbk', (string) getenv('DB_DSN')), (string) getenv('DB_USER'), (string) getenv('DB_PASSWORD')), opened: true), 'add charset=utf8mb4 to the DSN'];
-        yield 'MariaDB' => [static fn (self $test) => new Mysql()->connect(self::server('11.8.10-MariaDB-ubu2404'), opened: true), 'Eyrie does not support MariaDB yet'];
+        yield 'an old MariaDB' => [static fn (self $test) => new Mariadb()->connect(self::server('5.5.5-10.6.20-MariaDB-log'), opened: true), 'Eyrie needs MariaDB 10.11 or later, this one is 10.6.20'];
+        yield 'the driver of the other one' => [static fn (self $test) => new Database(static fn () => self::database(seeded: false)->pdo, static::cacheDir(), driver: self::isMariadb() ? 'mysql' : 'mariadb')->pdo, 'give it to the constructor'];
         yield 'an old server' => [static fn (self $test) => new Mysql()->connect(self::server('8.0.40'), opened: true), 'Eyrie needs MySQL 8.4 or later'];
     }
 

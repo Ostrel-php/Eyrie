@@ -83,6 +83,26 @@ jobs:
       - run: make down
         if: always()
 
+  mariadb:
+    name: Tests (PHP 8.4, MariaDB ${{ matrix.mariadb }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mariadb: ["10.11", "11.4", "11.8", "12.3"]
+    env:
+      PHP_VERSION: "8.4"
+      RUNTIME: fpm
+      MARIADB_VERSION: ${{ matrix.mariadb }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - run: make up
+      - run: make test-mariadb
+      - run: make down
+        if: always()
+
   tests:
     name: Tests (PHP ${{ matrix.php }}, ${{ matrix.runtime }})
     runs-on: ubuntu-latest

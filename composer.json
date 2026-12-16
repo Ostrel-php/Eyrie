@@ -1,7 +1,7 @@
 {
     "name": "ostrel-php/eyrie",
     "description": "LINQ-style ORM for PHP: typed queries written as closures, translated to SQL",
-    "keywords": ["orm", "linq", "postgresql", "mysql", "sqlite", "symfony", "laravel", "database"],
+    "keywords": ["orm", "linq", "postgresql", "mysql", "mariadb", "sqlite", "symfony", "laravel", "database"],
     "homepage": "https://ostrel-php.github.io/Eyrie/",
     "authors": [{ "name": "XuruDragon", "homepage": "https://github.com/XuruDragon" }],
     "type": "library",
@@ -30,7 +30,7 @@
         "symfony/yaml": "^8.2"
     },
     "suggest": {
-        "ext-pdo_mysql": "To use MySQL 8.4 or later",
+        "ext-pdo_mysql": "To use MySQL 8.4 or MariaDB 10.11, or later",
         "ext-pdo_pgsql": "To use PostgreSQL",
         "ext-pdo_sqlite": "To use SQLite 3.40 or later",
         "symfony/console": "For the commands of vendor/bin/eyrie, without Symfony or Laravel"

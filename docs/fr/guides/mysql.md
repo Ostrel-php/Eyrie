@@ -1,10 +1,10 @@
 ---
-title: MySQL
-description: "Utiliser Eyrie sur MySQL 8.4 ou plus : connexion, textes, dates, migrations, triggers et procédures."
-source_blob: 98975c5afdf6
+title: MySQL et MariaDB
+description: "Utiliser Eyrie sur MySQL 8.4 ou MariaDB 10.11, ou plus : connexion, textes, dates, migrations, triggers et procédures."
+source_blob: d18c93c8d754
 ---
 
-Eyrie fonctionne sur MySQL 8.4 ou plus, avec l'extension `pdo_mysql`. Les entités et les closures sont les mêmes que sur PostgreSQL, et ont le même sens :
+Eyrie fonctionne sur MySQL 8.4 ou plus, et sur MariaDB 10.11 ou plus, avec l'extension `pdo_mysql`. Les entités et les closures sont les mêmes que sur PostgreSQL, et ont le même sens :
 
 ```php
 use Eyrie\Database;
@@ -26,11 +26,11 @@ Dans un framework, tout cela vient de la configuration : une URL `mysql://app:se
 
 Eyrie modifie la session de sa connexion : mode strict, UTC, et noms entre guillemets doubles, comme en SQL standard. Ne partagez pas cette connexion avec du code qui écrit des textes entre guillemets doubles.
 
-MariaDB diffère de MySQL, et est refusé pour le moment : il est prévu pour la prochaine version.
+**Pour MariaDB,** indiquez le driver `mariadb` : dans le constructeur, dans une URL `mariadb://`, ou avec une connexion `mariadb` de Laravel. Une URL `mysql://` qui contient `serverVersion=11.8.10-MariaDB`, comme pour Doctrine, fonctionne aussi. Eyrie lève une exception quand le serveur n'est pas celui que le driver indique.
 
 ## Les textes
 
-Par défaut, MySQL ignore la casse et les accents : `'ada' = 'ÀDA'`. Les tables créées par Eyrie comparent les textes exactement, comme PHP, avec la collation `utf8mb4_0900_bin`. Cela vaut aussi pour les groupes et les contraintes d'unicité.
+Par défaut, MySQL ignore la casse et les accents : `'ada' = 'ÀDA'`. Les tables créées par Eyrie comparent les textes exactement, comme PHP, avec la collation `utf8mb4_0900_bin`, ou `utf8mb4_nopad_bin` sur MariaDB. Cela vaut aussi pour les groupes et les contraintes d'unicité.
 
 Un `string` est un `LONGTEXT`. Dans une clé, un index, une contrainte d'unicité ou une clé étrangère, c'est un `VARCHAR(255)`, car MySQL n'indexe qu'un texte de taille limitée. `#[Column]` donne une autre taille :
 
@@ -46,7 +46,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignore la casse et les accents
 
     public string $notes;                                            // LONGTEXT
@@ -58,7 +58,7 @@ Un texte plus long est refusé, jamais coupé. Pour `#[Index(expression: 'lower(
 ## Ce qui diffère de PostgreSQL
 
 - **Les dates** sont des colonnes `DATETIME(6)` en UTC. Écrivez-les de cette façon si vous insérez des lignes sans Eyrie.
-- **Les fuseaux horaires :** `format()`, `modify()` et `setTimezone()` ont besoin des fuseaux horaires du serveur quand celui de PHP n'est pas UTC. Chargez-les une fois :
+- **Les fuseaux horaires :** `format()`, `modify()` et `setTimezone()` ont besoin des fuseaux horaires du serveur quand celui de PHP n'est pas UTC. Chargez-les une fois, avec `mariadb-tzinfo-to-sql` sur MariaDB :
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -78,6 +78,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` et les options `where` et `using` d'un index sont refusés.
+
+## Ce qui diffère sur MariaDB
+
+- **Les valeurs calculées :** les clés et les valeurs de `#[Generated]` sont renvoyées par `insert()` lui-même, y compris pour une clé comme `(UUID())`.
+- **Les index :** un index sur une expression n'existe pas. Donnez l'expression à une propriété, `#[Generated('lower(email)')]`, et indexez cette propriété.
+- **`forUpdate()`** verrouille aussi les lignes lues par `include()` ou par une relation.
+- **Le JSON** est conservé comme un texte, avec l'ordre de ses clés. Deux valeurs sont tout de même comparées sans cet ordre.
 
 ## Modifier les tables
 

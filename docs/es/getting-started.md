@@ -1,7 +1,7 @@
 ---
 title: Primeros pasos
 description: Mapea una entidad y escribe una primera consulta con Eyrie.
-source_blob: 50f5a64bfdd0
+source_blob: 5427d7ab6af2
 ---
 
 Esta página instala Eyrie, mapea una clase a una tabla y después la consulta.
@@ -13,7 +13,7 @@ Eyrie está en sus versiones 0.x: su API puede cambiar entre dos versiones menor
 ## Requisitos
 
 - PHP 8.4.28 o superior en la rama 8.4, 8.5.13 o superior en la rama 8.5, o PHP 8.6
-- PostgreSQL con la extensión `pdo_pgsql`, [MySQL](guides/mysql.md) 8.4 con `pdo_mysql`, o [SQLite](guides/sqlite.md) 3.40 con `pdo_sqlite`
+- PostgreSQL con la extensión `pdo_pgsql`, [MySQL](guides/mysql.md) 8.4 o MariaDB 10.11 con `pdo_mysql`, o [SQLite](guides/sqlite.md) 3.40 con `pdo_sqlite`
 - La extensión `mbstring`
 
 ## Instalación

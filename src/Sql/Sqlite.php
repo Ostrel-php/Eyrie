@@ -169,9 +169,9 @@ final class Sqlite implements Dialect
         return $phpType;
     }
 
-    public function json(): string
+    public function json(string $sql, bool $negated): string
     {
-        return '?';
+        return $sql.($negated ? ' <> ?' : ' = ?');
     }
 
     public function zone(\DateTimeZone $zone): string
@@ -252,7 +252,7 @@ final class Sqlite implements Dialect
         return 1;
     }
 
-    public function returns(): bool
+    public function returns(string $statement): bool
     {
         return true;
     }

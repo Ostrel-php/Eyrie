@@ -1,10 +1,10 @@
 ---
-title: MySQL
-description: "Usare Eyrie su MySQL 8.4 o successivo: connessione, testi, date, migrazioni, trigger e procedure."
-source_blob: 98975c5afdf6
+title: MySQL e MariaDB
+description: "Usare Eyrie su MySQL 8.4 o MariaDB 10.11, o successivi: connessione, testi, date, migrazioni, trigger e procedure."
+source_blob: d18c93c8d754
 ---
 
-Eyrie funziona su MySQL 8.4 o successivo, con l'estensione `pdo_mysql`. Le entità e le closure sono le stesse che su PostgreSQL, e hanno lo stesso significato:
+Eyrie funziona su MySQL 8.4 o successivo, e su MariaDB 10.11 o successivo, con l'estensione `pdo_mysql`. Le entità e le closure sono le stesse che su PostgreSQL, e hanno lo stesso significato:
 
 ```php
 use Eyrie\Database;
@@ -26,11 +26,11 @@ In un framework, tutto questo viene dalla configurazione: un URL `mysql://app:se
 
 Eyrie modifica la sessione della sua connessione: modalità strict, UTC, e nomi tra virgolette doppie, come nell'SQL standard. Non condividere questa connessione con codice che scrive testi tra virgolette doppie.
 
-MariaDB è diverso da MySQL, e per ora viene rifiutato: è previsto per la prossima versione.
+**Per MariaDB,** indica il driver `mariadb`: nel costruttore, in un URL `mariadb://`, o con una connessione `mariadb` di Laravel. Funziona anche un URL `mysql://` che contiene `serverVersion=11.8.10-MariaDB`, come per Doctrine. Eyrie solleva un'eccezione quando il server non è quello indicato dal driver.
 
 ## I testi
 
-Per impostazione predefinita, MySQL ignora maiuscole e accenti: `'ada' = 'ÀDA'`. Le tabelle create da Eyrie confrontano i testi esattamente, come PHP, con la collation `utf8mb4_0900_bin`. Vale anche per i gruppi e i vincoli di unicità.
+Per impostazione predefinita, MySQL ignora maiuscole e accenti: `'ada' = 'ÀDA'`. Le tabelle create da Eyrie confrontano i testi esattamente, come PHP, con la collation `utf8mb4_0900_bin`, o `utf8mb4_nopad_bin` su MariaDB. Vale anche per i gruppi e i vincoli di unicità.
 
 Una `string` è un `LONGTEXT`. In una chiave, un indice, un vincolo di unicità o una chiave esterna, è un `VARCHAR(255)`, perché MySQL indicizza solo un testo di dimensione limitata. `#[Column]` dà un'altra dimensione:
 
@@ -46,7 +46,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignora maiuscole e accenti
 
     public string $notes;                                            // LONGTEXT
@@ -58,7 +58,7 @@ Un testo più lungo viene rifiutato, mai tagliato. Per `#[Index(expression: 'low
 ## Cosa cambia rispetto a PostgreSQL
 
 - **Le date** sono colonne `DATETIME(6)` in UTC. Scrivile in questo modo se inserisci righe senza Eyrie.
-- **I fusi orari:** `format()`, `modify()` e `setTimezone()` hanno bisogno dei fusi orari del server quando quello di PHP non è UTC. Caricali una volta:
+- **I fusi orari:** `format()`, `modify()` e `setTimezone()` hanno bisogno dei fusi orari del server quando quello di PHP non è UTC. Caricali una volta, con `mariadb-tzinfo-to-sql` su MariaDB:
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -78,6 +78,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` e le opzioni `where` e `using` di un indice vengono rifiutati.
+
+## Cosa cambia su MariaDB
+
+- **I valori calcolati:** le chiavi e i valori di `#[Generated]` vengono restituiti da `insert()` stesso, anche per una chiave come `(UUID())`.
+- **Gli indici:** un indice su un'espressione non esiste. Dai l'espressione a una proprietà, `#[Generated('lower(email)')]`, e indicizza questa proprietà.
+- **`forUpdate()`** blocca anche le righe lette con `include()` o attraverso una relazione.
+- **Il JSON** è conservato come un testo, con l'ordine delle sue chiavi. Due valori vengono comunque confrontati senza quest'ordine.
 
 ## Modificare le tabelle
 

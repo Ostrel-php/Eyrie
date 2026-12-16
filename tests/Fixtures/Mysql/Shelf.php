@@ -14,11 +14,15 @@ use Eyrie\Mapping\Column;
 use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\ReferencedBy;
 use Eyrie\Mapping\Unique;
+use Eyrie\Mapping\Version;
 
 #[Entity(table: 'my_shelves')]
 final class Shelf
 {
     public private(set) int $id;
+
+    #[Version]
+    public private(set) int $version;
 
     /** @var list<Book> */
     #[ReferencedBy(Book::class, 'shelf')]
@@ -29,7 +33,7 @@ final class Shelf
         public ?self $above = null,
         /** Compared without case and accents. */
         #[Unique]
-        #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+        #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
         public ?string $place = null,
     ) {
     }

@@ -1,9 +1,9 @@
 ---
-title: MySQL
-description: "Run Eyrie on MySQL 8.4 or later: connection, texts, dates, migrations, triggers and procedures."
+title: MySQL and MariaDB
+description: "Run Eyrie on MySQL 8.4 or MariaDB 10.11, or later: connection, texts, dates, migrations, triggers and procedures."
 ---
 
-Eyrie runs on MySQL 8.4 or later, with the `pdo_mysql` extension. The entities and the closures are the same as on PostgreSQL, and mean the same:
+Eyrie runs on MySQL 8.4 or later, and on MariaDB 10.11 or later, with the `pdo_mysql` extension. The entities and the closures are the same as on PostgreSQL, and mean the same:
 
 ```php
 use Eyrie\Database;
@@ -25,11 +25,11 @@ In a framework, all of this comes from the configuration: a `mysql://app:secret@
 
 Eyrie changes the session of its connection: strict mode, UTC, and names between double quotes, as in standard SQL. Do not share this connection with code that writes texts between double quotes.
 
-MariaDB differs from MySQL, and is refused for now: it is planned for the next version.
+**For MariaDB,** name the driver `mariadb`: in the constructor, in a `mariadb://` URL, or with a `mariadb` connection of Laravel. A `mysql://` URL that has `serverVersion=11.8.10-MariaDB`, as for Doctrine, works too. Eyrie throws when the server is not the one that the driver names.
 
 ## Texts
 
-By default, MySQL ignores case and accents: `'ada' = 'ÀDA'`. The tables created by Eyrie compare texts exactly, as PHP does, with the collation `utf8mb4_0900_bin`. It also applies to groups and unique constraints.
+By default, MySQL ignores case and accents: `'ada' = 'ÀDA'`. The tables created by Eyrie compare texts exactly, as PHP does, with the collation `utf8mb4_0900_bin`, or `utf8mb4_nopad_bin` on MariaDB. It also applies to groups and unique constraints.
 
 A `string` is a `LONGTEXT`. In a key, an index, a unique constraint or a foreign key, it is a `VARCHAR(255)`, because MySQL only indexes a text of limited size. `#[Column]` gives another size:
 
@@ -45,7 +45,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignores case and accents
 
     public string $notes;                                            // LONGTEXT
@@ -57,7 +57,7 @@ A longer text is refused, never cut. For `#[Index(expression: 'lower(email)')]`,
 ## What differs from PostgreSQL
 
 - **Dates** are `DATETIME(6)` columns in UTC. Write them in this way if you insert rows without Eyrie.
-- **Time zones:** `format()`, `modify()` and `setTimezone()` need the time zones of the server when the one of PHP is not UTC. Load them once:
+- **Time zones:** `format()`, `modify()` and `setTimezone()` need the time zones of the server when the one of PHP is not UTC. Load them once, with `mariadb-tzinfo-to-sql` on MariaDB:
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -77,6 +77,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` and the options `where` and `using` of an index are refused.
+
+## What differs on MariaDB
+
+- **Computed values:** the keys and the values of `#[Generated]` are returned by `insert()` itself, also for a key such as `(UUID())`.
+- **Indexes:** an index on an expression does not exist. Give the expression to a property, `#[Generated('lower(email)')]`, and index this property.
+- **`forUpdate()`** also locks the rows read through `include()` or a relation.
+- **JSON** is kept as a text, with the order of its keys. Two values are still compared without this order.
 
 ## Changing the tables
 

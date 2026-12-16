@@ -14,6 +14,7 @@ use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Sql\Mysql;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -404,7 +405,8 @@ final class Query implements \IteratorAggregate
     {
         [$table, $where, $params] = $this->target();
 
-        return $this->db->execute('DELETE FROM '.$table.$where, $params);
+        // MariaDB only accepts an alias in the other form before 11.6
+        return $this->db->execute('DELETE '.($this->db->dialect instanceof Mysql ? 't0 ' : '').'FROM '.$table.$where, $params);
     }
 
     /**

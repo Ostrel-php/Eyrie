@@ -108,8 +108,8 @@ final class EyrieServiceProviderTest extends TestCase
 
     public function testAnotherDriverIsRefused(): void
     {
-        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL and SQLite');
-        $this->app([self::QUERIES], ['driver' => 'mariadb'])->make(Database::class)->from(User::class)->count();
+        $this->expectExceptionMessage('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite');
+        $this->app([self::QUERIES], ['driver' => 'sqlsrv'])->make(Database::class)->from(User::class)->count();
     }
 
     public function testASqliteConnection(): void
@@ -133,7 +133,7 @@ final class EyrieServiceProviderTest extends TestCase
         $app->instance('config', new Repository([
             'app' => ['debug' => false],
             'database' => ['default' => 'pgsql', 'connections' => ['pgsql' => $connection ?? [
-                'driver' => self::isMysql() ? 'mysql' : 'pgsql', 'host' => self::isMysql() ? 'mysql' : 'db', 'port' => self::isMysql() ? '3306' : 5432, 'database' => 'eyrie',
+                'driver' => $server = self::isMariadb() ? 'mariadb' : (self::isMysql() ? 'mysql' : 'pgsql'), 'host' => self::isMysql() ? $server : 'db', 'port' => self::isMysql() ? '3306' : 5432, 'database' => 'eyrie',
                 'username' => getenv('DB_USER') ?: 'eyrie', 'password' => getenv('DB_PASSWORD') ?: 'eyrie',
             ]]],
             'eyrie' => ['paths' => array_map(static fn (string $path) => (string) realpath($path), $paths), 'cache_path' => $this->cachePath, 'migrations' => $this->cachePath.'/migrations', 'ignored_tables' => ['ignored_*'], 'ignored_columns' => ['users.ignored_*']],

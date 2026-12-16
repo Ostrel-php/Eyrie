@@ -21,7 +21,7 @@ const blob = (content) => createHash('sha256')
     .slice(0, 12);
 
 const declared = (text) => text.match(/^<!-- source_blob: ([0-9a-f]+) -->/)?.[1]
-    ?? text.match(/^---\n(?:.*\n)*?source_blob: ([0-9a-f]+)\n(?:.*\n)*?---\n/)?.[1]
+    ?? text.match(/^---\n(?:.*\n)*?source_blob: "?([0-9a-f]+)"?\n(?:.*\n)*?---\n/)?.[1]
     ?? null;
 
 const warnings = [];

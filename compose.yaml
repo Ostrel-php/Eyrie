@@ -31,6 +31,19 @@ services:
       interval: 2s
       retries: 60
 
+  mariadb:
+    image: mariadb:${MARIADB_VERSION:-11.8}
+    profiles: [mariadb]
+    environment:
+      MARIADB_ROOT_PASSWORD: eyrie
+      MARIADB_DATABASE: eyrie
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mariadb", "--host=127.0.0.1", "--user=root", "--password=eyrie", "--execute=SELECT 1", "eyrie"]
+      interval: 2s
+      retries: 60
+
+
   # Tools: docker compose run --rm php composer install | vendor/bin/phpunit | php bench/compile.php
   php:
     image: eyrie-php:${PHP_VERSION:-8.4}-cli

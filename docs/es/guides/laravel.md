@@ -1,14 +1,14 @@
 ---
 title: Laravel
 description: Usa Eyrie en una aplicación Laravel, incluido Octane, con el precalentamiento de la caché en php artisan optimize.
-source_blob: bdf77977e5a8
+source_blob: 2f66f6886b38
 ---
 
 Eyrie incluye un service provider para Laravel 13. Laravel lo descubre al instalar el paquete.
 
 ## Configuración
 
-Eyrie usa la conexión a la base de datos de `config/database.php`, que debe ser una conexión `pgsql`, [`mysql`](mysql.md) o [`sqlite`](sqlite.md): la conexión por defecto, o la indicada por `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` define en su lugar una URL.
+Eyrie usa la conexión a la base de datos de `config/database.php`, que debe ser una conexión `pgsql`, [`mysql`](mysql.md), `mariadb` o [`sqlite`](sqlite.md): la conexión por defecto, o la indicada por `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` define en su lugar una URL.
 
 Para cambiar los demás ajustes, publica la configuración:
 

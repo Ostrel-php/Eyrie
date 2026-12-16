@@ -1,10 +1,10 @@
 ---
-title: MySQL
-description: "Usar o Eyrie no MySQL 8.4 ou posterior: conexão, textos, datas, migrações, triggers e procedimentos."
-source_blob: 98975c5afdf6
+title: MySQL e MariaDB
+description: "Usar o Eyrie no MySQL 8.4 ou no MariaDB 10.11, ou posterior: conexão, textos, datas, migrações, triggers e procedimentos."
+source_blob: d18c93c8d754
 ---
 
-O Eyrie funciona no MySQL 8.4 ou posterior, com a extensão `pdo_mysql`. As entidades e as closures são as mesmas do PostgreSQL, e significam o mesmo:
+O Eyrie funciona no MySQL 8.4 ou posterior, e no MariaDB 10.11 ou posterior, com a extensão `pdo_mysql`. As entidades e as closures são as mesmas do PostgreSQL, e significam o mesmo:
 
 ```php
 use Eyrie\Database;
@@ -26,11 +26,11 @@ Em um framework, tudo isso vem da configuração: uma URL `mysql://app:secret@lo
 
 O Eyrie altera a sessão da sua conexão: modo estrito, UTC, e nomes entre aspas duplas, como no SQL padrão. Não compartilhe essa conexão com código que escreve textos entre aspas duplas.
 
-O MariaDB difere do MySQL, e por enquanto é recusado: está previsto para a próxima versão.
+**Para o MariaDB,** informe o driver `mariadb`: no construtor, em uma URL `mariadb://`, ou com uma conexão `mariadb` do Laravel. Uma URL `mysql://` que contém `serverVersion=11.8.10-MariaDB`, como para o Doctrine, também funciona. O Eyrie lança uma exceção quando o servidor não é o que o driver indica.
 
 ## Os textos
 
-Por padrão, o MySQL ignora maiúsculas e acentos: `'ada' = 'ÀDA'`. As tabelas criadas pelo Eyrie comparam os textos exatamente, como o PHP, com a collation `utf8mb4_0900_bin`. Isso vale também para os grupos e as restrições de unicidade.
+Por padrão, o MySQL ignora maiúsculas e acentos: `'ada' = 'ÀDA'`. As tabelas criadas pelo Eyrie comparam os textos exatamente, como o PHP, com a collation `utf8mb4_0900_bin`, ou `utf8mb4_nopad_bin` no MariaDB. Isso vale também para os grupos e as restrições de unicidade.
 
 Uma `string` é um `LONGTEXT`. Em uma chave, um índice, uma restrição de unicidade ou uma chave estrangeira, é um `VARCHAR(255)`, porque o MySQL só indexa um texto de tamanho limitado. `#[Column]` define outro tamanho:
 
@@ -46,7 +46,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignora maiúsculas e acentos
 
     public string $notes;                                            // LONGTEXT
@@ -58,7 +58,7 @@ Um texto mais longo é recusado, nunca cortado. Para `#[Index(expression: 'lower
 ## O que difere do PostgreSQL
 
 - **As datas** são colunas `DATETIME(6)` em UTC. Escreva-as assim se você inserir linhas sem o Eyrie.
-- **Os fusos horários:** `format()`, `modify()` e `setTimezone()` precisam dos fusos horários do servidor quando o do PHP não é UTC. Carregue-os uma vez:
+- **Os fusos horários:** `format()`, `modify()` e `setTimezone()` precisam dos fusos horários do servidor quando o do PHP não é UTC. Carregue-os uma vez, com `mariadb-tzinfo-to-sql` no MariaDB:
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -78,6 +78,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` e as opções `where` e `using` de um índice são recusados.
+
+## O que difere no MariaDB
+
+- **Os valores calculados:** as chaves e os valores de `#[Generated]` são retornados pelo próprio `insert()`, também para uma chave como `(UUID())`.
+- **Os índices:** um índice sobre uma expressão não existe. Dê a expressão a uma propriedade, `#[Generated('lower(email)')]`, e indexe essa propriedade.
+- **`forUpdate()`** bloqueia também as linhas lidas com `include()` ou por meio de uma relação.
+- **O JSON** é guardado como um texto, com a ordem das suas chaves. Mesmo assim, dois valores são comparados sem essa ordem.
 
 ## Alterando as tabelas
 

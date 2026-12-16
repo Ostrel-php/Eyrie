@@ -15,7 +15,7 @@ use Eyrie\Exception\MigrationException;
 use Eyrie\Mapping\Trigger;
 
 /**
- * The functions and procedures of the `.sql` files, and the triggers of the entities, compared with a MySQL database. A
+ * The functions and procedures of the `.sql` files, and the triggers of the entities, compared with a MySQL or MariaDB database. A
  * trigger has its body in a file. MySQL cannot cancel the creation of a function to compare it: a hash of its file is kept
  * in its comment.
  *
@@ -103,12 +103,12 @@ final readonly class MysqlCode
     private static function events(string $table, Trigger $trigger): array
     {
         if (null !== $trigger->when || 'row' !== $trigger->each) {
-            throw new MigrationException("The trigger {$trigger->name} of $table has the option `".(null === $trigger->when ? 'each' : 'when').'`, which MySQL does not have: write the condition in its body');
+            throw new MigrationException("The trigger {$trigger->name} of $table has the option `".(null === $trigger->when ? 'each' : 'when').'`, which MySQL and MariaDB do not have: write the condition in its body');
         }
         $events = [];
         foreach ([...$trigger->before, ...$trigger->after] as $event) {
             if ('truncate' === $event) {
-                throw new MigrationException("MySQL runs no trigger for TRUNCATE: see {$trigger->name} of $table");
+                throw new MigrationException("MySQL and MariaDB run no trigger for TRUNCATE: see {$trigger->name} of $table");
             }
             $name = "{$table}_{$trigger->name}_$event";
             $events[64 >= \strlen($name) ? $name : substr($name, 0, 55).'_'.substr(hash('sha256', $name), 0, 8)] = [[] === $trigger->before ? 'AFTER' : 'BEFORE', strtoupper($event)];

@@ -1,4 +1,4 @@
-# ADR 0024: MySQL
+# ADR 0024: MySQL and MariaDB
 
 - **Status:** Accepted
 - **Date:** 2026-12-16
@@ -6,7 +6,7 @@
 
 ## Context
 
-Many PHP applications run on MySQL. Eyrie has a `Dialect` since [ADR 0022](0022-sqlite.md), which was not designed for MySQL in advance: what follows comes from trials.
+Many PHP applications run on MySQL. Eyrie has a `Dialect` since [ADR 0022](0022-sqlite.md), which was not designed for MySQL in advance: what follows comes from trials. MariaDB, first planned for another version, is [a section](#mariadb) of this one: most of what MySQL needs serves it too.
 
 Each construct that Eyrie uses was tried on MySQL 8.4 and 9.7, its two long-term versions, through PDO. Both give the same results. Two thirds of them work as they are, with the session described below: correlated subqueries, `IS NOT TRUE`, names of derived columns, `FOR UPDATE ... SKIP LOCKED`, comparisons of rows, aliases in `UPDATE` and `DELETE`, savepoints. The other ones are listed below, and some give a wrong result instead of an error.
 
@@ -42,7 +42,7 @@ The prepared statements of PDO stay emulated, its default: one round trip instea
 
 A table created by Eyrie has the collation `utf8mb4_0900_bin`: `=`, `IN`, `LIKE`, `GROUP BY`, `DISTINCT` and unique constraints then mean what they mean in PHP, and use the indexes. The collation is the property of a column: adding `COLLATE` to each condition would leave the groups and the unique constraints wrong.
 
-On an existing table, `eyrie:schema:check` reports the columns that ignore the case. `#[Column(type: 'VARCHAR(255) COLLATE utf8mb4_0900_ai_ci')]` keeps one on purpose.
+On an existing table, `eyrie:schema:check` reports the columns that ignore the case. `#[Column(type: 'VARCHAR(255) COLLATE utf8mb4_unicode_ci')]` keeps one on purpose.
 
 ### Types
 
@@ -74,18 +74,35 @@ They are declared and followed as on PostgreSQL ([ADR 0017](0017-database-functi
 4. **The rights:** with its binary log, which is enabled by default, MySQL only lets an administrator create a trigger or a function, unless `log_bin_trust_function_creators` is on. The error tells it. Procedures have no such limit.
 5. The statements of a migration are separated as the `mysql` client does, with `DELIMITER` around a body.
 
+### MariaDB
+
+Its four versions with long-term support were tried: 10.11, 11.4, 11.8 and 12.3. It has the PDO driver of MySQL, and the SQL of a query is written before the connection is opened: **its driver is therefore named,** `mariadb`, in the constructor, in the URL, or in the configuration of Laravel. A URL of MySQL whose `serverVersion` tells MariaDB, as for Doctrine, is understood. Eyrie throws when the server is not the one that was named.
+
+`Mariadb` extends the dialect of MySQL, and the translation of the closures is shared. What differs:
+
+| | MySQL | MariaDB |
+|---|---|---|
+| The keys and the computed values of `insert()` | computed from the first key, then read | `INSERT ... RETURNING`: a key such as `UUID()` is known too |
+| The exact collation | `utf8mb4_0900_bin` | `utf8mb4_nopad_bin` |
+| JSON | its own type | a text: `JSON_NORMALIZE()` on both sides of a comparison. `JSON_EQUALS()` finds the rows without value |
+| A row changed since the transaction read it | an `UPDATE` sees it as it is now | since 11.6.2, the whole transaction is cancelled. Eyrie sets `innodb_snapshot_isolation` to `OFF`: `#[Version]` throws its `StaleEntityException`, as on the other databases |
+| `forUpdate()` | `FOR UPDATE OF t0` | no `OF`: the rows of the joined tables are locked too |
+| An index on an expression | yes | no: it is refused, with the advice to index a property with `#[Generated]` |
+| The names of the columns of a derived table | in its alias | in a `WITH` |
+
+Its type `UUID` is not used: it refuses the identifiers that do not follow its standard, such as a ULID written as a UUID. The column is a `CHAR(36)`, as on MySQL, and an existing `UUID` column is accepted.
+
 ### What is refused
 
-- **MariaDB,** recognized by its version, until its own version of Eyrie, 0.12.0. It is close to MySQL, but the trials on 11.8 show another type for JSON, no index on an expression, no `FOR UPDATE OF`, and a date whose offset is ignored without an error. It needs its own trials.
-- MySQL before 8.4, and a connection whose character set is not `utf8mb4`.
+- MySQL before 8.4, MariaDB before 10.11, and a connection whose character set is not `utf8mb4`.
 - `from(function: ...)`: a function of MySQL returns a single value.
 - The options `where` and `using` of an index.
 - A time zone by its name, such as `Europe/Paris`, when the tables of time zones of the server are empty: MySQL then returns `null`. Eyrie checks it once, and throws.
 
 ## Consequences
 
-- The integration tests run on the three databases, with the same closures and the same expected results, on MySQL 8.4 and 9.7.
-- The demo shop gave the same answers on PostgreSQL and MySQL to 481 calls, a quarter of which write, with the same 110,000 rows.
+- The integration tests run on the four databases, with the same closures and the same expected results, on MySQL 8.4 and 9.7, and on MariaDB 10.11, 11.4, 11.8 and 12.3.
+- The demo shop gave the same answers on PostgreSQL, MySQL and MariaDB to 481 calls, a quarter of which write, with the same 110,000 rows.
 - The dialect also converts the values that are read: a date without offset is in UTC on MySQL. The cost on PostgreSQL was measured before and after: building a query, reading rows and inserting them take the same time.
 - `ext-pdo_mysql` becomes a suggestion, as the two other ones.
 - A text in an index is limited to 255 characters, unless `#[Column]` says otherwise.

@@ -1,10 +1,10 @@
 ---
-title: MySQL
-description: "Eyrie auf MySQL 8.4 oder neuer verwenden: Verbindung, Texte, Datumswerte, Migrationen, Trigger und Prozeduren."
-source_blob: 98975c5afdf6
+title: MySQL und MariaDB
+description: "Eyrie auf MySQL 8.4 oder MariaDB 10.11, oder neuer, verwenden: Verbindung, Texte, Datumswerte, Migrationen, Trigger und Prozeduren."
+source_blob: d18c93c8d754
 ---
 
-Eyrie läuft auf MySQL 8.4 oder neuer, mit der Erweiterung `pdo_mysql`. Die Entitäten und die Closures sind dieselben wie auf PostgreSQL und bedeuten dasselbe:
+Eyrie läuft auf MySQL 8.4 oder neuer und auf MariaDB 10.11 oder neuer, mit der Erweiterung `pdo_mysql`. Die Entitäten und die Closures sind dieselben wie auf PostgreSQL und bedeuten dasselbe:
 
 ```php
 use Eyrie\Database;
@@ -26,11 +26,11 @@ In einem Framework kommt all das aus der Konfiguration: eine URL `mysql://app:se
 
 Eyrie ändert die Sitzung seiner Verbindung: strikter Modus, UTC und Namen in doppelten Anführungszeichen, wie im SQL-Standard. Teile diese Verbindung nicht mit Code, der Texte in doppelte Anführungszeichen setzt.
 
-MariaDB unterscheidet sich von MySQL und wird vorerst abgelehnt: Es ist für die nächste Version geplant.
+**Für MariaDB** gib den Driver `mariadb` an: im Konstruktor, in einer `mariadb://`-URL oder mit einer `mariadb`-Verbindung von Laravel. Eine `mysql://`-URL mit `serverVersion=11.8.10-MariaDB`, wie für Doctrine, funktioniert auch. Eyrie wirft eine Ausnahme, wenn der Server nicht der ist, den der Driver nennt.
 
 ## Texte
 
-Standardmäßig ignoriert MySQL Groß-/Kleinschreibung und Akzente: `'ada' = 'ÀDA'`. Die von Eyrie angelegten Tabellen vergleichen Texte genau, wie PHP, mit der Collation `utf8mb4_0900_bin`. Das gilt auch für Gruppen und Unique-Constraints.
+Standardmäßig ignoriert MySQL Groß-/Kleinschreibung und Akzente: `'ada' = 'ÀDA'`. Die von Eyrie angelegten Tabellen vergleichen Texte genau, wie PHP, mit der Collation `utf8mb4_0900_bin`, oder `utf8mb4_nopad_bin` auf MariaDB. Das gilt auch für Gruppen und Unique-Constraints.
 
 Ein `string` ist ein `LONGTEXT`. In einem Schlüssel, einem Index, einem Unique-Constraint oder einem Fremdschlüssel ist er ein `VARCHAR(255)`, weil MySQL nur einen Text mit begrenzter Länge indiziert. `#[Column]` gibt eine andere Länge an:
 
@@ -46,7 +46,7 @@ final class Customer
     #[Unique, Column(type: 'VARCHAR(100)')]
     public string $email;                                            // VARCHAR(100)
 
-    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_0900_ai_ci')]
+    #[Column(type: 'VARCHAR(50) COLLATE utf8mb4_unicode_ci')]
     public string $city;                                             // ignoriert Groß-/Kleinschreibung und Akzente
 
     public string $notes;                                            // LONGTEXT
@@ -58,7 +58,7 @@ Ein längerer Text wird abgelehnt, nie abgeschnitten. Gib der Spalte für `#[Ind
 ## Was sich von PostgreSQL unterscheidet
 
 - **Datumswerte** sind `DATETIME(6)`-Spalten in UTC. Schreibe sie so, wenn du Zeilen ohne Eyrie einfügst.
-- **Zeitzonen:** `format()`, `modify()` und `setTimezone()` brauchen die Zeitzonen des Servers, wenn die von PHP nicht UTC ist. Lade sie einmal:
+- **Zeitzonen:** `format()`, `modify()` und `setTimezone()` brauchen die Zeitzonen des Servers, wenn die von PHP nicht UTC ist. Lade sie einmal, auf MariaDB mit `mariadb-tzinfo-to-sql`:
 
 ```bash
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql --user=root --password mysql
@@ -78,6 +78,13 @@ public static function text(array $json, string $key): ?string
 ```
 
 `from(function: ...)` und die Optionen `where` und `using` eines Index werden abgelehnt.
+
+## Was sich auf MariaDB unterscheidet
+
+- **Berechnete Werte:** Die Schlüssel und die Werte von `#[Generated]` gibt `insert()` selbst zurück, auch für einen Schlüssel wie `(UUID())`.
+- **Indizes:** Einen Index auf einen Ausdruck gibt es nicht. Gib den Ausdruck einer Eigenschaft, `#[Generated('lower(email)')]`, und indiziere diese Eigenschaft.
+- **`forUpdate()`** sperrt auch die Zeilen, die mit `include()` oder über eine Beziehung gelesen werden.
+- **JSON** wird als Text gespeichert, mit der Reihenfolge seiner Schlüssel. Zwei Werte werden trotzdem ohne diese Reihenfolge verglichen.
 
 ## Die Tabellen ändern
 
