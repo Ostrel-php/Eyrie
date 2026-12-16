@@ -183,13 +183,16 @@ final readonly class Migrations
 
         foreach (array_intersect_key($expected, $actual) as $name => $table) {
             foreach ($table->columns as $column) {
-                $current = ($actual[$name]->columns[$column->name] ?? null)?->generated;
-                if (null !== $current && null !== $column->generated && $current === $database->expression($name, $column)) {
-                    $table->columns[$column->name] = $column->computedBy($current);
+                $current = $actual[$name]->columns[$column->name] ?? null;
+                if (null !== $current?->generated && null !== $column->generated && $current->generated === $database->expression($name, $column)) {
+                    $table->columns[$column->name] = $column->computedBy($current->generated);
+                }
+                if (null !== $current?->default && null !== $column->default && $current->default !== $column->default && $current->default === $database->expression($name, $column)) {
+                    $table->columns[$column->name] = $column->withDefault($current->default);
                 }
             }
         }
-        $diff = new SchemaDiff($actual, $expected, $created);
+        $diff = new SchemaDiff($actual, $expected, $created, new History($migrations));
         $code = new DatabaseCode($this->db, $this->functions, $this->ignoredFunctions)->diff($diff->structure(), $expected, $migrations);
 
         return [

@@ -34,7 +34,7 @@ final class SchemaDiff
      * @param array<string, Table> $expected
      * @param list<string>         $created  tables known to be created by Eyrie
      */
-    public function __construct(private array $actual, private readonly array $expected, array $created = [])
+    public function __construct(private array $actual, private readonly array $expected, array $created, private readonly History $history)
     {
         $changed = array_intersect_key($expected, $actual);
         $new = array_diff_key($expected, $actual);
@@ -137,6 +137,8 @@ final class SchemaDiff
         }
         if ([] === $actual->primaryKey) {
             $this->statements[] = \sprintf('ALTER TABLE "%s" ADD PRIMARY KEY (%s);', $table->name, self::columns($table->primaryKey));
+        } elseif ([] !== array_diff($actual->primaryKey, $table->primaryKey) || [] !== array_diff($table->primaryKey, $actual->primaryKey)) { // in another order, it is the same key
+            $this->statements[] = \sprintf("-- The primary key of \"%s\" was (%s): drop the foreign keys that refer to it first.\n-- ALTER TABLE \"%1\$s\" DROP CONSTRAINT \"%s\", ADD PRIMARY KEY (%s);", $table->name, self::columns($actual->primaryKey), $actual->primaryKeyName, self::columns($table->primaryKey));
         }
         foreach ($table->indexes as $index) {
             // the unique constraint of a new column is written with it
@@ -158,6 +160,33 @@ final class SchemaDiff
         foreach (array_diff_key($actual->columns, $table->columns) as $column) {
             $this->leftover($table, $column, $added);
         }
+        $this->undeclared($actual, $table);
+    }
+
+    /** The indexes, unique constraints and default values that a generated migration created, and that no attribute declares any more. */
+    private function undeclared(Table $actual, Table $table): void
+    {
+        foreach ($actual->existing as $name => ['columns' => $columns, 'unique' => $unique, 'constraint' => $constraint, 'custom' => $custom]) {
+            $declared = array_any(array_keys($table->customIndexes), static fn (string $index) => str_ends_with($name, substr($index, -9)))
+                || (!$custom && \in_array(['columns' => $columns, 'unique' => $unique], $table->indexes, true));
+            // the index of a removed or ignored column goes with it
+            $known = $custom || [] === array_diff($columns, array_keys(array_intersect_key($table->columns, $actual->columns)));
+            if (!$declared && $known && $this->history->created($table->name, $name, $columns, $unique)) {
+                $this->leftovers[] = \sprintf(
+                    "-- No attribute declares the %s \"%s\"%s of \"%s\".\n-- Removed? %s",
+                    $unique ? 'unique constraint' : 'index',
+                    $name,
+                    $custom ? '' : ' ('.self::columns($columns).')',
+                    $table->name,
+                    $constraint ? \sprintf('ALTER TABLE "%s" DROP CONSTRAINT "%s";', $table->name, $name) : \sprintf('DROP INDEX "%s";', $name),
+                );
+            }
+        }
+        foreach (array_intersect_key($table->columns, $actual->columns) as $name => $column) {
+            if (null === $column->default && null !== $actual->columns[$name]->default && $this->history->gaveDefault($table->name, $name)) {
+                $this->leftovers[] = \sprintf("-- No attribute gives a default value to \"%s\".\"%s\".\n-- Removed? ALTER TABLE \"%1\$s\" ALTER COLUMN \"%2\$s\" DROP DEFAULT;", $table->name, $name);
+            }
+        }
     }
 
     private function change(Table $table, Column $actual, Column $column): void
@@ -176,7 +205,7 @@ final class SchemaDiff
                 ? $statement
                 : \sprintf("-- \"%s\".\"%s\" is a %s: check that its values can be converted.\n-- %s", $table->name, $column->name, self::type($actual->type), $statement);
         }
-        if (null !== $column->default && null === $actual->default) {
+        if (null !== $column->default && $column->default !== $actual->default) {
             $this->statements[] = $alter."SET DEFAULT {$column->default};";
         }
         if ($column->nullable !== $actual->nullable) {

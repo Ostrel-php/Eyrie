@@ -58,6 +58,31 @@ final class User
 
 One foreign key is enough to navigate a relation in both directions: the typed property on one side, `#[ReferencedBy]` on the other. Two entities can also hold a foreign key to each other, with a typed property in each: these are two independent relations, which nothing keeps consistent, and one of them must be nullable to insert the first row.
 
+### Composite primary keys
+
+`#[PrimaryKey]` on several properties makes a composite key. A property typed with an entity can be one of them, or the only one, which suits a link table with more columns:
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+The relations of the key are loaded as [references](writes.md): their own key is known, and `include()` loads the rest.
+
 ## Navigating in queries
 
 A closure follows a relation to one entity with `->` or `?->`. Eyrie adds a `LEFT JOIN` for each relation of the path:
@@ -133,5 +158,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Current limits
 
-- Composite keys are not supported yet.
+- No relation can refer to an entity whose primary key is composite, or is itself a relation: give it an `$id`, with a `#[Unique]` on the other properties.
 - A related entity shared by several rows, or by several collections, is a different object in each of them.

@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: e6f1953e7bff
+source_blob: a2a92ce5cf6c
 ---
 
 Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
@@ -58,6 +58,31 @@ final class User
 - **Many-to-Many:** eine `array`-Eigenschaft mit `#[LinkedBy]`, das die Entität der Collection und die Verknüpfungstabelle benennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle, die mehr als die beiden Schlüssel enthält, wird als Entität gemappt.
 
 Ein einziger Fremdschlüssel genügt, um eine Relation in beide Richtungen zu navigieren: die typisierte Eigenschaft auf der einen Seite, `#[ReferencedBy]` auf der anderen. Zwei Entitäten können auch jeweils einen Fremdschlüssel aufeinander haben, mit je einer typisierten Eigenschaft: Das sind dann zwei unabhängige Relationen, deren Konsistenz nichts sicherstellt, und eine davon muss nullable sein, um die erste Zeile einzufügen.
+
+### Zusammengesetzte Primärschlüssel
+
+`#[PrimaryKey]` an mehreren Eigenschaften bildet einen zusammengesetzten Schlüssel. Eine mit einer Entität typisierte Eigenschaft kann dazugehören oder die einzige sein, was für eine Verknüpfungstabelle mit weiteren Spalten passt:
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+Die Relationen des Schlüssels werden als [Referenzen](writes.md) geladen: Ihr eigener Schlüssel ist bekannt, und `include()` lädt den Rest.
 
 ## In Abfragen navigieren
 
@@ -134,5 +159,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Aktuelle Einschränkungen
 
-- Zusammengesetzte Schlüssel werden noch nicht unterstützt.
+- Keine Relation kann auf eine Entität verweisen, deren Primärschlüssel zusammengesetzt oder selbst eine Relation ist: Gib ihr eine `$id` mit einem `#[Unique]` über die anderen Eigenschaften.
 - Eine verknüpfte Entität, die mehrere Zeilen oder mehrere Collections gemeinsam haben, ist in jeder von ihnen ein anderes Objekt.

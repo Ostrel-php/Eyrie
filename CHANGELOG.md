@@ -2,6 +2,18 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Composite primary keys:** `#[PrimaryKey]` on several properties, also typed with an entity, for a link table with more columns (ADR 0009). `reference()` takes their values by property.
+- **Migrations:** an index, a unique constraint or a default value that a generated migration created, and that no attribute declares any more, is proposed for removal as a comment (ADR 0015).
+
+### Changed
+
+- A default value that differs from the one of `#[Column]` is changed by the next migration, and reported by `eyrie:schema:check`. It was ignored.
+- Another primary key is written in the migration as a comment. It was ignored.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

@@ -1,7 +1,7 @@
 ---
 title: Migrações
 description: Gerar migrações SQL a partir das entidades, executá-las e verificar o banco de dados na CI.
-source_blob: 5dd5c66ab120
+source_blob: 6f43f541cabf
 ---
 
 O Eyrie compara as entidades com o banco de dados e escreve a diferença como uma migração SQL. As entidades são a única descrição do esquema.
@@ -106,6 +106,13 @@ Quando nenhuma entidade usa mais uma tabela criada por uma migração gerada, a 
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+Um índice, uma restrição de unicidade ou um valor padrão que perde seu atributo é proposto para remoção da mesma forma, quando uma migração gerada o criou. Os adicionados à mão nunca são relatados.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 Uma tabela que o Eyrie não criou, em um banco de dados adotado ou em uma migração escrita à mão, pode pertencer a outra coisa: ela só é indicada com `--detect-removed-entities`, que percorre todas as tabelas. Com a mesma opção, `eyrie:schema:check` falha quando uma tabela não tem entidade: use-a quando o banco de dados contiver apenas as tabelas das entidades.
 
 As tabelas que devem ser deixadas de lado, como `sessions` ou `messenger_*`, são listadas na configuração `ignored_tables`. Nem `eyrie:migrations:generate` nem `eyrie:schema:check` as examinam, mesmo quando uma entidade as usa: uma entidade pode ler uma tabela gerenciada por outra ferramenta.
@@ -114,7 +121,7 @@ Uma coluna é ignorada da mesma forma com `ignored_columns`, escrita como `tabel
 
 ## Adotando um banco de dados existente
 
-O Eyrie mantém as colunas cujo tipo contém os mesmos valores, como `VARCHAR(255)` para uma `string` ou `INTEGER` para um `int`, e nunca altera uma tabela sem entidade. Índices adicionais, valores padrão alterados, views e triggers são ignorados.
+O Eyrie mantém as colunas cujo tipo contém os mesmos valores, como `VARCHAR(255)` para uma `string` ou `INTEGER` para um `int`, e nunca altera uma tabela sem entidade. As views são ignoradas, assim como os índices e triggers adicionados à mão.
 
 ## Verificando o banco de dados na CI
 

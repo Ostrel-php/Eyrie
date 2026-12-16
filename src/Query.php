@@ -596,9 +596,9 @@ final class Query implements \IteratorAggregate
         if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset) {
             return [$table, $c['where'], $c['params']];
         }
-        $id = 't0."'.$meta->idColumn().'"';
+        $key = implode(', ', array_map(static fn (string $column) => "t0.\"$column\"", $meta->keyColumns()));
 
-        return [$table, ' WHERE '.$id.' IN (SELECT '.$id.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
+        return [$table, ' WHERE ('.$key.') IN (SELECT '.$key.' FROM '.$this->source($meta).$this->tail($c).')', $c['params']];
     }
 
     /**
@@ -755,7 +755,7 @@ final class Query implements \IteratorAggregate
     private function loads(Metadata $root, string &$select, array &$joins): array
     {
         $loads = [];
-        $columns = \count($root->fields);
+        $columns = \count($root->loaded);
         foreach ($this->includes as $include) {
             $this->load($include, 't0', $root, '', $select, $joins, $loads, $columns);
         }
@@ -804,8 +804,8 @@ final class Query implements \IteratorAggregate
                 $meta = Metadata::for($relation['target']);
                 if (!isset($loads[$key])) {
                     $select .= ', '.self::columns($alias, $meta);
-                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->fields), 'id' => $columns + (int) array_search($meta->id, array_keys($meta->fields), true)];
-                    $columns += \count($meta->fields);
+                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->loaded), 'id' => $columns + (int) array_search($meta->keys[0], $meta->loaded, true)];
+                    $columns += \count($meta->loaded);
                 }
                 $path = $key;
             }
@@ -824,7 +824,7 @@ final class Query implements \IteratorAggregate
     private function hydrate(iterable $rows, array $loads): array
     {
         $root = Hydrator::for($this->class);
-        $count = \count(Metadata::for($this->class)->fields);
+        $count = \count(Metadata::for($this->class)->loaded);
         $results = $entities = [];
         foreach ($rows as $row) {
             $entity = $root(\array_slice($row, 0, $count));
@@ -899,8 +899,8 @@ final class Query implements \IteratorAggregate
             Renderer::render($parts, $values, $where, $params);
         }
         $sql = \sprintf(
-            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?)%s ORDER BY t0."%s"',
-            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $where, $meta->idColumn(),
+            'SELECT %s, %s FROM "%s" t0%s WHERE %2$s = ANY(?)%s ORDER BY %s',
+            $select, $owner, $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))), $where, implode(', ', array_map(static fn (string $column) => "t0.\"$column\"", $meta->keyColumns())),
         );
         // the last column is the owner: kept apart while the rows are streamed to the hydration
         $rows = (function () use ($sql, $params, &$owners): \Generator {
@@ -952,6 +952,6 @@ final class Query implements \IteratorAggregate
 
     private static function columns(string $alias, Metadata $meta): string
     {
-        return implode(', ', array_map(static fn (array $field) => $alias.'."'.$field['column'].'"', $meta->fields));
+        return implode(', ', array_map(static fn (string $property) => $alias.'."'.$meta->column($property).'"', $meta->loaded));
     }
 }

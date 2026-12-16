@@ -167,6 +167,44 @@ final class MigrationsTest extends TestCase
         self::assertCount(1, $this->migrations($indexes)->check());
     }
 
+    public function testWhatIsNoLongerDeclaredIsProposedForRemoval(): void
+    {
+        $declared = $this->migrations(__DIR__.'/Fixtures/Schema/Declared');
+        $this->generate($declared, 'declared');
+        $declared->run();
+        self::assertNull($declared->generate(), 'the defaults are compared as PostgreSQL writes them');
+        $this->database->pdo->exec('CREATE INDEX by_hand ON tickets (number, city); ALTER TABLE tickets ALTER COLUMN number SET DEFAULT 0');
+
+        $undeclared = $this->migrations(__DIR__.'/Fixtures/Schema/Undeclared');
+        self::assertSame(['ALTER TABLE "tickets" ALTER COLUMN "seats" SET DEFAULT 2;'], $undeclared->check(), 'the entity works with the rest');
+        $sql = $this->generate($undeclared, 'undeclared');
+        $custom = (string) $this->database->fetchAll("SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%WHERE%'", [])[0][0];
+        foreach ([
+            "-- No attribute declares the unique constraint \"tickets_number_key\" (\"number\") of \"tickets\".\n-- Removed? ALTER TABLE \"tickets\" DROP CONSTRAINT \"tickets_number_key\";",
+            "-- No attribute declares the unique constraint \"tickets_city_seats_key\" (\"city\", \"seats\") of \"tickets\".\n-- Removed? ALTER TABLE \"tickets\" DROP CONSTRAINT \"tickets_city_seats_key\";",
+            "-- No attribute declares the index \"tickets_city_state_idx\" (\"city\", \"state\") of \"tickets\".\n-- Removed? DROP INDEX \"tickets_city_state_idx\";",
+            "-- No attribute declares the index \"$custom\" of \"tickets\".\n-- Removed? DROP INDEX \"$custom\";",
+            "-- No attribute gives a default value to \"tickets\".\"state\".\n-- Removed? ALTER TABLE \"tickets\" ALTER COLUMN \"state\" DROP DEFAULT;",
+        ] as $comment) {
+            self::assertStringContainsString($comment, $sql);
+        }
+        self::assertStringNotContainsString('by_hand', $sql);
+        self::assertStringNotContainsString('"number" DROP DEFAULT', $sql, 'a default set by hand is kept');
+
+        // the developer keeps every proposal
+        $path = (glob($this->directory.'/*_undeclared.sql') ?: [''])[0];
+        file_put_contents($path, (string) preg_replace('/^-- Removed\? /m', '', $sql));
+        $undeclared->run();
+        self::assertNull($undeclared->generate());
+    }
+
+    public function testAnotherPrimaryKeyIsLeftToTheDeveloper(): void
+    {
+        $this->database->pdo->exec('CREATE TABLE tickets (id BIGINT NOT NULL, number TEXT PRIMARY KEY, city TEXT NOT NULL, state TEXT NOT NULL, seats BIGINT NOT NULL DEFAULT 2)');
+
+        self::assertSame(["-- The primary key of \"tickets\" was (\"number\"): drop the foreign keys that refer to it first.\n-- ALTER TABLE \"tickets\" DROP CONSTRAINT \"tickets_pkey\", ADD PRIMARY KEY (\"id\");"], $this->migrations(__DIR__.'/Fixtures/Schema/Undeclared')->check());
+    }
+
     public function testAnExistingDatabaseIsAdopted(): void
     {
         $this->database->pdo->exec('CREATE TABLE products (id SERIAL PRIMARY KEY, title VARCHAR(255) NOT NULL, sku VARCHAR(20) NOT NULL, stock SMALLINT NOT NULL, note TEXT); CREATE TABLE sessions (id TEXT)');

@@ -37,7 +37,7 @@ final class User
 2. **One-to-many**: an `array` property with `#[ReferencedBy(Target::class, 'property')]`, naming the property of the target that holds the foreign key.
 3. **One-to-one**: the side holding the foreign key is a many-to-one relation, the uniqueness being a constraint of the database. The other side is a nullable property with `#[ReferencedBy(Target::class, 'property')]`.
 4. **Many-to-many**: an `array` property with `#[LinkedBy(Target::class, table: 'user_tags')]`. Each side names the link table, without an owning side; its columns follow the class names (`user_id`, `tag_id`). A link table with more columns is an entity of its own.
-5. **Primary key**: the `id` property, or the property marked `#[PrimaryKey]`. Single-column keys only.
+5. **Primary key**: the `id` property, or the property marked `#[PrimaryKey]`. Several of them make a composite key, and a many-to-one relation can be one: the entity of a link table with more columns needs no other key. The relations of a key are read with the entity, as references ([ADR 0018](0018-property-types-and-references.md)), since writing it needs them. No relation can refer to such an entity: a foreign key of several columns would spread one property over several columns.
 
 ### Navigation in closures
 
@@ -77,4 +77,4 @@ Two entities can each hold a foreign key to the other: both properties are then 
 ## Consequences
 
 - Reading `$order->user` without `include()` fails loudly, instead of running a query.
-- Not covered yet: composite keys. An included collection can be filtered since [ADR 0019](0019-streaming-locks-and-subqueries.md), and a relation is compared with an entity since [ADR 0018](0018-property-types-and-references.md).
+- An included collection can be filtered since [ADR 0019](0019-streaming-locks-and-subqueries.md), and a relation is compared with an entity since [ADR 0018](0018-property-types-and-references.md).

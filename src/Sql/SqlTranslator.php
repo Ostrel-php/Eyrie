@@ -352,7 +352,7 @@ final class SqlTranslator
         [$meta, $alias] = [$scope->meta(), $scope->alias];
         $nullable = false;
         $last = \count($m->path) - 1;
-        $scope->linked = $scope->linked && $m->path === [$meta->id];
+        $scope->linked = $scope->linked && $m->path === $meta->keys;
         foreach (\array_slice($m->path, 0, $last) as $i => $property) {
             $relation = $this->toOne($meta, $property);
             $target = Metadata::for($relation['target']);
@@ -448,7 +448,7 @@ final class SqlTranslator
             return Scope::value($scope->columns, $m->path)['sql'];
         }
         ['alias' => $alias, 'meta' => $meta, 'property' => $property, 'column' => $column] = $this->resolve($m);
-        if (null !== $scope->key && $m->path === [$meta->id]) {
+        if (null !== $scope->key && $m->path === $meta->keys) {
             return $scope->key;
         }
         if (isset($meta->fields[$property])) {
@@ -462,7 +462,7 @@ final class SqlTranslator
             [$joined, $sql] = self::join($alias, $meta, $property, $relation);
             $scope->joins[$joined] ??= $sql;
 
-            return $joined.'."'.Metadata::for($relation['target'])->idColumn().'"';
+            return $joined.'."'.Metadata::for($relation['target'])->keyColumns()[0].'"';
         }
 
         throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");

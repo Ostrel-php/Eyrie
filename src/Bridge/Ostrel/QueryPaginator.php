@@ -118,15 +118,17 @@ final readonly class QueryPaginator
      */
     private static function sort(Query $query, ?Sort $sort, array $sortFields): Query
     {
-        $sorted = false;
-        $id = Metadata::for($query->entity())->id;
+        $sorted = [];
         foreach ($sort ?? [] as $field) {
             $path = $sortFields[$field->field] ?? $field->field;
             $query = $query->orderByPath($path, $field->direction);
-            $sorted = $sorted || $path === $id;
+            $sorted[] = $path;
+        }
+        foreach (array_diff(Metadata::for($query->entity())->keys, $sorted) as $key) {
+            $query = $query->orderByPath($key);
         }
 
-        return $sorted ? $query : $query->orderByPath($id);
+        return $query;
     }
 
     /**

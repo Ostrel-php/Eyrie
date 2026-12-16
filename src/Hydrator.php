@@ -40,23 +40,32 @@ final class Hydrator
     }
 
     /**
-     * An entity of which only the primary key is known: reading another property throws.
+     * An entity of which only the primary key is known: reading another property throws. A composite key is given by property.
      *
      * @template T of object
      *
-     * @param class-string<T> $class
+     * @param class-string<T>                                    $class
+     * @param int|string|object|array<string, int|string|object> $id
      *
      * @return T
      */
-    public static function reference(string $class, int|string|object $id): object
+    public static function reference(string $class, int|string|object|array $id): object
     {
         $meta = Metadata::for($class);
-        $type = $meta->fields[$meta->id]['type'];
-        if (!\is_object($id)) {
-            $id = Converter::fromDb($id, $type);
-        }
         $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new \LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
-        new \ReflectionProperty($class, $meta->id)->setRawValueWithoutLazyInitialization($reference, $id);
+        foreach ($meta->keys as $property) {
+            $value = \is_array($id) ? $id[$property] ?? throw new \InvalidArgumentException("The primary key of $class needs a value for \$$property") : $id;
+            if (isset($meta->relations[$property])) {
+                $target = $meta->relations[$property]['target'];
+                $value = $value instanceof $target ? $value : self::reference($target, $value);
+            } elseif (!\is_object($value)) {
+                $value = Converter::fromDb($value, $meta->fields[$property]['type']);
+            }
+            new \ReflectionProperty($class, $property)->setRawValueWithoutLazyInitialization($reference, $value);
+        }
+        if (!\is_array($id) && 1 < \count($meta->keys)) {
+            throw new \InvalidArgumentException("The primary key of $class is composite: give its values by property");
+        }
 
         return $reference;
     }
@@ -185,7 +194,10 @@ final class Hydrator
         $props = array_diff($names, array_keys($hooked));
         $hooked = array_combine(array_map(static fn (string $name) => (int) array_search($name, $names, true), array_keys($hooked)), $hooked);
 
-        $hydrate = static function (array $row) use ($r, $props, $types, $hooked): object {
+        // the relations of the primary key, whose columns come after the fields
+        $keys = array_map(static fn (string $property) => $meta->relation($property)['target'], \array_slice($meta->loaded, \count($names), preserve_keys: true));
+
+        $hydrate = static function (array $row) use ($r, $props, $types, $hooked, $keys, $meta): object {
             /** @var list<int|float|string|bool|null> $row a row fetched by Database::fetchAll() */
             $entity = $r->newInstanceWithoutConstructor();
             $prop = '';
@@ -196,6 +208,9 @@ final class Hydrator
                 foreach ($hooked as $i => $property) {
                     $prop = $property->name;
                     $property->setRawValue($entity, Converter::fromDb($row[$i], $types[$i]));
+                }
+                foreach ($keys as $i => $target) {
+                    $entity->{$meta->loaded[$i]} = Hydrator::reference($target, (string) $row[$i]); // self is the entity here
                 }
             } catch (MappingException $e) {
                 throw new MappingException("{$r->name}::\${$prop}: {$e->getMessage()}", previous: $e);

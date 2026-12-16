@@ -1,7 +1,7 @@
 ---
 title: Relações
 description: Mapeie relações entre entidades, navegue por elas nas consultas e carregue-as.
-source_blob: e6f1953e7bff
+source_blob: a2a92ce5cf6c
 ---
 
 O Eyrie mapeia relações many-to-one, one-to-many, one-to-one e many-to-many. As consultas navegam por elas com PHP puro, e `include()` as carrega.
@@ -58,6 +58,31 @@ final class User
 - **Many-to-many:** uma propriedade `array` com `#[LinkedBy]`, que indica a entidade da coleção e a tabela de ligação. As colunas dessa tabela são os nomes das classes em snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` definem outras. Uma tabela de ligação que contém mais do que as duas chaves é mapeada como uma entidade.
 
 Uma única chave estrangeira basta para navegar por uma relação nos dois sentidos: a propriedade tipada de um lado, `#[ReferencedBy]` do outro. Duas entidades também podem ter, cada uma, uma chave estrangeira para a outra, com uma propriedade tipada em cada: são então duas relações independentes, cuja coerência nada garante, e uma delas deve ser nullable para inserir a primeira linha.
+
+### Chaves primárias compostas
+
+`#[PrimaryKey]` em várias propriedades forma uma chave composta. Uma propriedade tipada com uma entidade pode ser uma delas, ou a única, o que serve para uma tabela de ligação com mais colunas:
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+As relações da chave são carregadas como [referências](writes.md): a própria chave delas é conhecida, e `include()` carrega o restante.
 
 ## Navegando nas consultas
 
@@ -134,5 +159,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Limitações atuais
 
-- Chaves compostas ainda não são suportadas.
+- Nenhuma relação pode fazer referência a uma entidade cuja chave primária é composta, ou é ela mesma uma relação: dê a ela um `$id`, com um `#[Unique]` nas outras propriedades.
 - Uma entidade relacionada compartilhada por várias linhas, ou por várias coleções, é um objeto diferente em cada uma delas.

@@ -69,19 +69,29 @@ final readonly class Persister
     private function insertBatch(Metadata $meta, array $columns, array $batch): void
     {
         $values = '('.self::placeholders(\count($columns)).')';
+        $keys = array_values(array_diff($meta->keys, array_keys($meta->relations)));
+        $returned = [...$keys, ...$meta->generated];
         $sql = [] === $columns
-            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES RETURNING %s', $meta->table, self::returning([$meta->id, ...$meta->generated], $meta))
-            : \sprintf('INSERT INTO "%s" ("%s") VALUES %s RETURNING %s', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)), self::returning([$meta->id, ...$meta->generated], $meta));
+            ? \sprintf('INSERT INTO "%s" DEFAULT VALUES', $meta->table)
+            : \sprintf('INSERT INTO "%s" ("%s") VALUES %s', $meta->table, implode('", "', $columns), implode(', ', array_fill(0, \count($batch), $values)));
         $params = [];
         foreach ($batch as [, $row]) {
             array_push($params, ...array_values($row));
         }
+        if ([] === $returned) {
+            $this->db->execute($sql, $params);
+
+            return;
+        }
         // PostgreSQL returns the rows of INSERT ... VALUES in the order of the values
-        $rows = $this->db->fetchAll($sql, $params);
+        $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($returned, $meta), $params);
         foreach (array_values($batch) as $i => [$entity]) {
-            self::assign($entity, $meta, \array_slice($rows[$i] ?? [], 1));
-            if (!\array_key_exists($meta->id, Hydrator::values($entity))) {
-                Hydrator::assign($entity, $meta->id, Converter::fromDb($rows[$i][0] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key"), $meta->fields[$meta->id]['type']));
+            $row = $rows[$i] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
+            self::assign($entity, $meta, \array_slice($row, \count($keys)));
+            foreach ($keys as $k => $property) {
+                if (!\array_key_exists($property, Hydrator::values($entity))) {
+                    Hydrator::assign($entity, $property, Converter::fromDb($row[$k], $meta->fields[$property]['type']));
+                }
             }
         }
     }
@@ -112,7 +122,7 @@ final readonly class Persister
     {
         $meta = Metadata::for($entity::class);
         $row = self::row($entity, $meta);
-        unset($row[$meta->idColumn()]);
+        $row = array_diff_key($row, array_flip($meta->keyColumns()));
         if (null !== $columns) {
             $row = array_intersect_key($row, array_flip($columns));
         }
@@ -139,7 +149,7 @@ final readonly class Persister
         }
         if (null !== $version) {
             if (0 === $updated) {
-                throw new StaleEntityException($entity, self::id($entity));
+                throw new StaleEntityException($entity, implode(', ', self::key($entity, $meta)));
             }
             Hydrator::assign($entity, $version['property'], $version['value'] + 1);
         }
@@ -155,7 +165,7 @@ final readonly class Persister
         [$where, $params] = self::identity($entity, $meta, $version);
         $deleted = $this->db->execute(\sprintf('DELETE FROM "%s" WHERE %s', $meta->table, $where), $params);
 
-        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, self::id($entity));
+        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity, $meta)));
     }
 
     /**
@@ -232,11 +242,21 @@ final readonly class Persister
      */
     private static function identity(object $entity, Metadata $meta, ?array $version): array
     {
-        $where = \sprintf('"%s" = ?', $meta->idColumn());
+        $where = implode(' AND ', array_map(static fn (string $column) => "\"$column\" = ?", $meta->keyColumns()));
+        $key = self::key($entity, $meta);
 
-        return null === $version
-            ? [$where, [self::id($entity)]]
-            : [$where.\sprintf(' AND "%s" = ?', $version['column']), [self::id($entity), $version['value']]];
+        return null === $version ? [$where, $key] : [$where.\sprintf(' AND "%s" = ?', $version['column']), [...$key, $version['value']]];
+    }
+
+    /** @return non-empty-list<int|string> the values of the primary key, in the order of its columns */
+    private static function key(object $entity, Metadata $meta): array
+    {
+        return array_map(static function (string $property) use ($entity, $meta): int|string {
+            $value = Hydrator::read($entity, $property);
+            $value = \is_object($value) && isset($meta->relations[$property]) ? self::id($value) : Converter::toDb($value);
+
+            return \is_int($value) || \is_string($value) ? $value : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
+        }, $meta->keys);
     }
 
     /**

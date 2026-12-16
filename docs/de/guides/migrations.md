@@ -1,7 +1,7 @@
 ---
 title: Migrationen
 description: SQL-Migrationen aus den Entitäten generieren, ausführen und die Datenbank in der CI prüfen.
-source_blob: 5dd5c66ab120
+source_blob: 6f43f541cabf
 ---
 
 Eyrie vergleicht die Entitäten mit der Datenbank und schreibt den Unterschied als SQL-Migration. Die Entitäten sind die einzige Beschreibung des Schemas.
@@ -106,6 +106,13 @@ Wenn keine Entität mehr eine Tabelle verwendet, die eine generierte Migration e
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+Ein Index, eine Unique-Bedingung oder ein Standardwert, der sein Attribut verliert, wird auf dieselbe Weise zum Löschen vorgeschlagen, wenn eine generierte Migration ihn erstellt hat. Von Hand hinzugefügte werden nie gemeldet.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 Eine Tabelle, die Eyrie nicht erstellt hat, in einer übernommenen Datenbank oder in einer von Hand geschriebenen Migration, kann zu etwas anderem gehören: Sie wird nur mit `--detect-removed-entities` gemeldet, das alle Tabellen durchsucht. Mit derselben Option schlägt `eyrie:schema:check` fehl, wenn eine Tabelle keine Entität hat: Verwende sie, wenn die Datenbank nur die Tabellen der Entitäten enthält.
 
 Tabellen, die unberührt bleiben sollen, etwa `sessions` oder `messenger_*`, stehen in der Konfiguration `ignored_tables`. Weder `eyrie:migrations:generate` noch `eyrie:schema:check` betrachten sie, auch wenn eine Entität sie verwendet: Eine Entität kann eine Tabelle lesen, die ein anderes Werkzeug verwaltet.
@@ -114,7 +121,7 @@ Eine Spalte wird auf dieselbe Weise mit `ignored_columns` ignoriert, in der Form
 
 ## Eine bestehende Datenbank übernehmen
 
-Eyrie behält die Spalten, deren Typ dieselben Werte aufnimmt, etwa `VARCHAR(255)` für einen `string` oder `INTEGER` für einen `int`, und ändert nie eine Tabelle ohne Entität. Zusätzliche Indizes, geänderte Standardwerte, Views und Trigger werden ignoriert.
+Eyrie behält die Spalten, deren Typ dieselben Werte aufnimmt, etwa `VARCHAR(255)` für einen `string` oder `INTEGER` für einen `int`, und ändert nie eine Tabelle ohne Entität. Views werden ignoriert, ebenso von Hand hinzugefügte Indizes und Trigger.
 
 ## Die Datenbank in der CI prüfen
 

@@ -1,7 +1,7 @@
 ---
 title: Relations
 description: Mapper les relations entre entités, les parcourir dans les requêtes et les charger.
-source_blob: e6f1953e7bff
+source_blob: a2a92ce5cf6c
 ---
 
 Eyrie mappe les relations many-to-one, one-to-many, one-to-one et many-to-many. Les requêtes les parcourent en PHP standard, et `include()` les charge.
@@ -58,6 +58,31 @@ final class User
 - **Many-to-many :** une propriété `array` portant `#[LinkedBy]`, qui indique l'entité de la collection et la table de liaison. Les colonnes de cette table sont les noms des classes en snake case suivis de `_id` : `user_id`, `tag_id`. `column:` et `targetColumn:` en définissent d'autres. Une table de liaison qui contient plus que les deux clés est mappée comme une entité.
 
 Une seule clé étrangère suffit pour parcourir une relation dans les deux sens : la propriété typée d'un côté, `#[ReferencedBy]` de l'autre. Deux entités peuvent aussi porter chacune une clé étrangère vers l'autre, avec une propriété typée dans chacune : ce sont alors deux relations indépendantes, dont rien ne garantit la cohérence, et l'une des deux doit être nullable pour insérer la première ligne.
+
+### Clés primaires composées
+
+`#[PrimaryKey]` sur plusieurs propriétés forme une clé composée. Une propriété typée par une entité peut en faire partie, ou être la seule, ce qui convient à une table de liaison avec d'autres colonnes :
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+Les relations de la clé sont chargées comme des [références](writes.md) : leur propre clé est connue, et `include()` charge le reste.
 
 ## Parcourir les relations dans les requêtes
 
@@ -134,5 +159,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Limites actuelles
 
-- Les clés composites ne sont pas encore prises en charge.
+- Aucune relation ne peut faire référence à une entité dont la clé primaire est composée, ou est elle-même une relation : donnez-lui un `$id`, avec un `#[Unique]` sur les autres propriétés.
 - Une entité liée partagée par plusieurs lignes, ou par plusieurs collections, est un objet différent dans chacune d'elles.

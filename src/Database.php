@@ -166,15 +166,17 @@ final class Database
 
     /**
      * An entity of which only the primary key is known, without a query: to write or compare a relation, such as
-     * `new Order($db->reference(Customer::class, 5))`, or to delete it. Reading another property throws.
+     * `new Order($db->reference(Customer::class, 5))`, or to delete it. Reading another property throws. A composite key is
+     * given by property: `reference(OrderLine::class, ['order' => 42, 'product' => 7])`.
      *
      * @template T of object
      *
-     * @param class-string<T> $class
+     * @param class-string<T>                                    $class
+     * @param int|string|object|array<string, int|string|object> $id
      *
      * @return T
      */
-    public function reference(string $class, int|string|object $id): object
+    public function reference(string $class, int|string|object|array $id): object
     {
         return Hydrator::reference($class, $id);
     }

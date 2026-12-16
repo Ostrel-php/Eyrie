@@ -1,7 +1,7 @@
 ---
 title: Migrazioni
 description: Generare migrazioni SQL dalle entità, eseguirle e verificare il database in CI.
-source_blob: 5dd5c66ab120
+source_blob: 6f43f541cabf
 ---
 
 Eyrie confronta le entità con il database e scrive la differenza come migrazione SQL. Le entità sono l'unica descrizione dello schema.
@@ -106,6 +106,13 @@ Quando nessuna entità usa più una tabella creata da una migrazione generata, l
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+Un indice, un vincolo di unicità o un valore predefinito che perde il suo attributo viene proposto per l'eliminazione allo stesso modo, quando è stato creato da una migrazione generata. Quelli aggiunti a mano non vengono mai segnalati.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 Una tabella che Eyrie non ha creato, in un database adottato o in una migrazione scritta a mano, può appartenere ad altro: viene segnalata solo con `--detect-removed-entities`, che esamina tutte le tabelle. Con la stessa opzione, `eyrie:schema:check` fallisce quando una tabella non ha un'entità: usala quando il database contiene solo le tabelle delle entità.
 
 Le tabelle da lasciare da parte, come `sessions` o `messenger_*`, sono elencate nella configurazione `ignored_tables`. Né `eyrie:migrations:generate` né `eyrie:schema:check` le esaminano, anche quando un'entità le usa: un'entità può leggere una tabella gestita da un altro strumento.
@@ -114,7 +121,7 @@ Una colonna viene ignorata allo stesso modo con `ignored_columns`, nella forma `
 
 ## Adottare un database esistente
 
-Eyrie mantiene le colonne il cui tipo contiene gli stessi valori, come `VARCHAR(255)` per una `string` o `INTEGER` per un `int`, e non modifica mai una tabella senza entità. Gli indici aggiuntivi, i valori predefiniti modificati, le viste e i trigger vengono ignorati.
+Eyrie mantiene le colonne il cui tipo contiene gli stessi valori, come `VARCHAR(255)` per una `string` o `INTEGER` per un `int`, e non modifica mai una tabella senza entità. Le viste vengono ignorate, così come gli indici e i trigger aggiunti a mano.
 
 ## Verificare il database in CI
 

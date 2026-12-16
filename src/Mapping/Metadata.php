@@ -27,11 +27,20 @@ final class Metadata
     /** @var array<class-string, self> immutable and bounded by the number of classes: safe in worker mode */
     private static array $cache = [];
 
+    /** The property of a primary key that other entities can refer to: a single column, not itself a relation. */
+    public string $id {
+        get => 1 === \count($this->keys) && isset($this->fields[$this->keys[0]])
+            ? $this->keys[0]
+            : throw new MappingException("The primary key of {$this->class} is composite, or a relation: no relation can refer to it");
+    }
+    /** @var list<string> the properties read by a query: the fields, then the relations of the primary key */
+    public readonly array $loaded;
+
     /**
      * @param class-string            $class
      * @param array<string, Field>    $fields    property => column, in declaration order
      * @param array<string, Relation> $relations
-     * @param string                  $id        property of the primary key
+     * @param non-empty-list<string>  $keys      properties of the primary key: fields or many-to-one relations
      * @param string|null             $version   property of the version, checked on write
      * @param list<string>            $generated properties computed by the database
      */
@@ -40,10 +49,11 @@ final class Metadata
         public readonly string $table,
         public readonly array $fields,
         public readonly array $relations,
-        public readonly string $id,
+        public readonly array $keys,
         public readonly ?string $version,
         public readonly array $generated,
     ) {
+        $this->loaded = [...array_keys($fields), ...array_values(array_diff($keys, array_keys($fields)))];
     }
 
     /** @param class-string $class */
@@ -69,6 +79,18 @@ final class Metadata
         return $this->fields[$this->id]['column'];
     }
 
+    /** The column of a field or of a many-to-one relation. */
+    public function column(string $property): string
+    {
+        return $this->fields[$property]['column'] ?? $this->mappedColumn($property);
+    }
+
+    /** @return non-empty-list<string> */
+    public function keyColumns(): array
+    {
+        return array_map($this->column(...), $this->keys);
+    }
+
     /** The column of the many-to-one relation that the other side of a relation names with #[ReferencedBy]. */
     public function mappedColumn(string $property): string
     {
@@ -85,7 +107,8 @@ final class Metadata
             ?? throw new MappingException("$class has no #[Entity] attribute");
 
         $fields = $relations = $generated = [];
-        $id = $version = null;
+        $keys = [];
+        $version = null;
         foreach ($r->getProperties() as $p) {
             if ($p->isStatic() || $p->isVirtual()) {
                 continue; // a virtual property holds no value: its hooks compute it
@@ -133,17 +156,22 @@ final class Metadata
                 if ([] !== $p->getAttributes(Generated::class)) {
                     $generated[] = $p->name;
                 }
-                if ([] !== $p->getAttributes(PrimaryKey::class)) {
-                    $id = $p->name;
-                }
                 if ([] !== $p->getAttributes(Version::class)) {
                     $version = 'int' === $typeName && !$type->allowsNull() ? $p->name : throw new MappingException("{$class}::\${$p->name} must be an int to hold a version");
                 }
             }
+            if ([] !== $p->getAttributes(PrimaryKey::class)) {
+                if ($type->allowsNull() || 'many-to-one' !== ($relations[$p->name]['kind'] ?? 'many-to-one')) {
+                    throw new MappingException("{$class}::\${$p->name} cannot be in a primary key: it can be null, or is not a column");
+                }
+                $keys[] = $p->name;
+            }
         }
-        $id ??= isset($fields['id']) ? 'id' : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[PrimaryKey]");
+        if ([] === $keys) {
+            $keys = isset($fields['id']) ? ['id'] : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[PrimaryKey]");
+        }
 
-        return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $relations, $id, $version, $generated);
+        return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $relations, $keys, $version, $generated);
     }
 
     /** @phpstan-assert-if-true class-string $class */

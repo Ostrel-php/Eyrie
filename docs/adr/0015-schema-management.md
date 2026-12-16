@@ -33,9 +33,10 @@ Attributes only add what a PHP type cannot say: another database type or a defau
 
 The generator compares this schema with the catalog of a database where every migration has run; it refuses to work when one is pending. Entity Framework compares with a snapshot file instead: it works without a database, but that file conflicts in every branch, and does not see a change made by hand.
 
-1. **Only what Eyrie maps is compared.** A table without an entity may belong to something else (sessions, another ORM): it is never changed. Views, triggers, checks, extra indexes and changes of a default are ignored.
+1. **Only what Eyrie maps is compared.** A table without an entity may belong to something else (sessions, another ORM): it is never changed. Views, checks, and the indexes and triggers added by hand are ignored.
 2. **A removed entity is detected from the generated migrations.** Their `CREATE TABLE` tell which tables had an entity: when none uses one of them any more, the next migration holds its `DROP TABLE`, as a comment, with the `RENAME` that fits when a new table has the same columns. Every other table is only reported with `--detect-removed-entities`: scanning the whole database by default would propose to drop the tables of other tools in each migration. The `ignored_tables` configuration lists the ones to leave alone, by name or pattern. They are not compared at all, even with an entity: its table may be managed by another tool. `ignored_columns` does the same for a column, as `table.column`.
-3. **A compatible type is not a difference:** `VARCHAR(255)` for a `string`, `INTEGER` for an `int`. An existing database can be adopted without a migration.
+3. **So is an index, a unique constraint or a default value that loses its attribute.** The history of the generated migrations tells that Eyrie created it, through the renames of its table and columns. It is proposed for removal as a comment, and not reported by the check: the entity works with it. A default value is compared as PostgreSQL writes it.
+4. **A compatible type is not a difference:** `VARCHAR(255)` for a `string`, `INTEGER` for an `int`. An existing database can be adopted without a migration.
 
 ### Migrations
 

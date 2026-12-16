@@ -1,7 +1,7 @@
 ---
 title: Migraciones
 description: Generar migraciones SQL a partir de las entidades, ejecutarlas y comprobar la base de datos en CI.
-source_blob: 5dd5c66ab120
+source_blob: 6f43f541cabf
 ---
 
 Eyrie compara las entidades con la base de datos y escribe la diferencia como una migración SQL. Las entidades son la única descripción del esquema.
@@ -106,6 +106,13 @@ Cuando ninguna entidad usa ya una tabla creada por una migración generada, la s
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+Un índice, una restricción de unicidad o un valor por defecto que pierde su atributo se propone para eliminar del mismo modo, cuando lo creó una migración generada. Los añadidos a mano nunca se señalan.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 Una tabla que Eyrie no ha creado, en una base de datos adoptada o en una migración escrita a mano, puede pertenecer a otra cosa: solo se señala con `--detect-removed-entities`, que recorre todas las tablas. Con la misma opción, `eyrie:schema:check` falla cuando una tabla no tiene entidad: úsala cuando la base de datos solo contenga las tablas de las entidades.
 
 Las tablas que deben dejarse al margen, como `sessions` o `messenger_*`, se enumeran en la configuración `ignored_tables`. Ni `eyrie:migrations:generate` ni `eyrie:schema:check` las examinan, aunque una entidad las use: una entidad puede leer una tabla gestionada por otra herramienta.
@@ -114,7 +121,7 @@ Una columna se ignora de la misma forma con `ignored_columns`, escrita `tabla.co
 
 ## Adoptar una base de datos existente
 
-Eyrie conserva las columnas cuyo tipo contiene los mismos valores, como `VARCHAR(255)` para un `string` o `INTEGER` para un `int`, y nunca modifica una tabla sin entidad. Los índices adicionales, los valores por defecto modificados, las vistas y los triggers se ignoran.
+Eyrie conserva las columnas cuyo tipo contiene los mismos valores, como `VARCHAR(255)` para un `string` o `INTEGER` para un `int`, y nunca modifica una tabla sin entidad. Las vistas se ignoran, así como los índices y los triggers añadidos a mano.
 
 ## Comprobar la base de datos en CI
 

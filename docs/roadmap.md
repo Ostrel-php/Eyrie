@@ -127,11 +127,13 @@ See [ADR 0019](adr/0019-streaming-locks-and-subqueries.md):
 
 ## Version 0.7.0: schema
 
-- [ ] Propose to remove an index, a unique constraint or a default value that the entity no longer declares
-- [ ] Composite primary keys
+- [x] Propose to remove an index, a unique constraint or a default value that the entity no longer declares
+- [x] Composite primary keys
 
 ## Known limits
 
+- No relation refers to an entity with a composite primary key ([ADR 0009](adr/0009-relations.md))
+- Value objects spread over several columns, and PostgreSQL arrays ([ADR 0018](adr/0018-property-types-and-references.md))
 - Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
 

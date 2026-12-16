@@ -21,8 +21,10 @@ final class Table
     public array $indexes = [];
     /** @var array<string, array{columns: list<string>, sql: string}> CREATE INDEX statements of the ones with options, by name: it tells what they are */
     public array $customIndexes = [];
-    /** @var list<string> names of the indexes of the database */
-    public array $indexNames = [];
+    /** @var array<string, array{columns: list<string>, unique: bool, constraint: bool, custom: bool}> indexes of the database by name; custom: with options */
+    public array $existing = [];
+    /** Name of the constraint of the primary key in the database. */
+    public ?string $primaryKeyName = null;
     /** @var array<string, array{table: string, column: string, cascade: bool}> by column; cascade deletes the rows with their target */
     public array $foreignKeys = [];
     /** @var array<string, string> CREATE TRIGGER statements, by name */
@@ -82,6 +84,6 @@ final class Table
     /** Whether the database has an index with options, maybe named after a previous name of the table. */
     public function hasCustomIndex(string $name): bool
     {
-        return array_any($this->indexNames, static fn (string $existing) => str_ends_with($existing, substr($name, -9)));
+        return array_any(array_keys($this->existing), static fn (string $existing) => str_ends_with($existing, substr($name, -9)));
     }
 }

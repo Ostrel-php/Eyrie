@@ -60,22 +60,23 @@ final readonly class DatabaseSchema
             $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default || '' !== $generated ? null : $default, '' !== $identity, generated: '' === $generated ? null : $default);
         }
         foreach ($this->read(
-            "SELECT c.relname, i.indisprimary, i.indisunique, array_to_string(ARRAY(
+            "SELECT c.relname, x.relname, EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid AND k.contype = 'u'), i.indpred IS NOT NULL OR i.indexprs IS NOT NULL OR m.amname <> 'btree', i.indisprimary, i.indisunique, array_to_string(ARRAY(
                 SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k (attnum, position)
                 JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
                 WHERE k.position <= i.indnkeyatts ORDER BY k.position
             ), E'\\n')
-            FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
-            WHERE i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL AND ".self::TABLES.' ORDER BY i.indexrelid', $names) as [$table, $primary, $unique, $columns]) {
+            FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class x ON x.oid = i.indexrelid JOIN pg_am m ON m.oid = x.relam
+            WHERE i.indisvalid AND ".self::TABLES.' ORDER BY i.indexrelid', $names) as [$table, $name, $constraint, $custom, $primary, $unique, $columns]) {
             $columns = explode("\n", $columns);
             if ('' !== $primary) {
                 $tables[$table]->primaryKey = $columns;
-            } else {
+                $tables[$table]->primaryKeyName = $name;
+                continue;
+            }
+            $tables[$table]->existing[$name] = ['columns' => $columns, 'unique' => '' !== $unique, 'constraint' => '' !== $constraint, 'custom' => '' !== $custom];
+            if ('' === $custom) {
                 $tables[$table]->indexes[] = ['columns' => $columns, 'unique' => '' !== $unique];
             }
-        }
-        foreach ($this->read('SELECT c.relname, x.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class x ON x.oid = i.indexrelid WHERE i.indisvalid AND '.self::TABLES.' ORDER BY x.relname', $names) as [$table, $index]) {
-            $tables[$table]->indexNames[] = $index;
         }
         foreach ($this->read(
             "SELECT c.relname, a.attname, t.relname, b.attname, k.confdeltype
@@ -91,14 +92,15 @@ final readonly class DatabaseSchema
         return $tables;
     }
 
-    /** An expression as PostgreSQL writes it, to compare it with the one of a column. */
+    /** The default value or the computation of a column, as PostgreSQL writes it: to compare it with the one it has. */
     public function expression(string $table, Column $column): string
     {
         $expression = '';
         try {
             $this->db->transaction(static function (Database $db) use ($table, $column, &$expression): void {
-                $db->pdo->exec(\sprintf('CREATE TEMP TABLE eyrie_expression (LIKE "%s"); ALTER TABLE eyrie_expression ADD COLUMN eyrie_generated %s GENERATED ALWAYS AS (%s) STORED', $table, $column->type, $column->generated));
-                $expression = (string) $db->fetchAll("SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE a.attrelid = 'eyrie_expression'::regclass AND a.attname = 'eyrie_generated'", [])[0][0];
+                $definition = null === $column->generated ? "DEFAULT {$column->default}" : "GENERATED ALWAYS AS ({$column->generated}) STORED";
+                $db->pdo->exec(\sprintf('CREATE TEMP TABLE eyrie_expression (LIKE "%s"); ALTER TABLE eyrie_expression ADD COLUMN eyrie_column %s %s', $table, $column->type, $definition));
+                $expression = (string) $db->fetchAll("SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE a.attrelid = 'eyrie_expression'::regclass AND a.attname = 'eyrie_column'", [])[0][0];
                 throw new Rollback();
             });
         } catch (Rollback) {

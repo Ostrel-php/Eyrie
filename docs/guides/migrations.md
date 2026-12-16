@@ -61,7 +61,7 @@ Options cover the other indexes of PostgreSQL, in SQL. An index on an expression
 
 Eyrie recognizes these indexes by the end of their name, a hash of their definition: keep it when you rename one.
 
-The primary key is the `id` property, or the one marked with `#[PrimaryKey]`. The database generates an `int` key; another type needs a `default`, or a value given by the application.
+The primary key is the `id` property, or the ones marked with `#[PrimaryKey]`. The database generates an `int` key; another type needs a `default`, or a value given by the application.
 
 ## Generating and running a migration
 
@@ -105,6 +105,13 @@ When no entity uses a table that a generated migration created, the next one pro
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+An index, a unique constraint or a default value that loses its attribute is proposed for removal in the same way, when a generated migration created it. The ones added by hand are never reported.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 A table that Eyrie did not create, in an adopted database or a migration written by hand, may belong to something else: it is only reported with `--detect-removed-entities`, which scans every table. With the same option, `eyrie:schema:check` fails when a table has no entity: use it when the database only holds the tables of the entities.
 
 The tables to leave alone, such as `sessions` or `messenger_*`, are listed in the `ignored_tables` configuration. Neither `eyrie:migrations:generate` nor `eyrie:schema:check` looks at them, even when an entity uses them: an entity can read a table managed by another tool.
@@ -113,7 +120,7 @@ A column is ignored in the same way with `ignored_columns`, written `table.colum
 
 ## Adopting an existing database
 
-Eyrie keeps the columns whose type holds the same values, such as `VARCHAR(255)` for a `string` or `INTEGER` for an `int`, and never changes a table without an entity. Extra indexes, changed default values, views and triggers are ignored.
+Eyrie keeps the columns whose type holds the same values, such as `VARCHAR(255)` for a `string` or `INTEGER` for an `int`, and never changes a table without an entity. Views are ignored, and so are the indexes and triggers added by hand.
 
 ## Checking the database in CI
 

@@ -1,7 +1,7 @@
 ---
 title: Migrations
 description: Générer des migrations SQL à partir des entités, les exécuter et vérifier la base de données en CI.
-source_blob: 5dd5c66ab120
+source_blob: 6f43f541cabf
 ---
 
 Eyrie compare les entités à la base de données, et écrit la différence sous la forme d'une migration SQL. Les entités sont la seule description du schéma.
@@ -106,6 +106,13 @@ Lorsqu'aucune entité n'utilise plus une table créée par une migration génér
 -- Removed? This loses its data: DROP TABLE "customers";
 ```
 
+Un index, une contrainte d'unicité ou une valeur par défaut qui perd son attribut est proposé à la suppression de la même façon, quand une migration générée l'a créé. Ceux ajoutés à la main ne sont jamais signalés.
+
+```sql
+-- No attribute declares the index "products_name_price_idx" ("name", "price") of "products".
+-- Removed? DROP INDEX "products_name_price_idx";
+```
+
 Une table qu'Eyrie n'a pas créée, dans une base de données adoptée ou dans une migration écrite à la main, peut appartenir à autre chose : elle n'est signalée qu'avec `--detect-removed-entities`, qui parcourt toutes les tables. Avec la même option, `eyrie:schema:check` échoue lorsqu'une table n'a pas d'entité : utilisez-la lorsque la base de données ne contient que les tables des entités.
 
 Les tables à laisser de côté, comme `sessions` ou `messenger_*`, sont listées dans la configuration `ignored_tables`. Ni `eyrie:migrations:generate` ni `eyrie:schema:check` ne les regardent, même lorsqu'une entité les utilise : une entité peut lire une table gérée par un autre outil.
@@ -114,7 +121,7 @@ Une colonne est ignorée de la même manière avec `ignored_columns`, sous la fo
 
 ## Adopter une base de données existante
 
-Eyrie conserve les colonnes dont le type contient les mêmes valeurs, comme `VARCHAR(255)` pour un `string` ou `INTEGER` pour un `int`, et ne modifie jamais une table sans entité. Les index supplémentaires, les valeurs par défaut modifiées, les vues et les triggers sont ignorés.
+Eyrie conserve les colonnes dont le type contient les mêmes valeurs, comme `VARCHAR(255)` pour un `string` ou `INTEGER` pour un `int`, et ne modifie jamais une table sans entité. Les vues sont ignorées, ainsi que les index et les triggers ajoutés à la main.
 
 ## Vérifier la base de données en CI
 

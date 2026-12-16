@@ -1,7 +1,7 @@
 ---
 title: Relazioni
 description: Mappa le relazioni tra entità, navigale nelle query e caricale.
-source_blob: e6f1953e7bff
+source_blob: a2a92ce5cf6c
 ---
 
 Eyrie mappa le relazioni many-to-one, one-to-many, one-to-one e many-to-many. Le query le navigano con semplice PHP, e `include()` le carica.
@@ -58,6 +58,31 @@ final class User
 - **Many-to-many:** una proprietà `array` con `#[LinkedBy]`, che indica l'entità della collezione e la tabella di collegamento. Le colonne di questa tabella sono i nomi delle classi in snake case seguiti da `_id`: `user_id`, `tag_id`. `column:` e `targetColumn:` ne definiscono altre. Una tabella di collegamento che contiene più delle due chiavi viene mappata come entità.
 
 Una sola chiave esterna basta per navigare una relazione in entrambe le direzioni: la proprietà tipizzata da un lato, `#[ReferencedBy]` dall'altro. Due entità possono anche avere ciascuna una chiave esterna verso l'altra, con una proprietà tipizzata in ognuna: sono allora due relazioni indipendenti, la cui coerenza non è garantita da nulla, e una delle due deve essere nullable per inserire la prima riga.
+
+### Chiavi primarie composte
+
+`#[PrimaryKey]` su più proprietà forma una chiave composta. Una proprietà tipizzata con un'entità può farne parte, o essere l'unica, il che è adatto a una tabella di collegamento con altre colonne:
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+Le relazioni della chiave vengono caricate come [riferimenti](writes.md): la loro chiave è nota, e `include()` carica il resto.
 
 ## Navigare nelle query
 
@@ -134,5 +159,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Limiti attuali
 
-- Le chiavi composte non sono ancora supportate.
+- Nessuna relazione può fare riferimento a un'entità la cui chiave primaria è composta, o è a sua volta una relazione: dalle un `$id`, con un `#[Unique]` sulle altre proprietà.
 - Un'entità correlata condivisa da più righe, o da più collezioni, è un oggetto diverso in ciascuna di esse.

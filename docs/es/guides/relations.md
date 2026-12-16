@@ -1,7 +1,7 @@
 ---
 title: Relaciones
 description: Mapea las relaciones entre entidades, navega por ellas en las consultas y cárgalas.
-source_blob: e6f1953e7bff
+source_blob: a2a92ce5cf6c
 ---
 
 Eyrie mapea las relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas navegan por ellas con PHP simple, e `include()` las carga.
@@ -58,6 +58,31 @@ final class User
 - **Many-to-many:** una propiedad `array` con `#[LinkedBy]`, que indica la entidad de la colección y la tabla de enlace. Las columnas de esta tabla son los nombres de las clases en snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` y `targetColumn:` definen otras. Una tabla de enlace que contiene algo más que las dos claves se mapea como una entidad.
 
 Una sola clave foránea basta para navegar una relación en ambos sentidos: la propiedad tipada en un lado, `#[ReferencedBy]` en el otro. Dos entidades también pueden tener cada una una clave foránea hacia la otra, con una propiedad tipada en cada una: son entonces dos relaciones independientes, cuya coherencia nada garantiza, y una de ellas debe ser nullable para insertar la primera fila.
+
+### Claves primarias compuestas
+
+`#[PrimaryKey]` en varias propiedades forma una clave compuesta. Una propiedad tipada con una entidad puede ser una de ellas, o la única, lo que conviene a una tabla de enlace con más columnas:
+
+```php
+#[Entity(table: 'order_lines')]
+final class OrderLine
+{
+    public function __construct(
+        #[PrimaryKey]
+        public private(set) Order $order,
+        #[PrimaryKey]
+        public private(set) Product $product,
+        public int $quantity,
+    ) {
+    }
+}
+
+$line = $db->from(OrderLine::class)->first();
+echo $line->product->id;   // known without include()
+$db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
+```
+
+Las relaciones de la clave se cargan como [referencias](writes.md): se conoce su propia clave, e `include()` carga el resto.
 
 ## Navegar en las consultas
 
@@ -134,5 +159,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Límites actuales
 
-- Las claves compuestas todavía no se admiten.
+- Ninguna relación puede hacer referencia a una entidad cuya clave primaria es compuesta, o es a su vez una relación: dale un `$id`, con un `#[Unique]` en las demás propiedades.
 - Una entidad relacionada compartida por varias filas, o por varias colecciones, es un objeto diferente en cada una de ellas.

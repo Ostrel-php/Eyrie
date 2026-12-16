@@ -114,7 +114,7 @@ final class EntitySchema
     {
         $class = new \ReflectionClass($meta->class);
         $table = new Table($meta->table);
-        $table->primaryKey = [$meta->idColumn()];
+        $table->primaryKey = $meta->keyColumns();
         $columns = [];
         foreach ($class->getProperties() as $property) {
             $name = $property->name;
@@ -195,7 +195,7 @@ final class EntitySchema
         }
         [$type, $compatible] = ColumnType::of($phpType) ?? throw new MappingException("{$meta->class}::\${$property} needs the type of its column: #[Column(type: '...')]");
 
-        return new Column($name, $type, $nullable, $attribute?->default, $property === $meta->id && 'bigint' === $type && null === $attribute?->default, $compatible);
+        return new Column($name, $type, $nullable, $attribute?->default, $meta->keys === [$property] && 'bigint' === $type && null === $attribute?->default, $compatible);
     }
 
     /** A column holding the primary key of an entity. */
