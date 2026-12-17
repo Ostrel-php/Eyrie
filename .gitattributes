@@ -12,6 +12,7 @@
 /tools              export-ignore
 /var                export-ignore
 /website            export-ignore
+/work               export-ignore
 /.editorconfig      export-ignore
 /.gitattributes     export-ignore
 /.gitignore         export-ignore
