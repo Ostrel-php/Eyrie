@@ -1,0 +1,10 @@
+tags after array_filter() in PHP, as stored                 [{"_id":1,"t":"object"},{"_id":2,"t":"array"}]
+in_array('php', tags) finds                                 [2]
+sum of a price stored as a text                             0
+invalid UTF-8                                               invalid UTF-8                                               MongoDB\Driver\Exception\UnexpectedValueException Detected invalid UTF-8 for field path "name": ÿ
+keys with a dot or a dollar in a free array                 [{"_id":4,"o":{"x.y":3,"$z":4}}]
+float 5.0, big int                                          [{"_id":5,"f":5.0,"i":9223372036854775807}]
+collection created by an insert in a transaction            [{"_id":1}]
+add to a list without loading it                            ["php","new","$x"]
+id given by the driver                                      ["MongoDB\\BSON\\ObjectId","6b233efbf7086ca18406ac32"]
+version of the server, from the handshake                   "8.0.40"

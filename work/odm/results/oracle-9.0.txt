@@ -1,0 +1,57 @@
+ok  eq                      40 query 
+ok  eq null value           35 query 
+ok  neq nullable           560 query 
+ok  neq null               565 query 
+ok  not eq                 560 query 
+ok  range                  155 query 
+ok  reversed               349 query 
+ok  bool                   297 query 
+ok  not bool               311 query 
+ok  enum                   295 query 
+ok  date                   344 query 
+ok  embedded               101 query 
+ok  embedded neq           414 query 
+ok  in                      70 query 
+ok  in with null            75 query 
+ok  not in with null       525 query 
+ok  in empty                 0 query 
+ok  list contains          226 query 
+ok  list contains null       0 query 
+ok  not list contains      374 query 
+ok  list contains dollar   129 query 
+ok  starts                 209 $expr 
+ok  contains dot            35 query 
+ok  contains special       168 query 
+ok  ends newline            32 query 
+ok  ends x before newline    0 query 
+ok  dollar value            43 query 
+ok  dollar value in expr    43 $expr 
+ok  any                    111 query 
+ok  any with slots         140 query 
+ok  any not                462 query 
+ok  not any                310 query 
+ok  all                    295 query 
+ok  any two fields         332 $expr 
+ok  any outer field         34 $expr 
+ok  any nested             241 query 
+ok  any nested two         241 $expr 
+ok  any nested outer       413 $expr 
+ok  any values             226 query 
+ok  any values or          251 $expr 
+ok  count list             240 $expr 
+ok  count zero             113 $expr 
+ok  two fields             304 $expr 
+ok  two nullable fields     12 $expr 
+ok  computed               349 $expr 
+ok  computed coalesce      294 $expr 
+ok  modulo negative         49 $expr 
+ok  division                20 $expr 
+ok  ternary                181 $expr 
+ok  lower ascii             79 $expr 
+BAD lower accents           77 $expr mongo 30 {"$expr":{"$eq":[{"$toLower":{"$ifNull":[{"$ifNull":["$note",null]},{"$literal":""}]}},{"$literal":"\u00e9t\u00e9"}]}}
+ok  length                 395 $expr 
+ok  bytes                  125 $expr 
+ok  trim                    40 $expr 
+ok  month                  600 $expr 
+ok  date equality          600 $expr 
+56 predicates, 1 wrong

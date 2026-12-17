@@ -1,0 +1,24 @@
+range             translated: FETCH < IXSCAN(total): 294 results, 294 documents read, 294 keys, 1 ms
+                  all $expr:  COLLSCAN: 294 results, 300000 documents read, 0 keys, 107 ms
+prefix            translated: FETCH < IXSCAN(email): 111 results, 111 documents read, 112 keys, 1 ms
+                  all $expr:  COLLSCAN: 111 results, 300000 documents read, 0 keys, 116 ms
+list              translated: FETCH < IXSCAN(tags): 128 results, 128 documents read, 128 keys, 1 ms
+                  all $expr:  COLLSCAN: 128 results, 300000 documents read, 0 keys, 132 ms
+lines             translated: FETCH < IXSCAN(lines): 73 results, 73 documents read, 73 keys, 2 ms
+                  all $expr:  COLLSCAN: 73 results, 300000 documents read, 0 keys, 449 ms
+mixed             translated: FETCH < IXSCAN(lines): 88 results, 161 documents read, 161 keys, 0 ms
+                  all $expr:  COLLSCAN: 88 results, 300000 documents read, 0 keys, 440 ms
+two fields inside translated: COLLSCAN: 74 results, 300000 documents read, 0 keys, 448 ms
+                  all $expr:  COLLSCAN: 74 results, 300000 documents read, 0 keys, 446 ms
+-- orders of the customers of a country (1200 customers of 30000)
+$lookup then $match:              1983.1 ms, 2923
+two queries, keys in $in:         5.1 ms, 2923
+-- 1000 orders with their customer
+$lookup:                          6.5 ms, 1000
+second query:                     3.9 ms, 1000
+-- order with null
+by total, native:                 0.2 ms, 20
+by total, null last (computed):   228.9 ms, 20
+-- find or aggregate, one document by key
+find:                             80.4 ms, 1000
+aggregate:                        101.8 ms, 1000

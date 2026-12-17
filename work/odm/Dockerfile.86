@@ -1,0 +1,4 @@
+FROM eyrie-php:8.6-cli
+RUN apk add --no-cache openssl libstdc++ && apk add --no-cache --virtual .b $PHPIZE_DEPS openssl-dev curl \
+ && mkdir /tmp/m && curl -fsSL https://pecl.php.net/get/mongodb-2.5.10.tgz | tar xz -C /tmp/m --strip-components=1 mongodb-2.5.10 \
+ && cd /tmp/m && phpize && ./configure && make -j4 && make install && docker-php-ext-enable mongodb && docker-php-ext-install pcntl && apk del .b

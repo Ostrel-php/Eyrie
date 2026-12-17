@@ -1,0 +1,22 @@
+unique and sparse, 2500 documents without the field: ok 1
+  duplicate: MongoDB\Driver\Exception\BulkWriteException 11000 E11000 duplicate key error collection: spike.sp index: e dup key: { email: "u1" }
+  =  EXPRESS_IXSCAN(e): 1 results, 1 documents read, 1 keys, 0 ms
+  in  FETCH < IXSCAN(e): 2 results, 2 documents read, 4 keys, 0 ms
+  prefix  FETCH < IXSCAN(e): 6 results, 6 documents read, 7 keys, 0 ms
+  null  COLLSCAN: 2500 results, 5000 documents read, 0 keys, 0 ms
+  !=  COLLSCAN: 4999 results, 5000 documents read, 0 keys, 0 ms
+  sorted by it: 5000 of 5000
+-- null, not written: both read alike?
+  = null [1,2]
+  != null [3]
+  != 1 [1,2]
+  in [null] [1,2]
+  not > 0 [1,2]
+  groups: [{"_id":null,"n":2},{"_id":1,"n":1}] with $ifNull: [{"_id":null,"n":2},{"_id":1,"n":1}]
+-- a new Manager with the same address
+  0.89 ms
+  0.13 ms
+  0.11 ms
+-- server without replica set
+  insert: ok 1
+  in a transaction: MongoDB\Driver\Exception\BulkWriteException 20 Transaction numbers are only allowed on a replica set member or mongos

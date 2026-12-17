@@ -1,0 +1,40 @@
+-- insert of several documents
+a duplicate in the middle                                         MongoDB\Driver\Exception\BulkWriteException 11000 E11000 duplicate key error collection: spike.w index: _id_ dup key: { _id: 1 } transient=false
+  documents left                                                  2
+the same in a transaction                                         MongoDB\Driver\Exception\BulkWriteException 11000 E11000 duplicate key error collection: spike.w index: _id_ dup key: { _id: 1 } transient=false
+  documents left                                                  0
+1 documents                                                       0.28 ms
+1 documents in a transaction                                      0.92 ms
+2 documents                                                       0.25 ms
+2 documents in a transaction                                      0.34 ms
+1000 documents                                                    3.92 ms
+1000 documents in a transaction                                   5.66 ms
+-- two transactions on the same document
+the second one                                                    MongoDB\Driver\Exception\BulkWriteException 112 Caused by :: Write conflict during plan execution and yielding is disabled. :: Please retry your operation or multi-document transaction. transient=true after 0.6 ms
+  state of its transaction                                        in_progress
+  its next write                                                  MongoDB\Driver\Exception\BulkWriteException 251 Transaction with { txnNumber: 1 } has been aborted. transient=true
+nested startTransaction()                                         MongoDB\Driver\Exception\RuntimeException 53 Transaction already in progress transient=false
+-- version
+version 1: matched, modified                                      [1,1]
+version 1 again                                                   [0,0]
+field unknown to the class after $set                             kept
+field unknown to the class after a replacement                    LOST
+-- indexes
+create                                                            no error 1
+create again                                                      no error 1
+same name, unique                                                 MongoDB\Driver\Exception\CommandException 86 An existing index has the same name as the requested index. When index names are not specified, they are auto generated and can cause conflicts. Please refer to our docum transient=false
+unique on duplicates                                              MongoDB\Driver\Exception\CommandException 11000 Index build failed: 1e55fbcc-e140-4564-a658-2b7d769f7df0: Collection spike.w ( 76a5e28b-c271-4904-b062-2db979501d92 ) :: caused by :: E11000 duplicate key error collectio transient=false
+unique on a missing field, twice                                  MongoDB\Driver\Exception\CommandException 11000 Index build failed: 03170867-1766-473b-8446-58ff5a6d77a5: Collection spike.miss ( b24e8d6e-8372-4b8a-a755-08494e844730 ) :: caused by :: E11000 duplicate key error collec transient=false
+unique, partial on the type string                                no error 1
+   COLLSCAN: 1 results, 3 documents read, 0 keys, 0 ms
+-- any() whose condition mixes both languages, with the indexable part first
+   COLLSCAN: 74 results, 300000 documents read, 0 keys, 447 ms
+   FETCH < IXSCAN(lines): 74 results, 161 documents read, 161 keys, 0 ms
+-- elements of the lists, as the rows of a query: best sellers
+unwind, group, sort, take 10 on 300,000 orders                    456.98 ms
+10,000 orders with their lines
+arrays of the driver                                       12.3 ms
+objects, from these arrays                                 21.2 ms
+objects, created by the driver (bsonUnserialize)           21.1 ms
+two fields only                                            5.4 ms
+foreach on 300000 orders: 0.0 MB at most

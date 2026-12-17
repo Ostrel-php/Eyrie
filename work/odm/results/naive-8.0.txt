@@ -1,0 +1,33 @@
+-- injection
+name: value ['$ne' => ''] sent as is                          [1,2,3,4]
+name: {$eq: ['$ne' => '']}                                    []
+$in: [['$ne' => '']]                                          $in: [['$ne' => '']]                                          ERROR 2 cannot nest $ under $in
+$expr name = '$password' as is                                [4]
+$expr name = {$literal: '$password'}                          []
+-- null, missing, types
+age < 40 (query)                                              [1]
+age < 40 ($expr)                                              [1,2,3]
+age = null (query)                                            [2,3]
+age = null ($expr)                                            [2]
+age > 5 ($expr): a text is greater than any number            [1,4]
+age = '30'                                                    [4]
+lines.sku = A and lines.qty > 5, without $elemMatch           [1,2]
+lines $elemMatch sku = A, qty > 5                             [2]
+-- case
+$toLower(Élodie)                                             [{"_id":2,"l":"Élodie"},{"_id":3,"l":"Élodie"}]
+regex /^élodie$/i                                            [2,3]
+regex /^élodie$/iu                                           [2,3]
+collation fr strength 2 = élodie                             [2,3]
+collation fr strength 2 = elodie                              []
+-- errors
+5 / 0                                                         5 / 0                                                         ERROR 2 PlanExecutor error during aggregation :: caused by :: can't $divide by zero
+$strLenCP(null)                                               $strLenCP(null)                                               ERROR 34471 PlanExecutor error during aggregation :: caused by :: $strLenCP requires a string argument, found: int
+$concat with a number                                         $concat with a number                                         ERROR 16702 PlanExecutor error during aggregation :: caused by :: $concat only supports strings, not int
+-- update
+swap a and b in one $set of a pipeline                        {"_id":3,"password":"$name","lines":[],"a":2,"b":1}
+pipeline $set with a text of the user, $name                  {"_id":3,"password":"ÉLODIE","lines":[],"a":2,"b":1}
+pipeline $set with $literal                                   {"_id":3,"password":"$name","lines":[],"a":2,"b":1}
+-- dates
+   12:00:00.123456 -> 12:00:00.123000 +00:00
+Y-m in Europe/Paris                                           [{"m":"2026-04"}]
+order asc of age                                              [2,3,1,4]

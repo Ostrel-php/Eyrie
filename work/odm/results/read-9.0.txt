@@ -1,0 +1,6 @@
+10,000 orders with their lines
+arrays of the driver                                       11.6 ms
+objects, from these arrays                                 21.4 ms
+objects, created by the driver (bsonUnserialize)           20.4 ms
+two fields only                                            4.4 ms
+foreach on 300000 orders: 0.0 MB at most
