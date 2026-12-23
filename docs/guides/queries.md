@@ -62,6 +62,24 @@ $db->from(User::class)
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
 
+`page()` reads a page by cursor: it starts after the last row of the previous page, which the database finds in an index. A page far in the list is as fast as the first one, where `OFFSET` reads every row before it.
+
+```php
+$page = $db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->page(20, $cursor);
+
+$page->items;    // the users of the page
+$page->next;     // cursor of the next page, null on the last one
+$page->previous; // cursor of the previous page, null on the first one
+```
+
+The first page takes no cursor. The primary key ends the order: two users created at the same time are never on two pages. An index on the sorted columns, then the primary key, serves the query.
+
+A cursor that is malformed, or built for a query with another order, throws an `InvalidCursorException`: answer it with a 400 error. `page()` cannot follow `take()`, `skip()` or `distinct()`.
+
+The cursor holds the sorted values of a row, in base64, which anyone can read: do not sort a page by cursor on a value that must stay private.
+
 ## Projections
 
 `select()` reads only the columns you need, and builds the result directly, without creating entities.

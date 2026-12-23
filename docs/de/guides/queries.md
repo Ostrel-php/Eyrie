@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: f8f0c1f58fac
+source_blob: 1681d447f975
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -62,6 +62,24 @@ $db->from(User::class)
 ```php
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
+
+`page()` liest eine Seite per Cursor: Sie beginnt nach der letzten Zeile der vorherigen Seite, die die Datenbank in einem Index findet. Eine Seite weit hinten in der Liste ist so schnell wie die erste, während `OFFSET` alle Zeilen davor liest.
+
+```php
+$page = $db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->page(20, $cursor);
+
+$page->items;    // die Benutzer der Seite
+$page->next;     // Cursor der nächsten Seite, null auf der letzten
+$page->previous; // Cursor der vorherigen Seite, null auf der ersten
+```
+
+Die erste Seite erhält keinen Cursor. Der Primärschlüssel schließt die Sortierung ab: Zwei gleichzeitig erstellte Benutzer stehen nie auf zwei Seiten. Ein Index auf den sortierten Spalten, dann dem Primärschlüssel, bedient die Abfrage.
+
+Ein fehlerhafter Cursor, oder einer, der für eine Abfrage mit einer anderen Sortierung erstellt wurde, wirft eine `InvalidCursorException`: Beantworten Sie sie mit einem 400-Fehler. `page()` kann nicht auf `take()`, `skip()` oder `distinct()` folgen.
+
+Der Cursor enthält die sortierten Werte einer Zeile in Base64, die jeder lesen kann: Paginieren Sie nicht per Cursor nach einem Wert, der privat bleiben muss.
 
 ## Projektionen
 

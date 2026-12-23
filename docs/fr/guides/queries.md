@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: f8f0c1f58fac
+source_blob: 1681d447f975
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -62,6 +62,24 @@ $db->from(User::class)
 ```php
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
+
+`page()` lit une page par curseur : elle commence après la dernière ligne de la page précédente, que la base trouve dans un index. Une page loin dans la liste est aussi rapide que la première, là où `OFFSET` lit toutes les lignes qui la précèdent.
+
+```php
+$page = $db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->page(20, $cursor);
+
+$page->items;    // les utilisateurs de la page
+$page->next;     // curseur de la page suivante, null sur la dernière
+$page->previous; // curseur de la page précédente, null sur la première
+```
+
+La première page ne prend pas de curseur. La clé primaire termine le tri : deux utilisateurs créés au même moment ne sont jamais sur deux pages. Un index sur les colonnes triées, puis la clé primaire, sert la requête.
+
+Un curseur malformé, ou construit pour une requête avec un autre tri, lève une `InvalidCursorException` : répondez-y par une erreur 400. `page()` ne peut pas suivre `take()`, `skip()` ou `distinct()`.
+
+Le curseur contient les valeurs triées d'une ligne, en base64, que tout le monde peut lire : ne paginez pas par curseur sur un tri dont la valeur doit rester privée.
 
 ## Projections
 

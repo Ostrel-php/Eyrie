@@ -1,7 +1,7 @@
 ---
 title: Escribir consultas
 description: Filtra, ordena, pagina y proyecta con Eyrie.
-source_blob: f8f0c1f58fac
+source_blob: 1681d447f975
 ---
 
 Una consulta empieza con `$db->from(Entity::class)` y encadena operadores. Cada operador devuelve una nueva consulta: una consulta se puede guardar y reutilizar como base.
@@ -62,6 +62,24 @@ $db->from(User::class)
 ```php
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
+
+`page()` lee una página por cursor: empieza después de la última fila de la página anterior, que la base encuentra en un índice. Una página al final de la lista es tan rápida como la primera, donde `OFFSET` lee todas las filas anteriores.
+
+```php
+$page = $db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->page(20, $cursor);
+
+$page->items;    // los usuarios de la página
+$page->next;     // cursor de la página siguiente, null en la última
+$page->previous; // cursor de la página anterior, null en la primera
+```
+
+La primera página no recibe cursor. La clave primaria termina la ordenación: dos usuarios creados en el mismo momento nunca están en dos páginas. Un índice sobre las columnas ordenadas, y luego la clave primaria, sirve la consulta.
+
+Un cursor mal formado, o creado para una consulta con otra ordenación, lanza una `InvalidCursorException`: respóndala con un error 400. `page()` no puede seguir a `take()`, `skip()` ni `distinct()`.
+
+El cursor contiene los valores ordenados de una fila, en base64, que cualquiera puede leer: no pagine por cursor con una ordenación cuyo valor deba permanecer privado.
 
 ## Proyecciones
 
