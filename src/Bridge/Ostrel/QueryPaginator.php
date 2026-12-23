@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge\Ostrel;
 
+use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
 use Ostrel\Pagination\CursorPage;
@@ -69,42 +70,13 @@ final readonly class QueryPaginator
      */
     public function paginateByCursor(Query $query, CursorPagination $pagination, ?Sort $sort = null, ?string $map = null, array $sortFields = []): CursorPage
     {
-        $query = self::sort($query, $sort, $sortFields);
-        $order = $query->orderSignature();
-        $position = null;
-        $backward = false;
-        if (null !== $pagination->cursor) {
-            $decoded = json_decode(base64_decode(strtr($pagination->cursor, '-_', '+/'), true) ?: 'null', true, 3);
-            $position = \is_array($decoded) ? $decoded['position'] ?? null : null;
-            if (!\is_array($decoded) || ($decoded['order'] ?? null) !== $order || !\is_array($position) || !array_is_list($position)
-                || array_any($position, static fn (mixed $value) => null !== $value && !\is_scalar($value))) {
-                throw self::invalidCursor();
-            }
-            /** @var list<int|float|string|bool|null> $position checked above */
-            $backward = true === ($decoded['backward'] ?? null);
-        }
         try {
-            $page = $query->window($position, $backward, $pagination->itemsPerPage);
-        } catch (\InvalidArgumentException $e) {
-            throw self::invalidCursor($e);
+            $page = self::sort($query, $sort, $sortFields)->page($pagination->itemsPerPage, $pagination->cursor);
+        } catch (InvalidCursorException $e) {
+            throw new InvalidPaginationException($e->getMessage(), $e);
         }
-        ['items' => $items, 'more' => $more] = $page;
-        // the page that led to this one exists in the other direction
-        $next = [] !== $items && ($backward || $more) ? self::cursor($order, $page['last'], false) : null;
-        $previous = [] !== $items && ($backward ? $more : null !== $position) ? self::cursor($order, $page['first'], true) : null;
 
-        return null === $map ? new CursorPage($items, $pagination, $next, $previous) : new CursorPage($this->map($items, $map), $pagination, $next, $previous);
-    }
-
-    /** @param list<int|float|string|bool|null> $position */
-    private static function cursor(string $order, array $position, bool $backward): string
-    {
-        return rtrim(strtr(base64_encode(json_encode(['order' => $order, 'position' => $position, 'backward' => $backward], \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION)), '+/', '-_'), '=');
-    }
-
-    private static function invalidCursor(?\Throwable $previous = null): InvalidPaginationException
-    {
-        return new InvalidPaginationException('The cursor is invalid, or was built for another sort.', $previous);
+        return null === $map ? new CursorPage($page->items, $pagination, $page->next, $page->previous) : new CursorPage($this->map($page->items, $map), $pagination, $page->next, $page->previous);
     }
 
     /**
@@ -124,6 +96,7 @@ final readonly class QueryPaginator
             $query = $query->orderByPath($path, $field->direction);
             $sorted[] = $path;
         }
+        // also done by Query::page(), but here after the sort of the client only: the cursors already given stay valid
         foreach (array_diff(array_keys(Metadata::for($query->entity())->keyColumns()), $sorted) as $key) {
             $query = $query->orderByPath($key);
         }

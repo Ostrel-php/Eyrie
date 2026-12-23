@@ -36,7 +36,7 @@ Register both classes as services: `QueryPaginator` takes the `ObjectMapperInter
 
 ## Paginating by cursor
 
-`paginateByCursor()` takes the same arguments, with a `CursorPagination`, and returns a `CursorPage`. A page starts after the last item of the previous one: it is as fast far in the list as on the first page, provided that an index follows the sort. A cursor built for another sort is refused with a 400 error.
+`paginateByCursor()` takes the same arguments, with a `CursorPagination`, and returns a `CursorPage`. A page starts after the last item of the previous one: it is as fast far in the list as on the first page, provided that an index follows the sort. A cursor built for another sort is refused with a 400 error. Without Ostrel, [`page()`](queries.md#paging) gives the same pages.
 
 ```php
 #[GetList('/events', sortable: ['date'], defaultSort: '-date')]

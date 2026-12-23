@@ -2,6 +2,12 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- **Pages by cursor without Ostrel:** `$query->page(20, $cursor)` returns a `Page` with the items and the cursors of the next and previous pages. A malformed cursor, or one built for another order, throws an `InvalidCursorException`. The `QueryPaginator` of Ostrel uses it, with the same cursors as before (ADR 0019).
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

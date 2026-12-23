@@ -1,7 +1,7 @@
 ---
 title: Ostrel
 description: Pagine, filtre e ordene as listas de uma API Ostrel com consultas do Eyrie.
-source_blob: 611cdcfbd531
+source_blob: fa0faf609944
 ---
 
 O [Ostrel](https://github.com/Ostrel-php/ostrel) é um framework de APIs construído sobre o Symfony. Suas listas recebem um `Pagination`, um `Sort` e um DTO de filtro, e retornam uma `Page`. O Eyrie fornece para as suas consultas os mesmos serviços que a bridge Doctrine do Ostrel fornece para um `QueryBuilder`.
@@ -37,7 +37,7 @@ Registre as duas classes como serviços: `QueryPaginator` recebe o `ObjectMapper
 
 ## Paginando por cursor
 
-`paginateByCursor()` recebe os mesmos argumentos, com um `CursorPagination`, e retorna uma `CursorPage`. Uma página começa depois do último item da anterior: ela é tão rápida no fim da lista quanto na primeira página, desde que um índice siga a ordenação. Um cursor criado para outra ordenação é recusado com um erro 400.
+`paginateByCursor()` recebe os mesmos argumentos, com um `CursorPagination`, e retorna uma `CursorPage`. Uma página começa depois do último item da anterior: ela é tão rápida no fim da lista quanto na primeira página, desde que um índice siga a ordenação. Um cursor criado para outra ordenação é recusado com um erro 400. Sem Ostrel, [`page()`](queries.md#paginação) dá as mesmas páginas.
 
 ```php
 #[GetList('/events', sortable: ['date'], defaultSort: '-date')]
