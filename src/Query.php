@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
+use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -477,18 +478,91 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * One page of the results, after or before a position in their order: see the QueryPaginator of Ostrel.
+     * One page of the results, by cursor: it starts after the last row of the previous page, which the database finds in
+     * an index, however far it is. The primary key ends the order, so that pages do not overlap on equal values.
+     * The cursor holds the sorted values of a row, readable by the client.
      *
-     * @internal
+     * @param int         $size   number of rows, at least one
+     * @param string|null $cursor next or previous of another page of this query, null for the first page
+     *
+     * @return Page<R>
+     *
+     * @throws InvalidCursorException when the cursor is invalid, or was built for another order
+     */
+    public function page(int $size, ?string $cursor = null): Page
+    {
+        if ($size < 1) {
+            throw new \InvalidArgumentException('A page has at least one row');
+        }
+        $this->checkLock();
+        $query = $this->orderedByKey();
+        $order = $query->orderSignature();
+        [$position, $backward] = null === $cursor ? [null, false] : self::position($cursor, $order);
+        try {
+            $window = $query->window($position, $backward, $size);
+        } catch (\InvalidArgumentException $e) {
+            throw new InvalidCursorException($e);
+        }
+        ['items' => $items, 'more' => $more] = $window;
+        // the page that led to this one exists in the other direction
+        $next = [] !== $items && ($backward || $more) ? self::cursor($order, $window['last'], false) : null;
+        $previous = [] !== $items && ($backward ? $more : null !== $position) ? self::cursor($order, $window['first'], true) : null;
+
+        return new Page($items, $next, $previous);
+    }
+
+    /** @return self<E, R> ordered by the primary key after its own order, unless it already is */
+    private function orderedByKey(): self
+    {
+        $sorted = array_map($this->orderSql(...), array_keys($this->orders));
+        $query = $this;
+        foreach (array_keys(Metadata::for($this->class)->keyColumns()) as $key) {
+            $byKey = $this->orderByPath($key);
+            if (!\in_array($byKey->orderSql(\count($byKey->orders) - 1), $sorted, true)) {
+                $query = $query->orderByPath($key);
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return array{list<int|float|string|bool|null>, bool} sorted values of the row, and whether the page is before it
+     *
+     * @throws InvalidCursorException
+     */
+    private static function position(string $cursor, string $order): array
+    {
+        $decoded = json_decode(base64_decode(strtr($cursor, '-_', '+/'), true) ?: 'null', true, 3);
+        $position = \is_array($decoded) ? $decoded['position'] ?? null : null;
+        if (!\is_array($decoded) || ($decoded['order'] ?? null) !== $order || !\is_array($position) || !array_is_list($position)
+            || array_any($position, static fn (mixed $value) => null !== $value && !\is_scalar($value))) {
+            throw new InvalidCursorException();
+        }
+
+        /** @var list<int|float|string|bool|null> $position checked above */
+        $backward = true === ($decoded['backward'] ?? null);
+
+        return [$position, $backward];
+    }
+
+    /** @param list<int|float|string|bool|null> $position */
+    private static function cursor(string $order, array $position, bool $backward): string
+    {
+        return rtrim(strtr(base64_encode(json_encode(['order' => $order, 'position' => $position, 'backward' => $backward], \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION)), '+/', '-_'), '=');
+    }
+
+    /**
+     * The rows after or before a position in the order.
      *
      * @param list<int|float|string|bool|null>|null $position the sorted values of a row, null to start from the first one
      *
      * @return array{items: list<R>, first: list<int|float|string|bool|null>, last: list<int|float|string|bool|null>, more: bool} more: in the direction of the page
      */
-    public function window(?array $position, bool $backward, int $size): array
+    private function window(?array $position, bool $backward, int $size): array
     {
-        if (null !== $this->limit || 0 < $this->offset || $this->distinct || [] === $this->orders) {
-            throw new \LogicException('A page needs an order, without take(), skip() and distinct()');
+        if (null !== $this->limit || 0 < $this->offset || $this->distinct) {
+            throw new \LogicException('A page cannot follow take(), skip() or distinct()');
         }
         $query = clone $this;
         $query->limit = $size + 1;
@@ -568,23 +642,26 @@ final class Query implements \IteratorAggregate
         return [$sql, $params];
     }
 
-    /**
-     * The order of the query, to tell apart the positions of another one.
-     *
-     * @internal
-     */
-    public function orderSignature(): string
+    /** The order of the query, to tell apart the positions of another one. */
+    private function orderSignature(): string
     {
         $signature = [];
         foreach ($this->orders as $i => [, $direction]) {
-            [$artifact, $values] = $this->order($i);
-            $sql = '';
-            $params = [];
-            $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
-            $signature[] = [$sql, $params, $direction->name];
+            $signature[] = [...$this->orderSql($i), $direction->name];
         }
 
         return substr(hash('xxh128', serialize([$this->class, $signature])), 0, 16);
+    }
+
+    /** @return array{string, list<mixed>} SQL of one key of the order, with its parameters */
+    private function orderSql(int $i): array
+    {
+        [$artifact, $values] = $this->order($i);
+        $sql = '';
+        $params = [];
+        $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
+
+        return [$sql, $params];
     }
 
     /**

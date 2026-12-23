@@ -169,6 +169,10 @@ See [ADR 0024](adr/0024-mysql.md):
 - [x] Triggers, functions and procedures
 - [x] The integration tests on the four databases in CI
 
+## Next version
+
+- [x] Pages by cursor without Ostrel: `Query::page()` ([ADR 0019](adr/0019-streaming-locks-and-subqueries.md))
+
 ## Version 1.0.0
 
 - [ ] Trial in a real project: the applications written so far are the ones of this repository

@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: f8f0c1f58fac
+source_blob: 1681d447f975
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -62,6 +62,24 @@ $db->from(User::class)
 ```php
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
+
+`page()` legge una pagina per cursore: inizia dopo l'ultima riga della pagina precedente, che il database trova in un indice. Una pagina in fondo alla lista è veloce quanto la prima, mentre `OFFSET` legge tutte le righe che la precedono.
+
+```php
+$page = $db->from(User::class)
+    ->orderByDescending(fn(User $u) => $u->createdAt)
+    ->page(20, $cursor);
+
+$page->items;    // gli utenti della pagina
+$page->next;     // cursore della pagina successiva, null sull'ultima
+$page->previous; // cursore della pagina precedente, null sulla prima
+```
+
+La prima pagina non riceve un cursore. La chiave primaria chiude l'ordinamento: due utenti creati nello stesso momento non sono mai su due pagine. Un indice sulle colonne ordinate, poi sulla chiave primaria, serve la query.
+
+Un cursore malformato, o creato per una query con un altro ordinamento, lancia una `InvalidCursorException`: rispondete con un errore 400. `page()` non può seguire `take()`, `skip()` o `distinct()`.
+
+Il cursore contiene i valori ordinati di una riga, in base64, che chiunque può leggere: non paginate per cursore su un ordinamento il cui valore deve restare privato.
 
 ## Proiezioni
 

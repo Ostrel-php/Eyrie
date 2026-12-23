@@ -37,7 +37,7 @@ The list of another query becomes a subquery when both read the same database. F
 
 ### Pagination by cursor
 
-`QueryPaginator::paginateByCursor()` starts after the last row of the previous page: the cost does not depend on the number of the page. The cursor holds the values of the sort, with the primary key last, and a hash of the order. When the directions are the same and no column is nullable, the condition is `(a, b) > (?, ?)`, which an index serves. Otherwise it is written key by key, with the place of the null values in the order.
+`Query::page()` starts after the last row of the previous page: the cost does not depend on the number of the page. It came first in the `QueryPaginator` of Ostrel, which now calls it: a feature of the queries belongs to every application. The cursor holds the values of the sort, with the primary key last, and a hash of the order. When the directions are the same and no column is nullable, the condition is `(a, b) > (?, ?)`, which an index serves. Otherwise it is written key by key, with the place of the null values in the order.
 
 ## Consequences
 
