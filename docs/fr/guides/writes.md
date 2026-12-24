@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 5dc7af229862
+source_blob: 0ad552002cd3
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée.
@@ -40,6 +40,26 @@ final class Country
     }
 }
 ```
+
+## Insérer ou mettre à jour par une clé unique
+
+`upsert()` insère les entités dont la clé n'est pas dans la table, et met à jour les lignes qui l'ont, en une seule instruction :
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` prend les mêmes arguments, et laisse inchangées les lignes qui existent.
+
+- La clé est la clé primaire, ou un `#[Unique]` de l'entité : la base de données trouve la ligne grâce à son index unique. Un `#[Unique(where: ...)]` partiel fonctionne sur PostgreSQL et SQLite.
+- Chaque colonne que `insert()` écrirait est mise à jour, sauf la clé et la clé primaire. Après l'appel, chaque entité a la clé primaire et les valeurs calculées de sa ligne, qu'elle ait été insérée ou mise à jour.
+- Une propriété non initialisée conserve la valeur de la ligne existante. Sa colonne doit avoir une valeur par défaut ou accepter `null` : la base de données vérifie la ligne qu'elle insérerait, même quand elle en met à jour une autre.
+- Deux entités avec la même clé dans un même appel lèvent une exception, avant que quoi que ce soit ne soit envoyé.
+- Une entité avec un `#[Version]` lève une exception : la version de la ligne existante ne peut pas être vérifiée. Utilisez `insert()` et `update()`.
+- MySQL et MariaDB mettent à jour la ligne qui a la même valeur pour n'importe quelle clé unique de la table, pas seulement celle donnée. Quand l'entité a une autre clé unique, ou donne sa clé primaire, `upsert()` lève une exception à la place. MySQL ne retourne aucune clé : une seconde requête les lit, dans la même transaction.
 
 ## Faire référence à une entité sans la charger
 

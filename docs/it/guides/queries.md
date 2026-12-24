@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: 1681d447f975
+source_blob: 59dd1da90b6d
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -205,6 +205,60 @@ $query = $db->from(User::class)
 
 Il percorso viene verificato rispetto al mapping, e può seguire le relazioni many-to-one. Il valore viene sempre inviato come parametro. Operatori: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` e `contains`.
 
+## Filtri per ogni query
+
+Una condizione che ogni query di un'entità deve avere, come il tenant di un'applicazione condivisa da più clienti, si scrive una sola volta in un filtro:
+
+```php
+use Eyrie\Filter;
+
+final readonly class TenantFilter implements Filter
+{
+    public function __construct(private Tenant $tenant)
+    {
+    }
+
+    public function condition(string $class): ?\Closure
+    {
+        return match ($class) {
+            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
+            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            default => null,
+        };
+    }
+}
+
+$db = $db->filtered(new TenantFilter($tenant));
+$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
+$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+```
+
+`filtered()` restituisce una copia del database: quello fornito resta invariato, e la copia ne condivide la connessione e la transazione. Creala per ogni richiesta, a partire dall'utente corrente: un filtro conservato in un servizio condiviso passerebbe alla richiesta successiva in modalità worker. Le guide [Symfony](symfony.md#filtrare-in-base-allutente-corrente) e [Laravel](laravel.md#filtrare-in-base-allutente-corrente) mostrano dove.
+
+Le condizioni vengono aggiunte alle query dell'entità, ai loro aggregati, pagine e gruppi, agli `update()` e `delete()` su insiemi, e alle collezioni caricate da `include()`. Non vengono aggiunte a:
+
+- `insert()`, `update()`, `delete()` e `upsert()` di entità, che scrivono gli oggetti forniti;
+- un'entità caricata da una relazione many-to-one, tramite `include()` o in una condizione, né alle subquery di `array_any()`: viene filtrata la riga dell'entità interrogata, non le righe a cui fa riferimento;
+- `reference()`, `call()` e l'SQL grezzo.
+
+Su PostgreSQL, la [row-level security][rls] verifica una condizione nel database stesso, anche per l'SQL grezzo e per gli altri client.
+
+Un filtro nasconde anche le righe contrassegnate come eliminate. `delete()` le elimina comunque: scrivi tu la data di eliminazione, con `update()`.
+
+Una condizione che non è una questione di sicurezza può anche essere scritta una sola volta e passata a `where()`:
+
+```php
+final class Invoices
+{
+    public static function unpaid(): \Closure
+    {
+        return static fn(Invoice $i) => null === $i->paidAt;
+    }
+}
+
+$db->from(Invoice::class)->where(Invoices::unpaid())->toList();
+```
+
 ## Eseguire una query
 
 | Metodo | Restituisce |
@@ -234,3 +288,5 @@ $db->transaction(function (Database $db) {
     // ...
 });
 ```
+
+[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

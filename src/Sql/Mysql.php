@@ -260,6 +260,14 @@ class Mysql implements Dialect
     }
 
     /** INSERT IGNORE would hide the other errors, such as a missing entity. */
+    /** Any unique key of the table can conflict: the key given is not part of the statement. */
+    public function conflict(array $key, ?string $where, array $updated): string
+    {
+        return [] === $updated
+            ? \sprintf('ON DUPLICATE KEY UPDATE "%s" = "%1$s"', $key[0])
+            : 'AS "excluded" ON DUPLICATE KEY UPDATE '.implode(', ', array_map(static fn (string $column) => "\"$column\" = \"excluded\".\"$column\"", $updated));
+    }
+
     public function link(string $table, string $column, string $targetColumn, int $count): string
     {
         return \sprintf(

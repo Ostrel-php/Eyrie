@@ -57,6 +57,157 @@ final readonly class Persister
     }
 
     /**
+     * Inserts the entities of a class, or updates the row that has the same unique key, then gives each one the primary key
+     * and the computed values of its row.
+     *
+     * @param non-empty-list<object> $entities
+     * @param list<list<string>>     $paths    the properties of the key
+     * @param bool                   $update   false: a row that exists is left unchanged
+     */
+    public function upsert(array $entities, array $paths, bool $update): void
+    {
+        $meta = Metadata::for($entities[0]::class);
+        foreach ($entities as $entity) {
+            if ($entity::class !== $meta->class) {
+                throw new \InvalidArgumentException(\sprintf('Expected entities of %s, %s given', $meta->class, $entity::class));
+            }
+        }
+        if (null !== $meta->version) {
+            throw new \LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
+        }
+        $unique = $this->uniqueKey($meta, $paths, $entities);
+        $seen = [];
+        foreach ($this->sort($entities) as $group) {
+            $batch = $columns = [];
+            foreach ($group as $entity) {
+                $row = $this->row($entity, $meta);
+                $key = self::uniqueValue($row, $unique['columns'], $meta);
+                if (isset($seen[$key])) {
+                    throw new \InvalidArgumentException(\sprintf('Two entities of %s have the same key %s: give each row once', $meta->class, $key));
+                }
+                $seen[$key] = true;
+                if ([] !== $batch && (array_keys($row) !== $columns || \count($batch) >= $this->db->dialect->insertedRows(\count($row)))) {
+                    $this->upsertBatch($meta, $unique, $columns, $batch, $update);
+                    $batch = [];
+                }
+                $columns = array_keys($row);
+                $batch[$key] = [$entity, $row];
+            }
+            $this->upsertBatch($meta, $unique, $columns, $batch, $update);
+        }
+    }
+
+    /**
+     * The unique key made of the given properties.
+     *
+     * @param list<list<string>>     $paths
+     * @param non-empty-list<object> $entities
+     *
+     * @return array{columns: non-empty-list<string>, where: ?string}
+     */
+    private function uniqueKey(Metadata $meta, array $paths, array $entities): array
+    {
+        $columns = [];
+        foreach ($paths as $path) {
+            $columns = [...$columns, ...array_values(1 === \count($path) ? $meta->columns($path[0]) : throw new \LogicException('The key of an upsert is made of properties of the entity, such as fn(Product $p) => $p->sku'))];
+        }
+        $keys = $meta->uniqueKeys();
+        $sorted = static function (array $columns): array {
+            sort($columns);
+
+            return $columns;
+        };
+        $unique = array_find($keys, static fn (array $key) => $sorted($key['columns']) === $sorted($columns))
+            ?? throw new \LogicException(\sprintf('%s is neither the primary key nor a #[Unique] of %s: the database could not find the row by it', implode(', ', array_map(static fn (array $path) => '$'.implode('->', $path), $paths)), $meta->class));
+        if ($this->db->dialect instanceof Mysql) {
+            // without a key given, the primary key that the database generates cannot conflict
+            $given = array_any($entities, static fn (object $entity) => [] !== array_intersect($meta->keys, array_keys(Hydrator::values($entity))));
+            $others = array_filter($keys, static fn (array $key, int $i) => $key !== $unique && ($given || 0 !== $i), \ARRAY_FILTER_USE_BOTH);
+            if ([] !== $others) {
+                throw new \LogicException(\sprintf('%s has another unique key (%s): MySQL and MariaDB would update the row that has the same value for any of them', $meta->class, implode(', ', array_merge(...array_column($others, 'columns')))));
+            }
+        }
+
+        return $unique;
+    }
+
+    /**
+     * The values of a key in a row, to tell its entity among the rows that the database returns.
+     *
+     * @param array<string, mixed> $row
+     * @param list<string>         $columns
+     */
+    private static function uniqueValue(array $row, array $columns, Metadata $meta): string
+    {
+        $values = [];
+        foreach ($columns as $column) {
+            $value = $row[$column] ?? null;
+            $values[] = \is_int($value) || \is_string($value) ? (string) $value : throw new \LogicException(\sprintf('The column "%s" of %s has no value, or one that is not an integer nor a text: an upsert finds the row by it', $column, $meta->class));
+        }
+
+        return json_encode($values, \JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array{columns: non-empty-list<string>, where: ?string}   $unique
+     * @param list<string>                                             $columns
+     * @param array<string, array{0: object, 1: array<string, mixed>}> $batch   by key
+     */
+    private function upsertBatch(Metadata $meta, array $unique, array $columns, array $batch, bool $update): void
+    {
+        $updated = $update ? array_values(array_diff($columns, $unique['columns'], $meta->keyColumns())) : [];
+        $sql = \sprintf(
+            'INSERT INTO "%s" ("%s") VALUES %s %s',
+            $meta->table,
+            implode('", "', $columns),
+            implode(', ', array_fill(0, \count($batch), '('.self::placeholders(\count($columns)).')')),
+            $this->db->dialect->conflict($unique['columns'], $unique['where'], $updated),
+        );
+        $params = [];
+        foreach ($batch as [, $row]) {
+            array_push($params, ...array_values($row));
+        }
+        $keys = array_values(array_diff($meta->keys, array_keys($meta->relations)));
+        $returned = [...$keys, ...$meta->generated];
+        if ([] === $returned) {
+            $this->db->execute($sql, $params);
+
+            return;
+        }
+        $read = '"'.implode('", "', $unique['columns']).'", '.self::returning($returned, $meta);
+        $rows = [];
+        if ($this->db->dialect->returns('INSERT')) {
+            $rows = $this->db->fetchAll("$sql RETURNING $read", $params);
+        } else {
+            $this->db->execute($sql, $params);
+        }
+        $found = [];
+        foreach ($rows as $row) {
+            $found[json_encode(array_map(strval(...), \array_slice($row, 0, \count($unique['columns']))), \JSON_THROW_ON_ERROR)] = \array_slice($row, \count($unique['columns']));
+        }
+        // a row left unchanged is not returned, and MySQL returns none
+        $missing = array_diff_key($batch, $found);
+        if ([] !== $missing) {
+            $tuples = implode(', ', array_fill(0, \count($missing), '('.self::placeholders(\count($unique['columns'])).')'));
+            $params = [];
+            foreach ($missing as [, $row]) {
+                array_push($params, ...array_map(static fn (string $column) => $row[$column], $unique['columns']));
+            }
+            $select = \sprintf('SELECT %s FROM "%s" WHERE ("%s") IN (%s)%s', $read, $meta->table, implode('", "', $unique['columns']), $tuples, null === $unique['where'] ? '' : " AND ({$unique['where']})");
+            foreach ($this->db->fetchAll($select, $params) as $row) {
+                $found[json_encode(array_map(strval(...), \array_slice($row, 0, \count($unique['columns']))), \JSON_THROW_ON_ERROR)] = \array_slice($row, \count($unique['columns']));
+            }
+        }
+        foreach ($batch as $key => [$entity]) {
+            $row = $found[$key] ?? throw new \LogicException("The row of {$meta->class} with the key $key was not found after the upsert: the collation of the database may compare its key in another way");
+            foreach ($keys as $k => $property) {
+                Hydrator::assign($entity, $property, $this->fromDb($row[$k], $meta, $property));
+            }
+            $this->assign($entity, $meta, \array_slice($row, \count($keys)));
+        }
+    }
+
+    /**
      * The entities grouped by class, each group after the ones of the entities that it refers to. The ones of a class keep
      * their order, unless they refer to each other. An entity given twice is kept once.
      *

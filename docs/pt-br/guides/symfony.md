@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Use o Eyrie em uma aplicação Symfony, com o aquecimento do cache, um comando de lint e um painel no profiler.
-source_blob: "9038983e1529"
+source_blob: ec5c443cb7fd
 ---
 
 O Eyrie traz um bundle Symfony, para o Symfony 8.2 e posteriores.
@@ -81,6 +81,31 @@ final readonly class UserRepository
 ```
 
 O serviço não guarda nenhum estado ligado a uma requisição: ele é seguro no modo worker do FrankenPHP.
+
+## Filtrando pelo usuário atual
+
+Um [filtro](queries.md#filtros-para-todas-as-consultas) depende da requisição: construa o banco de dados filtrado quando ele for necessário, a partir do usuário atual, em vez de armazená-lo em um serviço.
+
+```php
+use Eyrie\Database;
+use Symfony\Bundle\SecurityBundle\Security;
+
+final readonly class TenantDatabase
+{
+    public function __construct(private Database $db, private Security $security)
+    {
+    }
+
+    public function get(): Database
+    {
+        $user = $this->security->getUser() ?? throw new \LogicException('No user is logged in');
+
+        return $this->db->filtered(new TenantFilter($user->tenant));
+    }
+}
+```
+
+Cada chamada retorna uma nova cópia, que compartilha a conexão: nada passa de uma requisição para a próxima no modo worker.
 
 ## Cache e ambientes
 

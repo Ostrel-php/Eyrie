@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 5dc7af229862
+source_blob: 0ad552002cd3
 ---
 
 Eyrie schreibt nur, was du anforderst, und erst dann, wenn du es anforderst: Es gibt keine Unit of Work, die per Flush jede geladene Entität schreibt.
@@ -40,6 +40,26 @@ final class Country
     }
 }
 ```
+
+## Über einen eindeutigen Schlüssel einfügen oder aktualisieren
+
+`upsert()` fügt die Entitäten ein, deren Schlüssel nicht in der Tabelle ist, und aktualisiert die Zeilen, die ihn haben, mit einer einzigen Anweisung:
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` erhält dieselben Argumente und lässt die vorhandenen Zeilen unverändert.
+
+- Der Schlüssel ist der Primärschlüssel oder ein `#[Unique]` der Entität: Die Datenbank findet die Zeile über ihren eindeutigen Index. Ein partielles `#[Unique(where: ...)]` funktioniert mit PostgreSQL und SQLite.
+- Jede Spalte, die `insert()` schreiben würde, wird aktualisiert, außer dem Schlüssel und dem Primärschlüssel. Nach dem Aufruf hat jede Entität den Primärschlüssel und die berechneten Werte ihrer Zeile, ob sie eingefügt oder aktualisiert wurde.
+- Eine nicht initialisierte Eigenschaft behält den Wert der vorhandenen Zeile. Ihre Spalte muss einen Standardwert haben oder `null` akzeptieren: Die Datenbank prüft die Zeile, die sie einfügen würde, auch wenn sie eine andere aktualisiert.
+- Zwei Entitäten mit demselben Schlüssel in einem Aufruf lösen eine Exception aus, bevor etwas gesendet wird.
+- Eine Entität mit einem `#[Version]` löst eine Exception aus: Die Version der vorhandenen Zeile kann nicht geprüft werden. Verwende `insert()` und `update()`.
+- MySQL und MariaDB aktualisieren die Zeile, die für irgendeinen eindeutigen Schlüssel der Tabelle denselben Wert hat, nicht nur für den angegebenen. Wenn die Entität einen weiteren eindeutigen Schlüssel hat oder ihren Primärschlüssel angibt, löst `upsert()` stattdessen eine Exception aus. MySQL gibt keine Schlüssel zurück: Eine zweite Abfrage liest sie, in derselben Transaktion.
 
 ## Auf eine Entität verweisen, ohne sie zu laden
 

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: 1681d447f975
+source_blob: 59dd1da90b6d
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -205,6 +205,60 @@ $query = $db->from(User::class)
 
 O caminho é verificado em relação ao mapeamento e pode seguir relações many-to-one. O valor é sempre enviado como parâmetro. Operadores: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` e `contains`.
 
+## Filtros para todas as consultas
+
+Uma condição que todas as consultas de uma entidade devem ter, como o tenant de uma aplicação compartilhada por vários clientes, é escrita uma única vez em um filtro:
+
+```php
+use Eyrie\Filter;
+
+final readonly class TenantFilter implements Filter
+{
+    public function __construct(private Tenant $tenant)
+    {
+    }
+
+    public function condition(string $class): ?\Closure
+    {
+        return match ($class) {
+            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
+            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            default => null,
+        };
+    }
+}
+
+$db = $db->filtered(new TenantFilter($tenant));
+$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
+$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+```
+
+`filtered()` retorna uma cópia do banco de dados: o original não muda, e a cópia compartilha a conexão e a transação dele. Crie-a para cada requisição, a partir do usuário atual: um filtro guardado em um serviço compartilhado passaria para a próxima requisição no modo worker. Os guias do [Symfony](symfony.md#filtrando-pelo-usuário-atual) e do [Laravel](laravel.md#filtrando-pelo-usuário-atual) mostram onde.
+
+As condições são adicionadas às consultas da entidade, aos seus agregados, páginas e grupos, aos `update()` e `delete()` em conjunto, e às coleções carregadas por `include()`. Elas não são adicionadas a:
+
+- `insert()`, `update()`, `delete()` e `upsert()` de entidades, que gravam os objetos informados;
+- uma entidade carregada por uma relação many-to-one, via `include()` ou em uma condição, nem às subconsultas de `array_any()`: a linha da entidade consultada é filtrada, não as linhas às quais ela faz referência;
+- `reference()`, `call()` e SQL bruto.
+
+No PostgreSQL, a [row-level security][rls] verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
+
+Um filtro também oculta as linhas marcadas como excluídas. `delete()` continua excluindo-as: grave você mesmo a data de exclusão, com `update()`.
+
+Uma condição que não é uma questão de segurança também pode ser escrita uma única vez e passada para `where()`:
+
+```php
+final class Invoices
+{
+    public static function unpaid(): \Closure
+    {
+        return static fn(Invoice $i) => null === $i->paidAt;
+    }
+}
+
+$db->from(Invoice::class)->where(Invoices::unpaid())->toList();
+```
+
 ## Executando uma consulta
 
 | Método | Retorna |
@@ -234,3 +288,5 @@ $db->transaction(function (Database $db) {
     // ...
 });
 ```
+
+[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

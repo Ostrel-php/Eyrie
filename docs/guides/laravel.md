@@ -49,6 +49,31 @@ final class UserController
 
 `Database` is a singleton that keeps no state tied to a request: it is safe with Octane.
 
+## Filtering by the current user
+
+A [filter](queries.md#filters-for-every-query) depends on the request: build the filtered database when it is needed, from the current user, instead of storing it in a singleton.
+
+```php
+use Eyrie\Database;
+use Illuminate\Support\Facades\Auth;
+
+final readonly class TenantDatabase
+{
+    public function __construct(private Database $db)
+    {
+    }
+
+    public function get(): Database
+    {
+        $user = Auth::user() ?? throw new \LogicException('No user is logged in');
+
+        return $this->db->filtered(new TenantFilter($user->tenant));
+    }
+}
+```
+
+Each call returns a new copy, which shares the connection: nothing passes from one request to the next with Octane.
+
 ## Cache
 
 - With `APP_DEBUG=true`, a query is translated again when its file changes. Otherwise the cache is trusted.

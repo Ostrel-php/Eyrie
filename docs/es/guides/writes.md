@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 5dc7af229862
+source_blob: 0ad552002cd3
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas.
@@ -40,6 +40,26 @@ final class Country
     }
 }
 ```
+
+## Insertar o actualizar por una clave única
+
+`upsert()` inserta las entidades cuya clave no está en la tabla, y actualiza las filas que la tienen, con una sola sentencia:
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` recibe los mismos argumentos, y deja sin cambios las filas que existen.
+
+- La clave es la clave primaria, o un `#[Unique]` de la entidad: la base de datos encuentra la fila por su índice único. Un `#[Unique(where: ...)]` parcial funciona en PostgreSQL y SQLite.
+- Se actualiza cada columna que `insert()` escribiría, salvo la clave y la clave primaria. Después de la llamada, cada entidad tiene la clave primaria y los valores calculados de su fila, tanto si se insertó como si se actualizó.
+- Una propiedad sin inicializar conserva el valor de la fila existente. Su columna debe tener un valor por defecto o aceptar `null`: la base de datos comprueba la fila que insertaría, incluso cuando actualiza otra.
+- Dos entidades con la misma clave en una llamada lanzan una excepción, antes de enviar nada.
+- Una entidad con un `#[Version]` lanza una excepción: no se puede comprobar la versión de la fila existente. Usa `insert()` y `update()`.
+- MySQL y MariaDB actualizan la fila que tiene el mismo valor para cualquier clave única de la tabla, no solo la indicada. Cuando la entidad tiene otra clave única, o da su clave primaria, `upsert()` lanza una excepción en su lugar. MySQL no devuelve claves: una segunda consulta las lee, en la misma transacción.
 
 ## Hacer referencia a una entidad sin cargarla
 

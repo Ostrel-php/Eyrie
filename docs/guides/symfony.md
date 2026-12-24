@@ -81,6 +81,31 @@ final readonly class UserRepository
 
 The service keeps no state tied to a request: it is safe in the worker mode of FrankenPHP.
 
+## Filtering by the current user
+
+A [filter](queries.md#filters-for-every-query) depends on the request: build the filtered database when it is needed, from the current user, instead of storing it in a service.
+
+```php
+use Eyrie\Database;
+use Symfony\Bundle\SecurityBundle\Security;
+
+final readonly class TenantDatabase
+{
+    public function __construct(private Database $db, private Security $security)
+    {
+    }
+
+    public function get(): Database
+    {
+        $user = $this->security->getUser() ?? throw new \LogicException('No user is logged in');
+
+        return $this->db->filtered(new TenantFilter($user->tenant));
+    }
+}
+```
+
+Each call returns a new copy, which shares the connection: nothing passes from one request to the next in worker mode.
+
 ## Cache and environments
 
 - The translated queries are stored in `var/cache/<env>/eyrie`.

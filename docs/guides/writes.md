@@ -40,6 +40,26 @@ final class Country
 }
 ```
 
+## Inserting or updating by a unique key
+
+`upsert()` inserts the entities whose key is not in the table, and updates the rows that have it, with one statement:
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` takes the same arguments, and leaves the rows that exist unchanged.
+
+- The key is the primary key, or a `#[Unique]` of the entity: the database finds the row by its unique index. A partial `#[Unique(where: ...)]` works on PostgreSQL and SQLite.
+- Every column that `insert()` would write is updated, except the key and the primary key. After the call, each entity has the primary key and the computed values of its row, whether it was inserted or updated.
+- An uninitialized property keeps the value of the existing row. Its column must have a default value or accept `null`: the database checks the row that it would insert, even when it updates another one.
+- Two entities with the same key in one call throw, before anything is sent.
+- An entity with a `#[Version]` throws: the version of the existing row cannot be checked. Use `insert()` and `update()`.
+- MySQL and MariaDB update the row that has the same value for any unique key of the table, not only the one given. When the entity has another unique key, or gives its primary key, `upsert()` throws instead. MySQL returns no keys: a second query reads them, in the same transaction.
+
 ## Referring to an entity without loading it
 
 `reference()` gives an entity of which only the primary key is known, to write a relation or to delete a row:

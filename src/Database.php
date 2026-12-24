@@ -38,26 +38,21 @@ final class Database
     private const float IDLE = 1.0;
 
     /** The connection, opened when it is first used: creating a Database does not need the database. */
-    public private(set) \PDO $pdo {
-        get => $this->pdo ??= $this->open();
+    public \PDO $pdo {
+        get => $this->state->pdo ??= $this->open();
     }
     /** @var (\Closure(): \PDO)|null */
     private readonly ?\Closure $connect;
-    private float $lastUsed;
-    /** A statement failed: the connection may be lost. */
-    private bool $suspect = false;
+    private readonly ConnectionState $state;
+    /** @var list<Filter> */
+    private array $filters = [];
+    /** @internal its statistics may be read, as the profiler does: the class changes for the document mapper (ADR 0025) */
     public readonly LambdaCompiler $compiler;
     /** @internal */
     public readonly Dialect $dialect;
     /** @internal */
     public readonly Renderer $renderer;
     private readonly Persister $persister;
-    /** Depth of the running transaction() calls. */
-    private int $depth = 0;
-    /** MySQL or MariaDB cancelled the whole transaction after a deadlock: a statement run before its end would be saved alone. */
-    private bool $isCancelled = false;
-    /** Number of cursors opened by batches(): each one has its name. */
-    private int $cursors = 0;
     /** @var array<int, bool> options of every statement */
     private array $statementOptions;
 
@@ -74,14 +69,14 @@ final class Database
         string $driver = 'pgsql',
     ) {
         $this->dialect = self::dialect($pdo instanceof \PDO ? self::driver($pdo) : $driver);
+        $this->state = new ConnectionState();
         if ($pdo instanceof \Closure) {
             $this->connect = $pdo;
         } else {
             $this->connect = null;
-            $this->pdo = $pdo;
+            $this->state->pdo = $pdo;
             $this->dialect->connect($pdo, opened: false);
         }
-        $this->lastUsed = microtime(true);
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload, $this->dialect);
         $this->renderer = new Renderer($this->dialect);
         $this->persister = new Persister($this);
@@ -124,6 +119,54 @@ final class Database
         $query = new Query($this, $class, $function, $arguments);
 
         return $query;
+    }
+
+    /**
+     * A copy whose queries also match the conditions of the filters, such as the tenant of the request:
+     * `$db->filtered(new TenantFilter($tenant))`. It shares the connection and its transaction; this one is unchanged.
+     * The entities written by insert(), update() and delete(), and raw SQL, are not filtered.
+     */
+    public function filtered(Filter ...$filters): self
+    {
+        $db = clone $this;
+        $db->filters = [...$this->filters, ...array_values($filters)];
+
+        return $db;
+    }
+
+    /**
+     * A copy without the filters of the given classes: `$db->unfiltered(TenantFilter::class)`.
+     *
+     * @param class-string<Filter> ...$classes
+     */
+    public function unfiltered(string ...$classes): self
+    {
+        $db = clone $this;
+        $db->filters = array_values(array_filter($this->filters, static fn (Filter $filter) => !array_any($classes, static fn (string $class) => $filter instanceof $class)));
+
+        return $db;
+    }
+
+    /**
+     * The conditions of the filters on an entity.
+     *
+     * @param class-string $class
+     *
+     * @return list<\Closure>
+     *
+     * @internal
+     */
+    public function conditions(string $class): array
+    {
+        $conditions = [];
+        foreach ($this->filters as $filter) {
+            $condition = $filter->condition($class);
+            if (null !== $condition) {
+                $conditions[] = $condition;
+            }
+        }
+
+        return $conditions;
     }
 
     /**
@@ -182,6 +225,49 @@ final class Database
         1 < \count($entities) && 1 === $this->dialect->insertedRows(1)
             ? $this->transaction(fn () => $this->persister->insert($entities))
             : $this->persister->insert($entities);
+    }
+
+    /**
+     * Inserts the entities, or updates the row that has the same key: `upsert(fn(Product $p) => $p->sku, ...$products)`.
+     * The key is the primary key or a #[Unique] of their class. Every column that insert() would write is updated, except
+     * the key and the primary key. Each entity gets the primary key and the computed values of its row.
+     *
+     * @template T of object
+     *
+     * @param \Closure(T): mixed $key         the property of the key, or an array of them
+     * @param T                  ...$entities
+     */
+    public function upsert(\Closure $key, object ...$entities): void
+    {
+        $this->upsertAll($key, $entities, true);
+    }
+
+    /**
+     * Inserts the entities whose key is not in the table, and leaves the rows that have it unchanged:
+     * `insertMissing(fn(Product $p) => $p->sku, ...$products)`. Each entity gets the primary key of its row.
+     *
+     * @template T of object
+     *
+     * @param \Closure(T): mixed $key         the property of the key, or an array of them
+     * @param T                  ...$entities
+     */
+    public function insertMissing(\Closure $key, object ...$entities): void
+    {
+        $this->upsertAll($key, $entities, false);
+    }
+
+    /** @param array<object> $entities */
+    private function upsertAll(\Closure $key, array $entities, bool $update): void
+    {
+        $entities = array_values($entities);
+        if ([] === $entities) {
+            return;
+        }
+        $paths = $this->compiler->compile($key, 'include', $entities[0]::class)[0]['paths'] ?? [];
+        // several statements, or MySQL which reads the keys after writing: all of them are written or none
+        1 < \count($entities) || !$this->dialect->returns('INSERT')
+            ? $this->transaction(fn () => $this->persister->upsert($entities, $paths, $update))
+            : $this->persister->upsert($entities, $paths, $update);
     }
 
     /**
@@ -319,8 +405,8 @@ final class Database
     public function transaction(\Closure $work): mixed
     {
         $pdo = $this->connection();
-        $savepoint = $pdo->inTransaction() ? 'eyrie_'.$this->depth : null;
-        ++$this->depth;
+        $savepoint = $pdo->inTransaction() ? 'eyrie_'.$this->state->depth : null;
+        ++$this->state->depth;
         try {
             null === $savepoint ? $pdo->beginTransaction() : $pdo->exec("SAVEPOINT $savepoint");
             $result = $work($this);
@@ -332,18 +418,18 @@ final class Database
             try {
                 null === $savepoint ? $pdo->rollBack() : $pdo->exec("ROLLBACK TO SAVEPOINT $savepoint");
             } catch (\PDOException) {
-                $this->suspect = true; // lost connection: the server rolled back, and $e tells why
+                $this->state->suspect = true; // lost connection: the server rolled back, and $e tells why
             }
             throw $e;
         } finally {
-            --$this->depth;
-            $this->isCancelled = $this->isCancelled && 0 < $this->depth;
+            --$this->state->depth;
+            $this->state->isCancelled = $this->state->isCancelled && 0 < $this->state->depth;
         }
     }
 
     private function checkTransaction(): void
     {
-        if ($this->isCancelled) {
+        if ($this->state->isCancelled) {
             throw new \PDOException('The database cancelled the transaction after a deadlock: run it again from its beginning');
         }
     }
@@ -404,7 +490,7 @@ final class Database
 
             return;
         }
-        $cursor = 'eyrie_cursor_'.++$this->cursors;
+        $cursor = 'eyrie_cursor_'.++$this->state->cursors;
         // outside of a transaction, the server keeps the result until CLOSE
         $hold = !$this->connection()->inTransaction();
         $this->run("DECLARE $cursor NO SCROLL CURSOR ".($hold ? 'WITH HOLD ' : '')."FOR $sql", $params);
@@ -471,8 +557,8 @@ final class Database
         try {
             $statement->execute();
         } catch (\PDOException $e) {
-            $this->suspect = true;
-            $this->isCancelled = 0 < $this->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
+            $this->state->suspect = true;
+            $this->state->isCancelled = 0 < $this->state->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
             throw $e;
         }
         $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);
@@ -494,7 +580,7 @@ final class Database
             $pdo = $connect();
             $this->dialect->connect($pdo, opened: true);
         }
-        $this->lastUsed = microtime(true);
+        $this->state->lastUsed = microtime(true);
 
         return $pdo;
     }
@@ -507,18 +593,18 @@ final class Database
     {
         $pdo = $this->pdo; // opened now if it was not: it has just been used then
         // inTransaction() is also true once PDO knows that the connection is lost: hence $suspect first
-        if (null !== $this->connect && 0 === $this->depth
-            && ($this->suspect || (microtime(true) - $this->lastUsed > self::IDLE && !$pdo->inTransaction()))) {
+        if (null !== $this->connect && 0 === $this->state->depth
+            && ($this->state->suspect || (microtime(true) - $this->state->lastUsed > self::IDLE && !$pdo->inTransaction()))) {
             try {
                 $pdo->query('SELECT 1');
             } catch (\PDOException $e) {
                 if ('25P02' !== $e->getCode()) { // in_failed_sql_transaction: the connection is alive
-                    $this->pdo = $this->open();
+                    $this->state->pdo = $this->open();
                 }
             }
-            $this->suspect = false;
+            $this->state->suspect = false;
         }
-        $this->lastUsed = microtime(true);
+        $this->state->lastUsed = microtime(true);
 
         return $this->pdo;
     }

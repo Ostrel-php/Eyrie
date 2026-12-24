@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
+- **Insert or update:** `$db->upsert(fn(Product $p) => $p->sku, ...$products)` inserts the entities whose key is not in the table and updates the others, by the primary key or a `#[Unique]`, then gives each entity the primary key of its row. `insertMissing()` leaves the existing rows unchanged (ADR 0026).
+- **Filters:** `$db->filtered(new TenantFilter($tenant))` returns a copy of the database whose queries also match the conditions of the filter, for each entity it names. The copy shares the connection and its transaction; `unfiltered()` removes a filter (ADR 0027).
 - **Pages by cursor without Ostrel:** `$query->page(20, $cursor)` returns a `Page` with the items and the cursors of the next and previous pages. A malformed cursor, or one built for another order, throws an `InvalidCursorException`. The `QueryPaginator` of Ostrel uses it, with the same cursors as before (ADR 0019).
+
+### Changed
+
+- `Database::$compiler` is internal, like its class: only its `stats` may be read.
 
 ## [0.11.0] - 2026-12-16
 

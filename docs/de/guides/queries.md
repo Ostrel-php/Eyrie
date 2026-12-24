@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: 1681d447f975
+source_blob: 59dd1da90b6d
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -205,6 +205,60 @@ $query = $db->from(User::class)
 
 Der Pfad wird anhand des Mappings geprüft und kann Many-to-One-Relationen folgen. Der Wert wird immer als Parameter gesendet. Operatoren: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` und `contains`.
 
+## Filter für jede Abfrage
+
+Eine Bedingung, die jede Abfrage einer Entität haben muss, etwa der Mandant einer Anwendung, die sich mehrere Kunden teilen, wird einmal in einem Filter geschrieben:
+
+```php
+use Eyrie\Filter;
+
+final readonly class TenantFilter implements Filter
+{
+    public function __construct(private Tenant $tenant)
+    {
+    }
+
+    public function condition(string $class): ?\Closure
+    {
+        return match ($class) {
+            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
+            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            default => null,
+        };
+    }
+}
+
+$db = $db->filtered(new TenantFilter($tenant));
+$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
+$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+```
+
+`filtered()` gibt eine Kopie der Datenbank zurück: Die übergebene bleibt unverändert, und die Kopie teilt ihre Verbindung und ihre Transaktion. Erstelle sie für jede Anfrage, ausgehend vom aktuellen Benutzer: Ein Filter, der in einem geteilten Service gehalten wird, würde im Worker-Modus an die nächste Anfrage weitergegeben. Die Anleitungen für [Symfony](symfony.md#nach-dem-aktuellen-benutzer-filtern) und [Laravel](laravel.md#nach-dem-aktuellen-benutzer-filtern) zeigen, wo.
+
+Die Bedingungen werden zu den Abfragen der Entität hinzugefügt, zu ihren Aggregaten, Seiten und Gruppen, zu den mengenbasierten `update()` und `delete()` und zu den von `include()` geladenen Collections. Sie werden nicht hinzugefügt zu:
+
+- `insert()`, `update()`, `delete()` und `upsert()` von Entitäten, die die übergebenen Objekte schreiben;
+- einer über eine Many-to-One-Relation geladenen Entität, per `include()` oder in einer Bedingung, und den Unterabfragen von `array_any()`: Die Zeile der abgefragten Entität wird gefiltert, nicht die Zeilen, auf die sie verweist;
+- `reference()`, `call()` und rohem SQL.
+
+Unter PostgreSQL prüft [Row-Level Security][rls] eine Bedingung in der Datenbank selbst, auch für rohes SQL und die anderen Clients.
+
+Ein Filter blendet auch die als gelöscht markierten Zeilen aus. `delete()` löscht sie trotzdem: Schreibe das Löschdatum selbst, mit `update()`.
+
+Eine Bedingung, die keine Frage der Sicherheit ist, kann ebenfalls einmal geschrieben und an `where()` übergeben werden:
+
+```php
+final class Invoices
+{
+    public static function unpaid(): \Closure
+    {
+        return static fn(Invoice $i) => null === $i->paidAt;
+    }
+}
+
+$db->from(Invoice::class)->where(Invoices::unpaid())->toList();
+```
+
 ## Eine Abfrage ausführen
 
 | Methode | Rückgabe |
@@ -234,3 +288,5 @@ $db->transaction(function (Database $db) {
     // ...
 });
 ```
+
+[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

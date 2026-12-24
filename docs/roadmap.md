@@ -175,24 +175,25 @@ See [ADR 0024](adr/0024-mysql.md):
 
 See [ADR 0026](adr/0026-upsert.md):
 
-- [ ] `upsert()`, by the primary key or a `#[Unique]`, on the four databases
-- [ ] `insertMissing()`, which leaves the existing rows unchanged
+- [x] `upsert()`, by the primary key or a `#[Unique]`, on the four databases
+- [x] `insertMissing()`, which leaves the existing rows unchanged
 
 See [ADR 0027](adr/0027-query-filters.md):
 
-- [ ] `filtered()` and `unfiltered()`: a `Database` whose queries add the conditions of filters, such as a tenant
-- [ ] The connection state shared by a `Database` and its filtered copies
-- [ ] Guides: conditions written once, filters in Symfony and Laravel, row-level security of PostgreSQL
+- [x] `filtered()` and `unfiltered()`: a `Database` whose queries add the conditions of filters, such as a tenant
+- [x] The connection state shared by a `Database` and its filtered copies
+- [x] Guides: conditions written once, filters in Symfony and Laravel, row-level security of PostgreSQL
 
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 
-- [ ] The backward compatibility check finds the classes of Rector and PHPStan, and blocks the CI
+- [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped
 - [ ] Review of the public API: what stays public, what becomes `@internal`
-- [ ] `LambdaCompiler` takes an interface instead of a SQL `Dialect`, so that the document mapper of 1.1.0 breaks nothing ([ADR 0025](adr/0025-document-mapper.md))
+- [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.1.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
 
 ## Version 1.0.0
 
 - [ ] Trial in a real project: the applications written so far are the ones of this repository
+- [ ] The backward compatibility check blocks the CI ([ADR 0014](adr/0014-public-api-and-compatibility.md))
 
 ## Known limits
 
