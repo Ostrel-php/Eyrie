@@ -211,13 +211,17 @@ final class MetadataTest extends TestCase
         Metadata::for(Fixtures\Objects\OwnKey::class)->keyColumns();
     }
 
-    public function testTheTenantIsIndexedAndExpectedInTheUniqueKeys(): void
+    public function testTheTenantAndTheDateOfDeletionAreIndexed(): void
     {
         $tables = EntitySchema::fromPaths([__DIR__.'/Fixtures/NativeSchema', __DIR__.'/Fixtures/Native']);
 
         self::assertContains(['columns' => ['shop_id'], 'unique' => false], $tables['badges']->indexes);
         self::assertSame(['The unique key (code) of '.Fixtures\NativeSchema\Badge::class.' does not contain its #[Tenant]: two tenants cannot have the same value'], $tables['badges']->warnings);
         self::assertSame([], $tables['native_articles']->warnings);
+        self::assertSame([['columns' => ['shop_id', 'deleted_at'], 'unique' => false]], array_values(array_filter($tables['native_articles']->indexes, static fn (array $index) => \in_array('shop_id', $index['columns'], true) && !$index['unique'])), 'the index of the tenant also serves its foreign key');
+        self::assertContains(['columns' => ['shop_id', 'deleted_at'], 'unique' => false], $tables['native_comments']->indexes);
+        self::assertSame([['columns' => ['deleted_at'], 'unique' => false]], $tables['notes']->indexes);
+        self::assertSame([['columns' => ['deleted_at', 'title'], 'unique' => false]], $tables['memos']->indexes, 'the index declared does the work');
     }
 
     #[DataProvider('invalidMappings')]

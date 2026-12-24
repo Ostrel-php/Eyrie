@@ -164,12 +164,16 @@ final class EntitySchema
             }
             $table->triggers[$trigger->name] = $trigger;
         }
+        // every query of the entity reads them: first, so that the index of a foreign key to the tenant is not repeated
+        $tenant = $meta->tenantColumn();
+        $hidden = array_values(array_filter([$tenant, $meta->softDeleteColumn()]));
+        if ([] !== $hidden) {
+            $table->addIndex($hidden, false);
+        }
         foreach ($table->foreignKeys as $key) {
             $table->addIndex(array_keys($key['columns']), false); // PostgreSQL does not index the foreign keys by itself
         }
-        $tenant = $meta->tenantColumn();
         if (null !== $tenant) {
-            $table->addIndex([$tenant], false); // every query of the entity reads it
             foreach (\array_slice($meta->uniqueKeys(), 1) as $unique) {
                 if (!\in_array($tenant, $unique['columns'], true)) {
                     $table->warnings[] = \sprintf('The unique key (%s) of %s does not contain its #[Tenant]: two tenants cannot have the same value', implode(', ', $unique['columns']), $meta->class);
