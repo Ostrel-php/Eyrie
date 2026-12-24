@@ -195,6 +195,15 @@ final class SqliteTest extends TestCase
         new Database(static fn () => new \PDO('sqlite::memory:'), self::cacheDir())->from(Place::class)->count();
     }
 
+    public function testTheDriverOfAConnectionGivenAsIsIsChecked(): void
+    {
+        self::assertSame(0, new Database(new \PDO('sqlite::memory:'), self::cacheDir(), driver: 'sqlite')->fetchAll('SELECT 0', [])[0][0]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('The connection uses the driver sqlite, not mysql');
+        new Database(new \PDO('sqlite::memory:'), self::cacheDir(), driver: 'mysql');
+    }
+
     public function testBothDatabasesUseTheSameCache(): void
     {
         $query = static fn (Database $db) => $db->from(User::class)->where(static fn (User $u) => str_starts_with($u->email, 'a') && UserStatus::Active === $u->status)->toSql()[0];

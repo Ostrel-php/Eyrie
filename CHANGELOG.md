@@ -2,6 +2,17 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Added
+
+- `Eyrie\Exception\EyrieException`, implemented by the exceptions of Eyrie: `catch (EyrieException $e)` catches all of them (ADR 0014).
+
+### Changed
+
+- `new Database()` throws when its `driver` differs from the one of a connection given as is: it was ignored. With a closure, the driver is still `pgsql` by default.
+- The constructors of `Query` and `Tracker` are internal: `$db->from()` and `$db->track()` create them.
+
 ## [0.12.2] - 2026-12-24
 
 ### Changed

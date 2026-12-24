@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Exception;
 
 /** The cursor given to `Query::page()` is malformed, or was built for a query with another order. */
-final class InvalidCursorException extends \InvalidArgumentException
+final class InvalidCursorException extends \InvalidArgumentException implements EyrieException
 {
     public function __construct(?\Throwable $previous = null)
     {

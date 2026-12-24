@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Tests;
 
 use Eyrie\Database;
+use Eyrie\Exception\EyrieException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Tests\Fixtures\Native\Article;
 use Eyrie\Tests\Fixtures\Native\Comment;
@@ -105,8 +106,12 @@ final class NativeFilterIntegrationTest extends TestCase
         $theirs = $this->database->forTenant($this->b)->from(Article::class)->first() ?? self::fail();
         $theirs->title = 'Changed';
 
-        $this->expectException(StaleEntityException::class);
-        $this->shopA->update($theirs);
+        try {
+            $this->shopA->update($theirs);
+            self::fail('the row belongs to shop B');
+        } catch (EyrieException $e) {
+            self::assertInstanceOf(StaleEntityException::class, $e);
+        }
     }
 
     public function testTheRowOfAnotherTenantIsNotDeleted(): void

@@ -67,9 +67,13 @@ final class Query implements \IteratorAggregate
     private array $joinClasses = [];
 
     /**
+     * Created by Database::from().
+     *
      * @param class-string<E> $class
      * @param string|null     $function  read instead of the table: see Database::from()
      * @param list<mixed>     $arguments
+     *
+     * @internal
      */
     public function __construct(
         private readonly Database $db,

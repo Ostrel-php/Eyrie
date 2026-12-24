@@ -14,7 +14,7 @@ namespace Eyrie\Exception;
  * Another transaction locks rows that a query with `noWait: true` had to lock. PostgreSQL aborts the transaction,
  * MySQL and MariaDB do not: a nested transaction() lets it go on on all of them.
  */
-final class LockNotAvailableException extends \PDOException
+final class LockNotAvailableException extends \PDOException implements EyrieException
 {
     public function __construct(\PDOException $previous)
     {
