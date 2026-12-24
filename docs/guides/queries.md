@@ -239,14 +239,15 @@ $db->from(Invoice::class)->onlyDeleted()->toList();
 **Tenants.** A query or a write on an entity with a `#[Tenant]` needs the tenant of the request, and throws without it:
 
 ```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
 $db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
 $db->allTenants();                   // every tenant: administration, commands
 ```
 
-- The condition is added to the queries of the entity, its collections and subqueries, and to the joins that reach it.
+- The condition is added to the queries of the entity, its collections and subqueries, and to the joins that reach it, also from `orderByPath()` and `wherePath()`.
 - `insert()` gives the tenant to an entity whose property is not initialized, and refuses an entity of another tenant.
 - `update()`, `delete()` and `softDelete()` of an entity only change a row of the tenant: otherwise they throw a `StaleEntityException`.
+- `link()` and `unlink()` refuse an entity or a target of another tenant.
 - The key of `upsert()` must contain the tenant property.
 - `forTenant()` returns a copy of the database, like `filtered()`: create it for each request.
 

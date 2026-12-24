@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: 366727701d08
+source_blob: ce2cac4bc5fe
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -240,14 +240,15 @@ $db->from(Invoice::class)->onlyDeleted()->toList();
 **Tenants.** Une requête ou une écriture sur une entité avec un `#[Tenant]` a besoin du tenant de la requête HTTP, et lève une exception sans lui :
 
 ```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
 $db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
 $db->allTenants();                   // every tenant: administration, commands
 ```
 
-- La condition est ajoutée aux requêtes de l'entité, à ses collections et sous-requêtes, et aux jointures qui l'atteignent.
+- La condition est ajoutée aux requêtes de l'entité, à ses collections et sous-requêtes, et aux jointures qui l'atteignent, y compris celles de `orderByPath()` et `wherePath()`.
 - `insert()` donne le tenant à une entité dont la propriété n'est pas initialisée, et refuse une entité d'un autre tenant.
 - `update()`, `delete()` et `softDelete()` d'une entité ne modifient qu'une ligne du tenant : sinon ils lèvent une `StaleEntityException`.
+- `link()` et `unlink()` refusent une entité ou une cible d'un autre tenant.
 - La clé de `upsert()` doit contenir la propriété du tenant.
 - `forTenant()` retourne une copie de la base de données, comme `filtered()` : créez-la pour chaque requête HTTP.
 

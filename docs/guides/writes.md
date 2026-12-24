@@ -58,8 +58,9 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - An uninitialized property keeps the value of the existing row. Its column must have a default value or accept `null`: the database checks the row that it would insert, even when it updates another one.
 - Two entities with the same key in one call throw, before anything is sent.
 - An entity with a `#[Version]` throws: the version of the existing row cannot be checked. Use `insert()` and `update()`.
+- An entity with a `#[SoftDelete]` throws: a deleted row would have the key, and no query would return it. Use `insert()` and `update()`, or `restore()`.
 - The key of an entity with a [`#[Tenant]`](queries.md#soft-delete-and-tenants) must contain it.
-- MySQL and MariaDB update the row that has the same value for any unique key of the table, not only the one given. When the entity has another unique key, or gives its primary key, `upsert()` throws instead. MySQL returns no keys: a second query reads them, in the same transaction.
+- MySQL and MariaDB update the row that has the same value for any unique key of the table, not only the one given. When the entity has another unique key, or gives its primary key, `upsert()` throws instead. MySQL returns no keys: a second query reads them. All the entities of a call are written in one transaction.
 
 A deleted row can also be kept and hidden from the queries: see [soft delete](queries.md#soft-delete-and-tenants).
 

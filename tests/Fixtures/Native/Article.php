@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Tests\Fixtures\Native;
 
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\ReferencedBy;
 use Eyrie\Mapping\SoftDelete;
 use Eyrie\Mapping\Tenant;
@@ -32,6 +33,10 @@ final class Article
     /** @var list<Comment> */
     #[ReferencedBy(Comment::class, 'article')]
     public array $comments;
+
+    /** @var list<Label> */
+    #[LinkedBy(Label::class, table: 'native_article_labels')]
+    public array $labels;
 
     public function __construct(public string $slug, public string $title = '')
     {

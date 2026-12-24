@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: 366727701d08
+source_blob: ce2cac4bc5fe
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -240,14 +240,15 @@ $db->from(Invoice::class)->onlyDeleted()->toList();
 **Mandanten.** Eine Abfrage oder ein Schreibvorgang auf einer Entität mit einem `#[Tenant]` braucht den Mandanten der Anfrage und wirft ohne ihn eine Exception:
 
 ```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
 $db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
 $db->allTenants();                   // every tenant: administration, commands
 ```
 
-- Die Bedingung wird zu den Abfragen der Entität, ihren Collections und Unterabfragen sowie zu den Joins hinzugefügt, die sie erreichen.
+- Die Bedingung wird zu den Abfragen der Entität, ihren Collections und Unterabfragen sowie zu den Joins hinzugefügt, die sie erreichen, auch denen von `orderByPath()` und `wherePath()`.
 - `insert()` gibt einer Entität, deren Eigenschaft nicht initialisiert ist, den Mandanten und lehnt eine Entität eines anderen Mandanten ab.
 - `update()`, `delete()` und `softDelete()` einer Entität ändern nur eine Zeile des Mandanten: Andernfalls werfen sie eine `StaleEntityException`.
+- `link()` und `unlink()` lehnen eine Entität oder ein Ziel eines anderen Mandanten ab.
 - Der Schlüssel von `upsert()` muss die Mandanten-Eigenschaft enthalten.
 - `forTenant()` gibt eine Kopie der Datenbank zurück, wie `filtered()`: Erstelle sie für jede Anfrage.
 

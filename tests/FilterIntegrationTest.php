@@ -113,6 +113,8 @@ final class FilterIntegrationTest extends TestCase
         yield 'condition through a relation' => [static fn (Database $db) => $db->from(Order::class)->where(static fn (Order $o) => $o->user->age > 30)->count(), $british, User::class];
         yield 'projection through a relation' => [static fn (Database $db) => $db->from(Order::class)->select(static fn (Order $o) => $o->user->firstName)->toList(), $british, User::class];
         yield 'sort through a relation' => [static fn (Database $db) => $db->from(Order::class)->orderBy(static fn (Order $o) => $o->user->age)->toList(), $british, User::class];
+        yield 'sort by a path' => [static fn (Database $db) => $db->from(Order::class)->orderByPath('user.age')->toList(), $british, User::class];
+        yield 'condition on a path' => [static fn (Database $db) => $db->from(Order::class)->wherePath('user.age', '>', 30)->count(), $british, User::class];
         yield 'subquery on a collection' => [static fn (Database $db) => $db->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount < 50))->toList(), new LargeOrders(100), Order::class];
     }
 

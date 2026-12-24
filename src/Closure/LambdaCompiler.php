@@ -35,15 +35,15 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>}>, nullable?: bool, chain?: int<2, max>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>}>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 22;
+    private const int FORMAT = 23;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -231,7 +231,7 @@ final class LambdaCompiler
                 $paths[] = $path;
                 if ($filter instanceof Lambda) {
                     $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
-                    $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins()];
+                    $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins(), 'joined' => $translator->joined()];
                     $reached = [...$reached, ...$translator->reached()];
                 }
             }

@@ -199,6 +199,13 @@ Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibili
 - [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped
 - [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.1.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
 
+## Version 0.12.1: fixes
+
+- [x] The condition of the tenant on the joins of `orderByPath()`, `wherePath()`, filters and filtered `include()`, and the refusal of a filtered entity reached by a path
+- [x] `link()` and `unlink()` checked against the tenant, and a tenant given as a value object or an enum
+- [x] `update()` of an unchanged entity with a `#[Tenant]` on MySQL and MariaDB without `ATTR_FOUND_ROWS`
+- [x] `upsert()` refused on an entity with a `#[SoftDelete]`, and always run in a transaction
+
 ## Version 1.0.0
 
 - [ ] Review of the public API: what stays public, what becomes `@internal`

@@ -1,7 +1,7 @@
 ---
 title: Escribir consultas
 description: Filtra, ordena, pagina y proyecta con Eyrie.
-source_blob: 366727701d08
+source_blob: ce2cac4bc5fe
 ---
 
 Una consulta empieza con `$db->from(Entity::class)` y encadena operadores. Cada operador devuelve una nueva consulta: una consulta se puede guardar y reutilizar como base.
@@ -240,14 +240,15 @@ $db->from(Invoice::class)->onlyDeleted()->toList();
 **Tenants.** Una consulta o una escritura sobre una entidad con un `#[Tenant]` necesita el tenant de la petición, y lanza una excepción sin él:
 
 ```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
 $db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
 $db->allTenants();                   // every tenant: administration, commands
 ```
 
-- La condición se añade a las consultas de la entidad, a sus colecciones y subconsultas, y a los joins que llegan a ella.
+- La condición se añade a las consultas de la entidad, a sus colecciones y subconsultas, y a los joins que llegan a ella, también los de `orderByPath()` y `wherePath()`.
 - `insert()` da el tenant a una entidad cuya propiedad no está inicializada, y rechaza una entidad de otro tenant.
 - `update()`, `delete()` y `softDelete()` de una entidad solo modifican una fila del tenant: si no, lanzan una `StaleEntityException`.
+- `link()` y `unlink()` rechazan una entidad o un destino de otro tenant.
 - La clave de `upsert()` debe contener la propiedad del tenant.
 - `forTenant()` devuelve una copia de la base de datos, como `filtered()`: créala en cada petición.
 

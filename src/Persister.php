@@ -76,6 +76,9 @@ final readonly class Persister
         if (null !== $meta->version) {
             throw new \LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
         }
+        if (null !== $meta->softDelete) {
+            throw new \LogicException("{$meta->class} has a #[SoftDelete]: an upsert would match a deleted row, which no query returns. Use insert() and update(), or restore()");
+        }
         $unique = $this->uniqueKey($meta, $paths, $entities);
         $seen = [];
         foreach ($this->sort($entities) as $group) {
@@ -450,9 +453,9 @@ final readonly class Persister
             $row[$version['column']] = $version['value'] + 1;
         }
         $set = implode(', ', array_map(static fn (string $column) => "\"$column\" = ?", array_keys($row)));
-        [$where, $params] = $this->identity($entity, $meta, $version);
+        [$where, $keyParams] = $this->identity($entity, $meta, $version);
         $sql = \sprintf('UPDATE "%s" SET %s WHERE %s', $meta->table, $set, $where);
-        $params = [...array_values($row), ...$params];
+        $params = [...array_values($row), ...$keyParams];
         if ([] === $meta->generated || !$this->db->dialect->returns('UPDATE')) {
             $updated = $this->db->execute($sql, $params);
             if ([] !== $meta->generated && 0 < $updated) {
@@ -463,7 +466,8 @@ final readonly class Persister
             $updated = \count($rows);
             $this->assign($entity, $meta, $rows[0] ?? []);
         }
-        if (0 === $updated && (null !== $version || $this->tenanted($meta))) {
+        // MySQL counts the changed rows only, unless the connection was opened with ATTR_FOUND_ROWS
+        if (0 === $updated && (null !== $version || ($this->tenanted($meta) && !($this->db->dialect instanceof Mysql && $this->exists($meta, $where, $keyParams))))) {
             throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
         }
         if (null !== $version) {
@@ -494,6 +498,7 @@ final readonly class Persister
      */
     public function link(object $entity, array $relation, array $targets): int
     {
+        array_map($this->checkOwned(...), [$entity, ...$targets]);
         $id = $this->id($entity);
         $added = 0;
         foreach (array_chunk($targets, max(1, intdiv($this->db->dialect->maxParameters(), 2))) as $chunk) {
@@ -515,6 +520,7 @@ final readonly class Persister
      */
     public function unlink(object $entity, array $relation, array $targets): int
     {
+        array_map($this->checkOwned(...), [$entity, ...$targets]);
         $keys = array_map(fn (object $target) => $this->target($target, $relation), $targets);
 
         return $this->db->execute(
@@ -591,6 +597,29 @@ final readonly class Persister
         $meta = Metadata::for($entity::class);
 
         return self::key($entity, $this->db->dialect)[(int) array_search($meta->id, $meta->keys, true)]; // Metadata::$id refuses a composite key
+    }
+
+    /** Refuses an entity of another tenant, when its tenant is not loaded too: its row is read. */
+    private function checkOwned(object $entity): void
+    {
+        $meta = Metadata::for($entity::class);
+        if (!$this->tenanted($meta)) {
+            return;
+        }
+        $reference = new \ReflectionClass($entity)->isUninitializedLazyObject($entity);
+        if (!$reference) {
+            $this->checkTenant($entity, $meta, assign: false);
+        }
+        [$where, $params] = $this->identity($entity, $meta, null);
+        if (($reference || !\array_key_exists((string) $meta->tenant, Hydrator::values($entity))) && !$this->exists($meta, $where, $params)) {
+            throw new \LogicException(\sprintf('%s %s belongs to another tenant than the one of the database, or does not exist', $meta->class, implode(', ', self::key($entity, $this->db->dialect))));
+        }
+    }
+
+    /** @param list<mixed> $params */
+    private function exists(Metadata $meta, string $where, array $params): bool
+    {
+        return [] !== $this->db->fetchAll(\sprintf('SELECT 1 FROM "%s" WHERE %s', $meta->table, $where), $params);
     }
 
     /** Whether the writes of an entity are limited to the rows of a tenant: it has a #[Tenant], and forTenant() was used. */

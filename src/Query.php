@@ -30,7 +30,7 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type OneToManyRelation from Metadata
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
- * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, values: list<mixed>}
+ * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, joined: array<string, class-string>, values: list<mixed>}
  * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<CollectionFilter>}
  * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|Collection
  *
@@ -867,6 +867,7 @@ final class Query implements \IteratorAggregate
         foreach ($this->db->conditions($this->class) as $condition) {
             $where .= '' === $where ? ' WHERE ' : ' AND ';
             [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
+            $this->joinClasses += $artifact['joined'] ?? [];
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
@@ -900,7 +901,7 @@ final class Query implements \IteratorAggregate
      *
      * @param list<mixed> $values
      *
-     * @return array{0: array{parts: Parts, joins: list<string>, nullable: bool}, 1: list<mixed>}
+     * @return array{0: array{parts: Parts, joins: list<string>, entities: list<class-string>, joined: array<string, class-string>, nullable: bool}, 1: list<mixed>}
      */
     private function expression(E\Node $node, array $values): array
     {
@@ -908,7 +909,7 @@ final class Query implements \IteratorAggregate
         $parts = $translator->predicate($node);
         $nullable = $translator->nullable($node);
 
-        return [['parts' => $parts, 'joins' => $translator->joins(), 'nullable' => $nullable], $values];
+        return [['parts' => $parts, 'joins' => $translator->joins(), 'entities' => $translator->reached(), 'joined' => $translator->joined(), 'nullable' => $nullable], $values];
     }
 
     /** @return array{0: array{parts: Parts, joins: list<string>, nullable?: bool}, 1: list<mixed>} */
@@ -1120,13 +1121,15 @@ final class Query implements \IteratorAggregate
         } else {
             $owned = $this->db->dialect->tuples($columns, SqlTranslator::keyTypes($owner), $keys, $params);
         }
-        foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'values' => $values]) {
+        foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'joined' => $joined, 'values' => $values]) {
             $joins += array_fill_keys($needed, true);
+            $this->joinClasses += $joined;
             $where .= ' AND ';
             $this->db->renderer->render($parts, $values, $where, $params);
         }
         foreach ($this->db->conditions($this->class) as $condition) {
             [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
+            $this->joinClasses += $artifact['joined'] ?? [];
             $joins += array_fill_keys($artifact['joins'], true);
             $where .= ' AND ';
             $this->db->renderer->render($artifact['parts'], $values, $where, $params);
