@@ -169,7 +169,7 @@ See [ADR 0024](adr/0024-mysql.md):
 - [x] Triggers, functions and procedures
 - [x] The integration tests on the four databases in CI
 
-## Version 0.12.0: upsert, filters and a stable API
+## Version 0.12.0: upsert, filters and locks
 
 - [x] Pages by cursor without Ostrel: `Query::page()` ([ADR 0019](adr/0019-streaming-locks-and-subqueries.md))
 
@@ -197,11 +197,12 @@ See [ADR 0029](adr/0029-shared-locks-and-nowait.md):
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 
 - [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped
-- [ ] Review of the public API: what stays public, what becomes `@internal`
 - [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.1.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
 
 ## Version 1.0.0
 
+- [ ] Review of the public API: what stays public, what becomes `@internal`
+- [ ] Review of the guides and of the documentation
 - [ ] Trial in a real project: the applications written so far are the ones of this repository
 - [ ] The backward compatibility check blocks the CI ([ADR 0014](adr/0014-public-api-and-compatibility.md))
 
