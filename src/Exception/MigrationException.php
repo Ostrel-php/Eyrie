@@ -10,6 +10,6 @@ declare(strict_types=1);
 
 namespace Eyrie\Exception;
 
-final class MigrationException extends \RuntimeException
+final class MigrationException extends \RuntimeException implements EyrieException
 {
 }

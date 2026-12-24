@@ -1,7 +1,7 @@
 ---
 title: Reglas de traducción
 description: Lo que puede contener una closure y cómo Eyrie la traduce a SQL.
-source_blob: 7f1107fc90b5
+source_blob: 6f16dc52a334
 ---
 
 Eyrie lee el código de una closure y lo traduce a SQL. La closure nunca se llama. Esta página enumera lo que se puede escribir en ella.
@@ -100,7 +100,7 @@ En PHP 8.6, también puede ir seguido de una aplicación parcial: `$u->email |> 
 
 ## Errores
 
-Una closure que no se puede traducir lanza una `Eyrie\Exception\UntranslatableExpression` la primera vez que se construye la consulta, con la expresión, su archivo y su línea:
+Una closure que no se puede traducir lanza una `Eyrie\Exception\UntranslatableExpression` la primera vez que se construye la consulta, con la expresión, su archivo y su línea. Como las demás excepciones de Eyrie, implementa `Eyrie\Exception\EyrieException`:
 
 ```
 Expression cannot be translated to SQL: `$u->fullName()` (src/Repository/UserQueries.php:42)

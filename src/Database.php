@@ -63,16 +63,20 @@ final class Database
     /**
      * @param \PDO|(\Closure(): \PDO) $pdo    a closure creating the connection is called for the first statement, and lets a
      *                                        worker open it again when it is lost
-     * @param string                  $driver the one of the connection that the closure creates: `pgsql`, `mysql`, `mariadb` or `sqlite`
+     * @param string|null             $driver the one of the connection that the closure creates: `pgsql` (by default), `mysql`,
+     *                                        `mariadb` or `sqlite`. Read from a connection given as is, and refused when it differs
      */
     public function __construct(
         \PDO|\Closure $pdo,
         string $cacheDir,
         bool $autoReload = true,
         private readonly ?QueryLogger $logger = null,
-        string $driver = 'pgsql',
+        ?string $driver = null,
     ) {
-        $this->dialect = self::dialect($pdo instanceof \PDO ? self::driver($pdo) : $driver);
+        if ($pdo instanceof \PDO && null !== $driver && $driver !== $actual = self::driver($pdo)) {
+            throw new \InvalidArgumentException(\sprintf('The connection uses the driver %s, not %s: the driver is only needed with a closure', \is_string($actual) ? $actual : '?', $driver));
+        }
+        $this->dialect = self::dialect($pdo instanceof \PDO ? self::driver($pdo) : $driver ?? 'pgsql');
         $this->state = new ConnectionState();
         if ($pdo instanceof \Closure) {
             $this->connect = $pdo;

@@ -20,6 +20,7 @@ final class Tracker
     /** @var \WeakMap<object, array<string, mixed>> snapshot by entity: a forgotten entity is not kept alive */
     private \WeakMap $snapshots;
 
+    /** @internal created by Database::track() */
     public function __construct(private readonly Persister $persister)
     {
         $this->snapshots = new \WeakMap();

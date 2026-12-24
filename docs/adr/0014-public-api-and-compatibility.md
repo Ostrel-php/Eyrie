@@ -15,13 +15,13 @@ The public API is what the user documentation describes:
 
 | Area | Covered |
 |---|---|
-| Querying | `Database`, `Query`, `Groups` and `Tracker`: their public methods and arguments |
-| Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Generated`, `Trigger`, `SqlFunction` and `ValueObject` |
+| Querying | `Database`, `Query`, `Groups` and `Tracker`: their public methods and arguments, apart from the constructors of `Query`, `Groups` and `Tracker`. `Page` and its constructor |
+| Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Generated`, `Trigger`, `SqlFunction`, `ValueObject`, `NotMapped`, `SoftDelete` and `Tenant` |
 | Schema | `Eyrie\Schema\Migrations`, the format and the names of the migrations, `vendor/bin/eyrie` and its `eyrie.php` file |
-| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException` and `MigrationException` |
-| Extension | The `QueryLogger` interface |
+| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `MigrationException`, `InvalidCursorException` and `LockNotAvailableException`, with their interface `EyrieException` |
+| Extension | The interfaces `QueryLogger` and `Filter` |
 | Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm`, `eyrie:clear`, `eyrie:migrations:*` and `eyrie:schema:check`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
-| Code tools | `extension.neon` and the `eyrie.untranslatable` identifier, `OneQueryClosurePerLineFixer` and its name, `OneQueryClosurePerLineRector` |
+| Code tools | `extension.neon` and the `eyrie.untranslatable` identifier, `OneQueryClosurePerLineFixer` and its name, the Rector rules `OneQueryClosurePerLineRector`, `DoctrineEntityRector` and `TranslatableClosureRector`, the PHPStan rule `QueryClosureRule` |
 
 Everything else is marked `@internal`: the expression tree, the parser, the compiler and its cache format, the SQL translator, the hydrator, the persister and the classes behind the commands and the profiler. PHPStan reports their use in applications.
 
@@ -36,6 +36,16 @@ Before 1.0, a minor version may break the public API: each break is listed in th
 From the first tag, the quality job of the CI runs `roave/backward-compatibility-check` against the last tag (`make bc`), warning before 1.0 and blocking from 1.0. The lowest dependencies job already checks the declared minimum versions.
 
 roave only reads SHA-1 Git repositories, and this one uses the SHA-256 object format ([ADR 0007](0007-documentation.md)): `tools/bc-check/check.sh` commits the files of the last tag, then the current files, into a temporary SHA-1 repository and runs the check there. Like in Ostrel, the tool is installed apart in `tools/bc-check`, as it does not support PHP 8.6 yet.
+
+### Review before 1.0.0
+
+The public classes were reviewed on 24 December 2026, before the API is frozen:
+
+- The constructors of `Query` and `Tracker` take internal classes, and `Database::from()` and `Database::track()` create them: they are `@internal`, as the one of `Groups`.
+- The table above lists what was added since 0.1.0.
+- `new Database()` refuses a `driver` that differs from the one of a connection given as is, instead of ignoring it. Without a driver, a closure still opens a PostgreSQL connection.
+- The exceptions of Eyrie implement `Eyrie\Exception\EyrieException`. The errors of usage, such as a query without its tenant, stay `\LogicException`.
+- Kept as they are: the internal methods of `Database` and `Query`, marked `@internal` rather than moved, the public constructor of `Page` for the tests of applications, and `orderByDescending()` next to `orderBy()`.
 
 ## Consequences
 

@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Exception;
 
 /** Thrown at compile time: never a silent evaluation in PHP (lesson learned from EF Core 3). */
-final class UntranslatableExpression extends \LogicException
+final class UntranslatableExpression extends \LogicException implements EyrieException
 {
     public static function at(string $reason, string $code, string $file, int $line): self
     {

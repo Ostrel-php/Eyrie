@@ -208,7 +208,7 @@ Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibili
 
 ## Version 1.0.0
 
-- [ ] Review of the public API: what stays public, what becomes `@internal`
+- [x] Review of the public API: what stays public, what becomes `@internal` ([ADR 0014](adr/0014-public-api-and-compatibility.md))
 - [ ] Review of the guides and of the documentation
 - [ ] Trial in a real project: the applications written so far are the ones of this repository
 - [ ] The backward compatibility check blocks the CI ([ADR 0014](adr/0014-public-api-and-compatibility.md))

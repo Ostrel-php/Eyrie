@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Exception;
 
 /** The entity was changed or deleted since it was loaded: load it again before writing it. */
-final class StaleEntityException extends \RuntimeException
+final class StaleEntityException extends \RuntimeException implements EyrieException
 {
     public function __construct(public readonly object $entity, int|string $id)
     {

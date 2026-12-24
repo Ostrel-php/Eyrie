@@ -99,7 +99,7 @@ On PHP 8.6, a partial application can follow it too: `$u->email |> str_starts_wi
 
 ## Errors
 
-A closure that cannot be translated throws an `Eyrie\Exception\UntranslatableExpression` the first time the query is built, with the expression, its file and its line:
+A closure that cannot be translated throws an `Eyrie\Exception\UntranslatableExpression` the first time the query is built, with the expression, its file and its line. Like the other exceptions of Eyrie, it implements `Eyrie\Exception\EyrieException`:
 
 ```
 Expression cannot be translated to SQL: `$u->fullName()` (src/Repository/UserQueries.php:42)

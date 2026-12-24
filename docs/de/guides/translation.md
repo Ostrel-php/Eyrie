@@ -1,7 +1,7 @@
 ---
 title: Übersetzungsregeln
 description: Was eine Closure enthalten darf und wie Eyrie sie in SQL übersetzt.
-source_blob: 7f1107fc90b5
+source_blob: 6f16dc52a334
 ---
 
 Eyrie liest den Code einer Closure und übersetzt ihn in SQL. Die Closure wird nie aufgerufen. Diese Seite listet auf, was darin geschrieben werden kann.
@@ -100,7 +100,7 @@ Unter PHP 8.6 kann ihm auch eine partielle Anwendung folgen: `$u->email |> str_s
 
 ## Fehler
 
-Eine Closure, die nicht übersetzt werden kann, löst beim ersten Aufbau der Abfrage eine `Eyrie\Exception\UntranslatableExpression` aus, mit dem Ausdruck, seiner Datei und seiner Zeile:
+Eine Closure, die nicht übersetzt werden kann, löst beim ersten Aufbau der Abfrage eine `Eyrie\Exception\UntranslatableExpression` aus, mit dem Ausdruck, seiner Datei und seiner Zeile. Wie die anderen Exceptions von Eyrie implementiert sie `Eyrie\Exception\EyrieException`:
 
 ```
 Expression cannot be translated to SQL: `$u->fullName()` (src/Repository/UserQueries.php:42)
