@@ -17,7 +17,10 @@ namespace Eyrie\Mapping;
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class ReferencedBy
 {
-    /** @param class-string $entity */
+    /**
+     * @param class-string $entity   the entity that holds the foreign key
+     * @param string       $property its property that refers to this entity
+     */
     public function __construct(public string $entity, public string $property)
     {
     }

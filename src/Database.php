@@ -64,10 +64,23 @@ final class Database
     private array $statementOptions;
 
     /**
-     * @param \PDO|(\Closure(): \PDO) $pdo    a closure creating the connection is called for the first statement, and lets a
-     *                                        worker open it again when it is lost
-     * @param string|null             $driver the one of the connection that the closure creates: `pgsql` (by default), `mysql`,
-     *                                        `mariadb` or `sqlite`. Read from a connection given as is, and refused when it differs
+     * Wraps a connection: `new Database(\PDO::connect('pgsql:host=db;dbname=app', 'app', 'secret'), __DIR__.'/var/eyrie')`.
+     * Creating it sends nothing to the database when the connection is a closure. The dialect of SQL is chosen from the driver
+     * of the connection: PostgreSQL, MySQL, MariaDB or SQLite.
+     *
+     * @param \PDO|(\Closure(): \PDO) $pdo        the connection, or a closure that opens it: the closure is called for the first
+     *                                            statement, and again when a worker finds the connection lost (see the guide of
+     *                                            the runtimes)
+     * @param string                  $cacheDir   the directory of the translated closures, created when missing: one PHP file
+     *                                            for each closure, read by opcache. Clear it on deployment, then call warm()
+     * @param bool                    $autoReload whether a closure whose file changed is translated again: true in development,
+     *                                            false in production, where the files only change with a deployment
+     * @param QueryLogger|null        $logger     receives every statement, its parameters and its duration
+     * @param string|null             $driver     the driver of the connection that the closure opens: `pgsql` (by default),
+     *                                            `mysql`, `mariadb` or `sqlite`. With a connection given as is, it is read from
+     *                                            the connection, and a different value throws
+     *
+     * @throws InvalidArgumentException when the driver is not supported, or differs from the one of the connection
      */
     public function __construct(
         \PDO|\Closure $pdo,
@@ -113,13 +126,19 @@ final class Database
     }
 
     /**
+     * Starts a query on an entity: `$db->from(User::class)->where(fn(User $u) => $u->age >= 18)->toList()`. Nothing is sent
+     * to the database before a method that runs the query, such as toList().
+     *
      * @template T of object
      *
-     * @param class-string<T> $class
-     * @param string|null     $function  a function of the database returning rows of the table, read instead of the table
-     * @param list<mixed>     $arguments of the function
+     * @param class-string<T> $class     the entity, a class with #[Entity]
+     * @param string|null     $function  a function of the database that returns rows of the table, read instead of the table:
+     *                                   `from(Product::class, 'products_near', [$point])`. PostgreSQL only
+     * @param list<mixed>     $arguments the arguments of the function, sent as parameters
      *
      * @return Query<T, T>
+     *
+     * @throws LogicException when a function is given on another database than PostgreSQL
      */
     public function from(string $class, ?string $function = null, array $arguments = []): Query
     {
@@ -133,9 +152,12 @@ final class Database
     }
 
     /**
-     * A copy whose queries also match the conditions of the filters, such as the tenant of the request:
-     * `$db->filtered(new TenantFilter($tenant))`. It shares the connection and its transaction; this one is unchanged.
-     * The entities written by insert(), update() and delete(), and raw SQL, are not filtered.
+     * A copy whose queries also match the conditions of the filters, such as the region of the request:
+     * `$db->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this database is
+     * unchanged. A query that reads a filtered entity through a relation or a subquery throws, as the condition cannot be
+     * added there. The writes of entities, the set-based writes and raw SQL are not filtered.
+     *
+     * @param Filter ...$filters each gives the condition of the entities it names
      */
     public function filtered(Filter ...$filters): self
     {
@@ -146,9 +168,9 @@ final class Database
     }
 
     /**
-     * A copy without the filters of the given classes: `$db->unfiltered(TenantFilter::class)`.
+     * A copy without the filters of the given classes: `$db->unfiltered(RegionFilter::class)`, for an administration page.
      *
-     * @param class-string<Filter> ...$classes
+     * @param class-string<Filter> ...$classes the classes of the filters to remove
      */
     public function unfiltered(string ...$classes): self
     {
@@ -159,8 +181,14 @@ final class Database
     }
 
     /**
-     * A copy whose queries and writes of the entities with a #[Tenant] only see the rows of this tenant: an entity, or the
-     * value of the column, such as an id, a Uuid or a BackedEnum. It shares the connection and its transaction; this one is unchanged.
+     * A copy whose queries and writes of the entities with a #[Tenant] only see the rows of this tenant. The copy shares the
+     * connection and its transaction; this database is unchanged. Without forTenant() or allTenants(), a query or a write of
+     * such an entity throws.
+     *
+     * @param int|string|object $tenant an entity, such as the customer of the request, or the value of the tenant column: an
+     *                                  id, a Uuid or a BackedEnum
+     *
+     * @throws InvalidArgumentException when the object is neither an entity nor a value stored as an integer or a text
      */
     public function forTenant(int|string|object $tenant): self
     {
@@ -236,11 +264,13 @@ final class Database
     }
 
     /**
-     * Translates the query closures of the given files or directories into the cache: run it on deployment.
+     * Translates the query closures of the given files or directories into the cache, so that no request translates them.
+     * Run it on deployment, after clearing the cache directory: the Symfony and Laravel commands do it.
      *
-     * @param iterable<string> $paths
+     * @param iterable<string> $paths the files or directories of the code that holds queries
      *
-     * @return array{compiled: int, errors: list<string>} errors of the closures that cannot be translated
+     * @return array{compiled: int, errors: list<string>} the number of closures translated, and the errors of those that cannot
+     *                                                    be: fail the deployment when there are some
      */
     public function warm(iterable $paths): array
     {
@@ -248,10 +278,13 @@ final class Database
     }
 
     /**
-     * Creates the tables of the entities found in the given files or directories, such as in the setUp() of a test. A
-     * database that keeps its data needs migrations instead.
+     * Creates the tables, indexes and foreign keys of the entities found in the given files or directories, such as in the
+     * setUp() of a test. A database that keeps its data needs migrations instead.
      *
-     * @param iterable<string> $paths
+     * @param iterable<string> $paths the files or directories of the entities
+     *
+     * @throws LogicException when no entity is found
+     * @throws \PDOException  when the database refuses the statement
      */
     public function createTables(iterable $paths): void
     {
@@ -281,9 +314,14 @@ final class Database
     }
 
     /**
-     * Inserts the entities, and assigns the generated primary key to those without one. An entity is inserted after the
-     * ones it refers to, whatever their order. The ones of a class are inserted with one statement.
-     * A related entity that is not given is not inserted.
+     * Inserts the entities, and gives each one its generated primary key and the values computed by the database. An entity
+     * is inserted after the ones it refers to, whatever their order, and the entities of a class are inserted with one
+     * statement. A related entity that is not given is not inserted: insert it first, or give it too.
+     * Several entities are inserted in a transaction: all of them or none.
+     *
+     * @param object ...$entities the entities to insert, of one or several classes
+     *
+     * @throws \PDOException when the database refuses a row, such as a duplicate key
      */
     public function insert(object ...$entities): void
     {
@@ -292,13 +330,20 @@ final class Database
 
     /**
      * Inserts the entities, or updates the row that has the same key: `upsert(fn(Product $p) => $p->sku, ...$products)`.
-     * The key is the primary key or a #[Unique] of their class. Every column that insert() would write is updated, except
-     * the key and the primary key. Each entity gets the primary key and the computed values of its row.
+     * The key is the primary key or a #[Unique] of their class. Every column that insert() would write is updated, except the
+     * key and the primary key. Each entity gets the primary key and the computed values of its row. The entities are written
+     * in a transaction.
      *
      * @template T of object
      *
-     * @param \Closure(T): mixed $key         the property of the key, or an array of them
-     * @param T                  ...$entities
+     * @param \Closure(T): mixed $key         the property of the key, or an array of them for a composite key
+     * @param T                  ...$entities entities of a single class
+     *
+     * @throws LogicException           when the key is not a unique key of the class, when two entities have the same key, or
+     *                                  when the class has a #[Version] or a #[SoftDelete]; with a #[Tenant], when the key does
+     *                                  not contain it; on MySQL and MariaDB, when the class has another unique key
+     * @throws InvalidArgumentException when the entities are not of the same class
+     * @throws \PDOException            when the database refuses the statement
      */
     public function upsert(\Closure $key, object ...$entities): void
     {
@@ -307,12 +352,17 @@ final class Database
 
     /**
      * Inserts the entities whose key is not in the table, and leaves the rows that have it unchanged:
-     * `insertMissing(fn(Product $p) => $p->sku, ...$products)`. Each entity gets the primary key of its row.
+     * `insertMissing(fn(Product $p) => $p->sku, ...$products)`. Each entity gets the primary key of its row, inserted or not.
+     * The rules of upsert() apply.
      *
      * @template T of object
      *
-     * @param \Closure(T): mixed $key         the property of the key, or an array of them
-     * @param T                  ...$entities
+     * @param \Closure(T): mixed $key         the property of the key, or an array of them for a composite key
+     * @param T                  ...$entities entities of a single class
+     *
+     * @throws LogicException           as upsert()
+     * @throws InvalidArgumentException when the entities are not of the same class
+     * @throws \PDOException            when the database refuses the statement
      */
     public function insertMissing(\Closure $key, object ...$entities): void
     {
@@ -344,9 +394,15 @@ final class Database
     }
 
     /**
-     * Writes every initialized mapped column of the entities, by primary key.
+     * Writes every initialized mapped column of the entities, by primary key. Several entities are updated in a transaction.
+     * A row that no longer exists is not an error, unless the entity has a #[Version] or a #[Tenant]: use track() to write
+     * only the columns that changed.
      *
-     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     * @param object ...$entities the entities to update
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded, or when the row of an
+     *                              entity with a #[Tenant] belongs to another tenant
+     * @throws \PDOException        when the database refuses the statement
      */
     public function update(object ...$entities): void
     {
@@ -358,9 +414,14 @@ final class Database
     }
 
     /**
-     * Deletes the entities by primary key, each one before the ones it refers to.
+     * Deletes the entities by primary key, each one before the ones it refers to. Several entities are deleted in a
+     * transaction. On an entity with a #[SoftDelete], the row is deleted too: softDelete() keeps it.
      *
-     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     * @param object ...$entities the entities to delete
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded, or when the row of an
+     *                              entity with a #[Tenant] belongs to another tenant
+     * @throws \PDOException        when a foreign key refers to a row
      */
     public function delete(object ...$entities): void
     {
@@ -372,9 +433,14 @@ final class Database
     }
 
     /**
-     * Marks entities with a #[SoftDelete] as deleted now, by primary key: the queries leave them out from then on.
+     * Marks entities with a #[SoftDelete] as deleted now, by primary key, and sets their property: the queries leave them out
+     * from then on. Several entities are written in a transaction.
      *
+     * @param object ...$entities the entities to mark as deleted
+     *
+     * @throws LogicException       when an entity has no #[SoftDelete]
      * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     * @throws \PDOException        when the database refuses the statement
      */
     public function softDelete(object ...$entities): void
     {
@@ -382,9 +448,14 @@ final class Database
     }
 
     /**
-     * Restores entities marked as deleted by softDelete().
+     * Restores entities marked as deleted by softDelete(): their date of deletion becomes null. Several entities are written
+     * in a transaction.
      *
+     * @param object ...$entities the entities to restore
+     *
+     * @throws LogicException       when an entity has no #[SoftDelete]
      * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     * @throws \PDOException        when the database refuses the statement
      */
     public function restore(object ...$entities): void
     {
@@ -415,15 +486,23 @@ final class Database
     }
 
     /**
-     * Adds entities to a many-to-many relation: `link($user, fn(User $u) => $u->tags, $tag)`. The links that exist
-     * already are kept. The property of the entity is not changed.
+     * Adds entities to a many-to-many relation: `link($user, fn(User $u) => $u->tags, $php, $sql)` inserts the rows of the
+     * link table. A link that exists already is kept, when the table has a primary key or a unique constraint on its two
+     * columns. The property of the entity is not changed. With forTenant(), the entity and the targets must belong to the
+     * tenant.
      *
      * @template T of object
      *
-     * @param T                  $entity
-     * @param \Closure(T): mixed $relation
+     * @param T                  $entity     the owner of the relation, inserted before
+     * @param \Closure(T): mixed $relation   the many-to-many property: `fn(User $u) => $u->tags`
+     * @param object             ...$targets the entities to link, of the class of the relation
      *
      * @return int number of added links
+     *
+     * @throws LogicException           when the closure is not a many-to-many relation, or when an entity belongs to another
+     *                                  tenant
+     * @throws InvalidArgumentException when a target is not of the class of the relation
+     * @throws \PDOException            when the database refuses the statement
      */
     public function link(object $entity, \Closure $relation, object ...$targets): int
     {
@@ -431,15 +510,20 @@ final class Database
     }
 
     /**
-     * Removes entities from a many-to-many relation: `unlink($user, fn(User $u) => $u->tags, $tag)`. The entities
-     * themselves are not deleted.
+     * Removes entities from a many-to-many relation: `unlink($user, fn(User $u) => $u->tags, $php)` deletes the rows of the
+     * link table. The entities themselves are not deleted, and the property of the entity is not changed.
      *
      * @template T of object
      *
-     * @param T                  $entity
-     * @param \Closure(T): mixed $relation
+     * @param T                  $entity     the owner of the relation
+     * @param \Closure(T): mixed $relation   the many-to-many property: `fn(User $u) => $u->tags`
+     * @param object             ...$targets the entities to unlink
      *
      * @return int number of removed links
+     *
+     * @throws LogicException           as link()
+     * @throws InvalidArgumentException when a target is not of the class of the relation
+     * @throws \PDOException            when the database refuses the statement
      */
     public function unlink(object $entity, \Closure $relation, object ...$targets): int
     {
@@ -457,22 +541,28 @@ final class Database
 
     /**
      * An entity of which only the primary key is known, without a query: to write or compare a relation, such as
-     * `new Order($db->reference(Customer::class, 5))`, or to delete it. Reading another property throws. A composite key is
-     * given by property: `reference(OrderLine::class, ['order' => 42, 'product' => 7])`.
+     * `new Order($db->reference(Customer::class, 5))`, or to delete it. Reading another property throws a LogicException. A
+     * composite key is given by property: `reference(OrderLine::class, ['order' => 42, 'product' => 7])`.
      *
      * @template T of object
      *
-     * @param class-string<T>                        $class
-     * @param int|string|object|array<string, mixed> $id
+     * @param class-string<T>                        $class the entity
+     * @param int|string|object|array<string, mixed> $id    the value of the primary key, by property for a composite key
      *
      * @return T
+     *
+     * @throws InvalidArgumentException when a value of the key is missing, or a composite key is given as a single value
      */
     public function reference(string $class, int|string|object|array $id): object
     {
         return Hydrator::reference($class, $id);
     }
 
-    /** Takes a snapshot of the entities: save() on the result writes the columns changed since. */
+    /**
+     * Takes a snapshot of the entities: save() on the result writes the columns changed since, and only them.
+     *
+     * @param object ...$entities entities loaded or inserted before
+     */
     public function track(object ...$entities): Tracker
     {
         $tracker = new Tracker($this->persister, $this->transaction(...));
@@ -482,9 +572,17 @@ final class Database
     }
 
     /**
-     * Calls a stored procedure: `call('close_month', 2026, 3)`, or with the names of its parameters `call('close_month', year: 2026)`.
+     * Calls a stored procedure: `call('close_month', 2026, 3)`, or with the names of its parameters
+     * `call('close_month', year: 2026)`. PostgreSQL, MySQL and MariaDB.
      *
-     * @return array<string, mixed> its OUT and INOUT parameters by name, as the database returns them
+     * @param string $procedure    its name, possibly with its schema
+     * @param mixed  ...$arguments its IN and INOUT parameters, by position or by name
+     *
+     * @return array<string, mixed> its OUT and INOUT parameters by name, as the database returns them; empty without any
+     *
+     * @throws InvalidArgumentException when the name is not a valid identifier
+     * @throws LogicException           on SQLite, which has no stored code
+     * @throws \PDOException            when the procedure fails
      */
     public function call(string $procedure, mixed ...$arguments): array
     {
@@ -514,13 +612,16 @@ final class Database
     }
 
     /**
-     * Runs the closure in a transaction: committed when it returns, rolled back when it throws. Nested calls use savepoints.
+     * Runs the closure in a transaction: committed when it returns, rolled back when it throws, and the exception is thrown
+     * again. A nested call uses a savepoint, rolled back alone. Use it rather than PDO::beginTransaction(), which Eyrie does
+     * not see. When MySQL or MariaDB cancel the transaction after a deadlock, it throws a TransactionCancelledException:
+     * run the whole closure again.
      *
      * @template T
      *
-     * @param \Closure(self): T $work
+     * @param \Closure(self): T $work receives this database
      *
-     * @return T
+     * @return T the return value of the closure
      */
     public function transaction(\Closure $work): mixed
     {
@@ -555,7 +656,11 @@ final class Database
     }
 
     /**
-     * @param list<mixed> $params
+     * Runs raw SQL and returns all its rows: `fetchAll('SELECT id, name FROM users WHERE age > ?', [18])`. Each row is a
+     * list of its column values, in the order of the SELECT, as PDO returns them. Filters and tenants are not applied.
+     *
+     * @param string      $sql    the statement, with `?` for each parameter
+     * @param list<mixed> $params the values of the parameters, converted as in the queries (dates, enums, value objects)
      *
      * @return list<list<int|float|string|bool|null>>
      */
@@ -568,9 +673,11 @@ final class Database
     }
 
     /**
-     * The rows one by one: the result is not copied into a PHP array before hydration.
+     * Runs raw SQL and returns its rows one by one, as fetchAll() does. PHP does not copy them into an array, but PostgreSQL
+     * sends the whole result to PDO before the first row: a foreach on a query reads large results by batches instead.
      *
-     * @param list<mixed> $params
+     * @param string      $sql    the statement, with `?` for each parameter
+     * @param list<mixed> $params the values of the parameters
      *
      * @return \Generator<int, list<int|float|string|bool|null>>
      */
@@ -633,11 +740,13 @@ final class Database
     }
 
     /**
-     * Runs a statement that returns no rows.
+     * Runs a raw statement that returns no rows: `execute('UPDATE users SET active = ? WHERE id = ?', [false, 7])`.
      *
-     * @param list<mixed> $params
+     * @param string      $sql    the statement, with `?` for each parameter
+     * @param list<mixed> $params the values of the parameters
      *
-     * @return int number of affected rows
+     * @return int number of affected rows; MySQL and MariaDB count the changed rows only, unless the connection was opened
+     *             with ATTR_FOUND_ROWS, as the bridges do
      */
     public function execute(string $sql, array $params): int
     {

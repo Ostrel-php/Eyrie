@@ -42,9 +42,10 @@ final class Groups
     }
 
     /**
-     * Keeps the groups whose result matches.
+     * Keeps the groups whose result matches, `HAVING` in SQL: `where(fn(Sales $s) => $s->total > 100)`. The closure receives
+     * the result built by groupBy(), and reads its properties or keys.
      *
-     * @param \Closure(S): mixed $predicate
+     * @param \Closure(S): mixed $predicate receives the result of a group, returns a condition
      *
      * @return self<S>
      */
@@ -57,9 +58,11 @@ final class Groups
     }
 
     /**
-     * Orders the groups by their result. Without it, and for equal results, they are ordered by key.
+     * Orders the groups by their result: `orderBy(fn(Sales $s) => $s->total)`. Without it, and for equal results, the groups
+     * are ordered by key.
      *
-     * @param \Closure(S): mixed $key
+     * @param \Closure(S): mixed $key       receives the result of a group, returns the value to sort by
+     * @param \SortDirection     $direction Ascending by default
      *
      * @return self<S>
      */
@@ -72,7 +75,10 @@ final class Groups
     }
 
     /**
-     * @param \Closure(S): mixed $key
+     * Orders the groups by their result, largest first: `orderByDescending(fn(Sales $s) => $s->total)->take(10)` keeps the
+     * ten best.
+     *
+     * @param \Closure(S): mixed $key receives the result of a group, returns the value to sort by
      *
      * @return self<S>
      */
@@ -81,7 +87,13 @@ final class Groups
         return $this->orderBy($key, \SortDirection::Descending);
     }
 
-    /** @return self<S> */
+    /**
+     * Keeps the first groups only.
+     *
+     * @param int $count the number of groups
+     *
+     * @return self<S>
+     */
     public function take(int $count): self
     {
         $g = clone $this;
@@ -90,7 +102,13 @@ final class Groups
         return $g;
     }
 
-    /** @return self<S> */
+    /**
+     * Leaves out the first groups.
+     *
+     * @param int $count the number of groups to leave out
+     *
+     * @return self<S>
+     */
     public function skip(int $count): self
     {
         $g = clone $this;
@@ -107,7 +125,11 @@ final class Groups
         return (int) ($this->db->fetchAll('SELECT COUNT(*) FROM ('.$sql.') s', $params)[0][0] ?? 0);
     }
 
-    /** @return array{0: string, 1: list<mixed>} */
+    /**
+     * The SQL of the grouped query and its parameters, without running it.
+     *
+     * @return array{0: string, 1: list<mixed>} the statement, and the values of its `?`
+     */
     public function toSql(): array
     {
         [$sql, $params] = $this->compile();
@@ -115,7 +137,11 @@ final class Groups
         return [$sql, $params];
     }
 
-    /** @return list<S> */
+    /**
+     * Runs the query and returns the result of every group.
+     *
+     * @return list<S>
+     */
     public function toList(): array
     {
         [$sql, $params, $plan, $slots, $keyType] = $this->compile();
@@ -125,7 +151,11 @@ final class Groups
         return $results;
     }
 
-    /** @return S|null */
+    /**
+     * Runs the query and returns the result of the first group, or null when there is none.
+     *
+     * @return S|null
+     */
     public function first(): mixed
     {
         return $this->take(1)->toList()[0] ?? null;

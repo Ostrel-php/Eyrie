@@ -18,7 +18,7 @@ namespace Eyrie\Mapping;
 final readonly class LinkedBy
 {
     /**
-     * @param class-string $entity
+     * @param class-string $entity       the other entity
      * @param string       $table        the link table
      * @param string|null  $column       its column holding the primary key of this entity
      * @param string|null  $targetColumn its column holding the primary key of the other entity

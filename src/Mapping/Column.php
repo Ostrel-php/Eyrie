@@ -18,8 +18,9 @@ namespace Eyrie\Mapping;
 final readonly class Column
 {
     /**
-     * @param string|null $type    the type of the column in the database
-     * @param string|null $default an SQL expression, such as `now()`
+     * @param string|null $name    the name of the column, by default the name of the property in snake case
+     * @param string|null $type    the type of the column in the database, such as `VARCHAR(100)` or `NUMERIC(10, 2)`
+     * @param string|null $default an SQL expression, such as `now()` or `'0'`, used by the migrations
      */
     public function __construct(public ?string $name = null, public ?string $type = null, public ?string $default = null)
     {

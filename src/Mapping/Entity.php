@@ -13,6 +13,9 @@ namespace Eyrie\Mapping;
 #[\Attribute(\Attribute::TARGET_CLASS)]
 final readonly class Entity
 {
+    /**
+     * @param string|null $table the table, by default the name of the class in snake case: `OrderLine` gives `order_line`
+     */
     public function __construct(public ?string $table = null)
     {
     }
