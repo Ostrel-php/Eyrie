@@ -52,6 +52,11 @@ export default defineConfig({
                     items: ['guides/queries', 'guides/relations', 'guides/writes', 'guides/types', 'guides/migrations', 'guides/database', 'guides/mysql', 'guides/sqlite', 'guides/translation', 'guides/runtimes', 'guides/code-tools', 'guides/doctrine'],
                 },
                 {
+                    label: 'API reference',
+                    translations: { fr: 'Référence de l’API', es: 'Referencia de la API', it: 'Riferimento API', de: 'API-Referenz', 'pt-BR': 'Referência da API' },
+                    items: ['api', 'api/database', 'api/query', 'api/groups', 'api/page', 'api/tracker', 'api/extension', 'api/migrations', 'api/mapping', 'api/exceptions', 'api/bridges'],
+                },
+                {
                     label: 'Integrations',
                     translations: { fr: 'Intégrations', es: 'Integraciones', it: 'Integrazioni', de: 'Integrationen', 'pt-BR': 'Integrações' },
                     items: ['guides/symfony', 'guides/laravel', 'guides/ostrel'],

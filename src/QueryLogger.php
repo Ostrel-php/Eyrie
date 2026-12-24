@@ -13,6 +13,12 @@ namespace Eyrie;
 /** Receives every statement Eyrie runs: for profilers and logs. */
 interface QueryLogger
 {
-    /** @param list<mixed> $params */
+    /**
+     * Called after each statement that succeeded, with its SQL and its parameters.
+     *
+     * @param string      $sql          the statement as sent to the database
+     * @param list<mixed> $params       the values of its parameters, after conversion
+     * @param float       $milliseconds the time that the statement took
+     */
     public function log(string $sql, array $params, float $milliseconds): void;
 }

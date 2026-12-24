@@ -17,7 +17,13 @@ namespace Eyrie;
  */
 final readonly class Page
 {
-    /** @param list<T> $items */
+    /**
+     * Created by Query::page(). Public, so that a test of an application can build a page.
+     *
+     * @param list<T>     $items    the results of the page, in the order of the query
+     * @param string|null $next     the cursor of the next page, to give to page(); null on the last page
+     * @param string|null $previous the cursor of the previous page; null on the first page
+     */
     public function __construct(
         public array $items,
         public ?string $next,

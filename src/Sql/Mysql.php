@@ -90,7 +90,7 @@ class Mysql implements Dialect
             $pdo->exec("SET SESSION sql_mode = 'ANSI_QUOTES,PIPES_AS_CONCAT,STRICT_ALL_TABLES,ONLY_FULL_GROUP_BY,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', "
                 ."time_zone = IF(@@character_set_client = 'utf8mb4', '+00:00', 'another character set'), lc_time_names = 'en_US', collation_connection = '{$this->collation()}'".$this->session($version));
         } catch (\PDOException $e) {
-            throw str_contains($e->getMessage(), 'another character set') ? new \LogicException('Eyrie needs the character set utf8mb4: add charset=utf8mb4 to the DSN of the connection', previous: $e) : $e;
+            throw str_contains($e->getMessage(), 'another character set') ? new LogicException('Eyrie needs the character set utf8mb4: add charset=utf8mb4 to the DSN of the connection', previous: $e) : $e;
         }
     }
 

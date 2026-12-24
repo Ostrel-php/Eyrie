@@ -24,10 +24,12 @@ final readonly class Trigger
     /**
      * @param string       $function the function that it runs, without parentheses
      * @param list<string> $before   `insert`, `update`, `delete` or `truncate`: one of $before and $after is given
-     * @param list<string> $after
+     * @param list<string> $after    the same events, for a trigger that runs after them
      * @param string|null  $name     by default, the name of the function
      * @param string|null  $when     an SQL condition, such as `NEW.price <> OLD.price`
      * @param string       $each     `row`, or `statement`
+     *
+     * @throws MappingException when the events, the name of the function or $each are invalid
      */
     public function __construct(
         public string $function,

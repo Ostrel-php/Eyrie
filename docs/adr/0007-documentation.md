@@ -12,6 +12,7 @@ Ostrel documents in six languages ([Ostrel ADR 0006][ostrel-l10n]) on a Starligh
 1. Same languages, layout, rules and site as Ostrel: English in `docs/`, translations in `docs/<locale>/`, the README translated in `docs/<locale>/README.md`, design documents (`roadmap.md`, `adr/`) in English only.
 2. Each translation declares the `source_blob` of the English page it translates. **Unlike Ostrel, the Eyrie repository uses the SHA-256 object format of Git:** `source_blob` is the first 12 characters of the SHA-256 hash given by `git hash-object`, and `make docs-translations` computes the same hash.
 3. The site is published at <https://ostrel-php.github.io/Eyrie/> by the documentation workflow.
+4. **API reference** (added before 1.0.0): `docs/api/*.md` is generated from the docblocks of the public classes by `tools/api-docs/generate.php` (`make docs-api`), and the CI fails when it differs from the code. It is in English only: the site shows the English page in the other languages. The guides, translated, explain how to use the classes together; the reference lists every method, parameter, return value and exception.
 
 ## Consequences
 

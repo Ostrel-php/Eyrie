@@ -29,7 +29,11 @@ trait IndexOptions
     public readonly ?string $expression;
 
     /**
-     * @param string ...$properties names of properties, then the options by name: `where`, `using` and `expression`
+     * @param string ...$properties the names of the properties, on an entity, then the options by name: `where` (an SQL
+     *                              condition: only the matching rows are indexed), `using` (the method, such as `gin`, on
+     *                              PostgreSQL) and `expression` (SQL to index instead of properties, such as `lower(email)`)
+     *
+     * @throws MappingException when an option is unknown, or both properties and an expression are given
      */
     public function __construct(string ...$properties)
     {

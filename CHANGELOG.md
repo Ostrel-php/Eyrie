@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 ### Changed
 
 - `new Database()` throws when its `driver` differs from the one of a connection given as is: it was ignored. With a closure, the driver is still `pgsql` by default.
-- The constructors of `Query` and `Tracker` are internal: `$db->from()` and `$db->track()` create them.
+- The constructors of `Query` and `Tracker`, and `UntranslatableExpression::at()`, are internal: Eyrie creates them.
 - `insert()`, `update()`, `delete()`, `softDelete()` and `restore()` of several entities, and `Tracker::save()`, run in a transaction: all the entities are written or none. On PostgreSQL and MySQL, several statements could leave a part of them written (ADR 0010).
 
 ### Fixed

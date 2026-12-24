@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Metadata;
 
 /**
@@ -30,6 +31,11 @@ final class Tracker
         $this->snapshots = new \WeakMap();
     }
 
+    /**
+     * Takes a snapshot of more entities, such as ones inserted after the tracker was created.
+     *
+     * @param object ...$entities entities loaded or inserted before
+     */
     public function track(object ...$entities): void
     {
         foreach ($entities as $entity) {
@@ -37,7 +43,16 @@ final class Tracker
         }
     }
 
-    /** @return int number of updated entities */
+    /**
+     * Writes the columns that changed since the snapshot of each entity, one UPDATE for each changed entity, in a transaction:
+     * all the changes are written or none. The snapshots then follow the written values, so that a second save() writes
+     * nothing.
+     *
+     * @return int number of updated entities
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     * @throws \PDOException        when the database refuses the statement
+     */
     public function save(): int
     {
         $updated = 0;

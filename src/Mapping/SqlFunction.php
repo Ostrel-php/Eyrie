@@ -21,6 +21,12 @@ use Eyrie\Exception\InvalidArgumentException;
 #[\Attribute(\Attribute::TARGET_FUNCTION | \Attribute::TARGET_METHOD)]
 final readonly class SqlFunction
 {
+    /**
+     * @param string|null $name       the name of the function of the database, called with the arguments in order
+     * @param string|null $expression any SQL, with `{0}`, `{1}`... for the arguments: given instead of $name
+     *
+     * @throws InvalidArgumentException when both or neither are given
+     */
     public function __construct(public ?string $name = null, public ?string $expression = null)
     {
         if ((null === $name) === (null === $expression)) {

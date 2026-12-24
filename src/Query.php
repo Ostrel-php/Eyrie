@@ -14,6 +14,7 @@ use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Exception\LogicException;
+use Eyrie\Exception\MappingException;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -23,6 +24,9 @@ use Eyrie\Sql\SqlTranslator;
 /**
  * Immutable LINQ-style query: every operator returns a new instance. A `foreach` on it reads the results by batches, for
  * the ones that do not fit in memory.
+ *
+ * In the signatures, `E` is the class of the entity, received by every closure, and `R` the type of the results: the
+ * entity, or what select() returns.
  *
  * @template E of object the entity, received by every closure
  * @template R = E the type of the results, changed by select()
@@ -85,14 +89,23 @@ final class Query implements \IteratorAggregate
     ) {
     }
 
-    /** @return class-string<E> the entity read by the query */
+    /**
+     * The class of the entity that the query reads.
+     *
+     * @return class-string<E>
+     */
     public function entity(): string
     {
         return $this->class;
     }
 
     /**
-     * @param \Closure(E): mixed $predicate
+     * Keeps the rows for which the closure is true: `where(fn(User $u) => $u->age >= 18 && $u->country?->code === 'FR')`.
+     * The closure is translated to SQL, with the meaning that it has in PHP: see the translation rules. Several calls are
+     * combined with AND. The variables of the closure, such as `$min` in `fn(User $u) => $u->age >= $min`, are sent as
+     * parameters.
+     *
+     * @param \Closure(E): mixed $predicate receives the entity, returns a condition
      *
      * @return self<E, R>
      */
@@ -105,7 +118,11 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * @param \Closure(E): mixed $key
+     * Sorts the results by a value: `orderBy(fn(User $u) => $u->lastName)`. Several calls sort by the first key, then by the
+     * next ones. Null values come first in ascending order and last in descending order, on every database, as in PHP.
+     *
+     * @param \Closure(E): mixed $key       receives the entity, returns the value to sort by
+     * @param \SortDirection     $direction Ascending by default; orderByDescending() is a shortcut for Descending
      *
      * @return self<E, R>
      */
@@ -118,10 +135,15 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Sorts by a property known at run time, such as a sort field sent by a client: `orderByPath('user.email')`.
-     * The path is checked against the mapping.
+     * Sorts by a property known at run time, such as a sort field sent by a client: `orderByPath('user.email')`. The path
+     * is checked against the mapping, and may go through relations to one entity.
+     *
+     * @param string         $path      property names separated by dots
+     * @param \SortDirection $direction Ascending by default
      *
      * @return self<E, R>
+     *
+     * @throws MappingException when the path is not a property of the entity
      */
     public function orderByPath(string $path, \SortDirection $direction = \SortDirection::Ascending): self
     {
@@ -132,13 +154,19 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Filters on a property known at run time, such as a filter sent by a client: `wherePath('age', '>=', 18)`.
-     * The path is checked against the mapping, and the value is sent as a parameter.
+     * Filters on a property known at run time, such as a filter sent by a client: `wherePath('age', '>=', 18)`. The path is
+     * checked against the mapping, and the value is sent as a parameter.
      *
-     * @param '='|'<>'|'<'|'<='|'>'|'>='|'in'|'startsWith'|'endsWith'|'contains' $operator   `in` takes a list
-     * @param bool                                                               $ignoreCase for the text operators
+     * @param string                                                             $path       property names separated by dots
+     * @param '='|'<>'|'<'|'<='|'>'|'>='|'in'|'startsWith'|'endsWith'|'contains' $operator   the comparison
+     * @param mixed                                                              $value      the value compared, a list for `in`
+     * @param bool                                                               $ignoreCase for startsWith, endsWith and contains:
+     *                                                                                       compares in lower case
      *
      * @return self<E, R>
+     *
+     * @throws InvalidArgumentException when the operator is unknown
+     * @throws MappingException         when the path is not a property of the entity
      */
     public function wherePath(string $path, string $operator, mixed $value, bool $ignoreCase = false): self
     {
@@ -166,7 +194,9 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * @param \Closure(E): mixed $key
+     * Sorts the results by a value, largest first: the same as `orderBy($key, \SortDirection::Descending)`.
+     *
+     * @param \Closure(E): mixed $key receives the entity, returns the value to sort by
      *
      * @return self<E, R>
      */
@@ -176,9 +206,13 @@ final class Query implements \IteratorAggregate
     }
 
     /**
+     * Returns something else than the entities: a value, an array or an object built from the columns, such as
+     * `select(fn(User $u) => ['name' => $u->firstName, 'country' => $u->country?->name])` or
+     * `select(fn(User $u) => new UserSummary($u->id, $u->email))`. Only the columns used are read, and include() is ignored.
+     *
      * @template S
      *
-     * @param \Closure(E): S $projection
+     * @param \Closure(E): S $projection receives the entity, returns the result
      *
      * @return self<E, S>
      */
@@ -190,7 +224,14 @@ final class Query implements \IteratorAggregate
         return $q;
     }
 
-    /** @return self<E, R> */
+    /**
+     * Keeps the first results only, `LIMIT` in SQL. Use it after orderBy(): without an order, the database returns the rows
+     * in any order.
+     *
+     * @param int $count the number of results
+     *
+     * @return self<E, R>
+     */
     public function take(int $count): self
     {
         $q = clone $this;
@@ -199,7 +240,14 @@ final class Query implements \IteratorAggregate
         return $q;
     }
 
-    /** @return self<E, R> */
+    /**
+     * Leaves out the first results, `OFFSET` in SQL. The database still reads the rows that it skips: page() is faster on
+     * large tables.
+     *
+     * @param int $count the number of results to leave out
+     *
+     * @return self<E, R>
+     */
     public function skip(int $count): self
     {
         $q = clone $this;
@@ -302,12 +350,16 @@ final class Query implements \IteratorAggregate
      * `include(fn(User $u) => $u->orders)` loads a collection with a second query, and
      * `include(fn(User $u) => [$u->orders, $u->country])` loads several paths.
      * The next closures start from the entities reached by the previous one, to go through a collection:
-     * `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`. Ignored with select().
+     * `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`.
      * `include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))` loads a part of a collection.
+     * A relation that is not included stays uninitialized: reading it throws an Error of PHP. Ignored with select().
      *
-     * @param \Closure(E): mixed $navigation
+     * @param \Closure(E): mixed $navigation receives the entity, returns a relation, a path of relations, or an array of them
+     * @param \Closure           ...$then    the next steps, from the entities of the collection reached before
      *
      * @return self<E, R>
+     *
+     * @throws LogicException when a path goes on after a collection, or several paths are followed by $then
      */
     public function include(\Closure $navigation, \Closure ...$then): self
     {
@@ -321,15 +373,18 @@ final class Query implements \IteratorAggregate
     /**
      * Groups the rows by a key, and turns each group into a result with the native PHP functions:
      * `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
+     * `groupBy(fn(Order $o) => $o->user->id, fn(int $user, array $orders) => ['user' => $user, 'total' => array_sum(array_column($orders, 'amount'))])`.
      * What follows applies to the groups: see Groups.
      *
      * @template K
      * @template S
      *
-     * @param \Closure(E): K                    $key
-     * @param \Closure(K, non-empty-list<E>): S $result a group always has rows
+     * @param \Closure(E): K                    $key    receives the entity, returns the key of its group: a value or an array
+     * @param \Closure(K, non-empty-list<E>): S $result receives the key and the rows of a group, which always has rows
      *
      * @return Groups<S>
+     *
+     * @throws LogicException when orderBy(), take() or skip() come before it, or with distinct(), forUpdate() and forShare()
      */
     public function groupBy(\Closure $key, \Closure $result): Groups
     {
@@ -358,9 +413,10 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Whether a row matches: `any()`, or `any(fn(Order $o) => $o->amount > 500)` as a shortcut of where().
+     * Whether a row matches: `any()`, or `any(fn(Order $o) => $o->amount > 500)` as a shortcut of where(). Runs
+     * `SELECT EXISTS (...)`.
      *
-     * @param (\Closure(E): mixed)|null $predicate
+     * @param (\Closure(E): mixed)|null $predicate an extra condition
      */
     public function any(?\Closure $predicate = null): bool
     {
@@ -374,8 +430,11 @@ final class Query implements \IteratorAggregate
 
     /**
      * Sum of a value over the matching rows: 0 when there is none, as array_sum([]).
+     * `$db->from(Order::class)->where(fn(Order $o) => $o->paid)->sum(fn(Order $o) => $o->amount)`.
      *
-     * @param \Closure(E): (int|float|null) $selector
+     * @param \Closure(E): (int|float|null) $selector receives the entity, returns the value to add up
+     *
+     * @throws LogicException when the closure returns something else than a single value
      */
     public function sum(\Closure $selector): int|float
     {
@@ -385,7 +444,9 @@ final class Query implements \IteratorAggregate
     /**
      * Average of a value over the matching rows, null when there is none.
      *
-     * @param \Closure(E): (int|float|null) $selector
+     * @param \Closure(E): (int|float|null) $selector receives the entity, returns the value
+     *
+     * @throws LogicException when the closure returns something else than a single value
      */
     public function average(\Closure $selector): ?float
     {
@@ -395,13 +456,15 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Smallest value over the matching rows, null when there is none.
+     * Smallest value over the matching rows, null when there is none. Works on numbers, texts and dates.
      *
      * @template V
      *
-     * @param \Closure(E): V $selector
+     * @param \Closure(E): V $selector receives the entity, returns the value
      *
      * @return V|null
+     *
+     * @throws LogicException when the closure returns something else than a single value
      */
     public function min(\Closure $selector): mixed
     {
@@ -409,20 +472,27 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Largest value over the matching rows, null when there is none.
+     * Largest value over the matching rows, null when there is none. Works on numbers, texts and dates.
      *
      * @template V
      *
-     * @param \Closure(E): V $selector
+     * @param \Closure(E): V $selector receives the entity, returns the value
      *
      * @return V|null
+     *
+     * @throws LogicException when the closure returns something else than a single value
      */
     public function max(\Closure $selector): mixed
     {
         return $this->extreme('MAX(v)', $selector);
     }
 
-    /** @return array{0: string, 1: list<mixed>} */
+    /**
+     * The SQL of the query and its parameters, without running it: to read in a test or a log. The tenant, the filters and
+     * the conditions of #[SoftDelete] are included.
+     *
+     * @return array{0: string, 1: list<mixed>} the statement, and the values of its `?`
+     */
     public function toSql(): array
     {
         [$sql, $params] = $this->compile();
@@ -450,7 +520,11 @@ final class Query implements \IteratorAggregate
         }
     }
 
-    /** @return list<R> */
+    /**
+     * Runs the query and returns all its results: the entities, with the relations of include(), or what select() returns.
+     *
+     * @return list<R>
+     */
     public function toList(): array
     {
         $this->checkLock();
@@ -463,14 +537,20 @@ final class Query implements \IteratorAggregate
         return $results;
     }
 
-    /** @return R|null */
+    /**
+     * Runs the query with `LIMIT 1` and returns the first result, or null when there is none. Use orderBy() to choose which
+     * one.
+     *
+     * @return R|null
+     */
     public function first(): mixed
     {
         return $this->take(1)->toList()[0] ?? null;
     }
 
     /**
-     * Deletes the matching rows in one statement, without loading them.
+     * Deletes the matching rows in one statement, without loading them: `$db->from(Session::class)->where(fn(Session $s) => $s->expiresAt < $now)->delete()`.
+     * On an entity with a #[SoftDelete], the rows already deleted are left out: use withDeleted() to purge them.
      *
      * @return int number of deleted rows
      */
@@ -591,6 +671,7 @@ final class Query implements \IteratorAggregate
      * @return Page<R>
      *
      * @throws InvalidCursorException when the cursor is invalid, or was built for another order
+     * @throws \PDOException          when the database refuses the statement
      */
     public function page(int $size, ?string $cursor = null): Page
     {
@@ -697,7 +778,7 @@ final class Query implements \IteratorAggregate
             /** @var list<R> $items */
             $items = null !== $position && $this->db->pdo->inTransaction() ? $this->db->transaction($read) : $read();
         } catch (\PDOException $e) {
-            throw null !== $position && \in_array($e->getCode(), self::INVALID_VALUES, true) ? new \InvalidArgumentException('The position has a value that a sorted column refuses', previous: $e) : $e;
+            throw null !== $position && \in_array($e->getCode(), self::INVALID_VALUES, true) ? new InvalidArgumentException('The position has a value that a sorted column refuses', previous: $e) : $e;
         }
         $more = \count($items) > $size;
         $items = \array_slice($items, 0, $size);

@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-api docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -108,6 +108,9 @@ docs: ## Serve the documentation site on http://localhost:4321/Eyrie/
 
 docs-build: ## Build the documentation site and check its links
 	$(DC) run --rm docs sh -c "npm ci && npm run build"
+
+docs-api: ## Write the API reference, docs/api, from the docblocks of the public classes
+	$(PHP) php tools/api-docs/generate.php
 
 docs-translations: ## List the translations to update after a change of their English page
 	$(DC) run --rm --no-deps --env GITHUB_ACTIONS docs node scripts/check-translations.mjs

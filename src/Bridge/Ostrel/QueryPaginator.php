@@ -27,6 +27,11 @@ use Symfony\Component\ObjectMapper\ObjectMapperInterface;
  */
 final readonly class QueryPaginator
 {
+    /**
+     * Registered as a service by the bundle, when Ostrel is installed.
+     *
+     * @param ObjectMapperInterface|null $objectMapper maps the items to the DTO given as `$map`, which needs it
+     */
     public function __construct(private ?ObjectMapperInterface $objectMapper = null)
     {
     }
@@ -39,7 +44,9 @@ final readonly class QueryPaginator
      * @template R
      * @template T of object
      *
-     * @param Query<E, R>           $query
+     * @param Query<E, R>           $query      the query of the list, with its own conditions and order
+     * @param Pagination            $pagination the page number and size requested by the client
+     * @param Sort|null             $sort       the sort requested by the client
      * @param class-string<T>|null  $map        output DTO of the items, mapped with the ObjectMapper; the results of the query when null
      * @param array<string, string> $sortFields paths of sorted fields that are not properties of the entity, such as ['author' => 'author.name']
      * @param bool                  $count      whether to count the items
@@ -63,7 +70,9 @@ final readonly class QueryPaginator
      * @template R
      * @template T of object
      *
-     * @param Query<E, R>           $query
+     * @param Query<E, R>           $query      the query of the list, with its own conditions and order
+     * @param CursorPagination      $pagination the cursor and size requested by the client
+     * @param Sort|null             $sort       the sort requested by the client
      * @param class-string<T>|null  $map        as in paginate()
      * @param array<string, string> $sortFields as in paginate()
      *

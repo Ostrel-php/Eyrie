@@ -21,6 +21,10 @@ final class ConnectionFactory
     /**
      * The driver of a URL, to give to Database before the connection is opened. MariaDB has its own scheme, or the one of MySQL
      * with `serverVersion=11.8.10-MariaDB`, as for Doctrine.
+     *
+     * @param string $url the URL of the connection
+     *
+     * @return 'pgsql'|'mysql'|'mariadb'|'sqlite'
      */
     public static function driver(string $url): string
     {
@@ -37,7 +41,11 @@ final class ConnectionFactory
      * is otherwise ignored.
      * `sqlite:///relative/path.db`, `sqlite:////absolute/path.db` or `sqlite:///:memory:`, as for Doctrine.
      *
-     * @param bool $persistent keeps the connection of a php-fpm process for its next requests
+     * @param string $url        the URL of the connection; the user and the password are URL-encoded
+     * @param bool   $persistent keeps the connection of a php-fpm process for its next requests
+     *
+     * @throws InvalidArgumentException when the URL cannot be read, or its scheme is not supported
+     * @throws \PDOException            when the connection fails
      */
     public static function fromUrl(string $url, bool $persistent = false): \PDO
     {
@@ -59,7 +67,15 @@ final class ConnectionFactory
         ], $persistent);
     }
 
-    /** @param array{driver?: 'pgsql'|'mysql'|'mariadb'|'sqlite', host?: string, port?: int|string, database: string, username?: ?string, password?: ?string} $parameters */
+    /**
+     * Opens a connection from its parameters, as in the database configuration of Laravel. PDO throws on errors, and a
+     * MySQL or MariaDB connection uses utf8mb4 and counts the rows that an UPDATE finds, as the other databases do.
+     *
+     * @param array{driver?: 'pgsql'|'mysql'|'mariadb'|'sqlite', host?: string, port?: int|string, database: string, username?: ?string, password?: ?string} $parameters `driver` is `pgsql` by default; `database` is the path of the file on SQLite
+     * @param bool                                                                                                                                           $persistent keeps the connection of a php-fpm process for its next requests
+     *
+     * @throws \PDOException when the connection fails
+     */
     public static function fromParameters(array $parameters, bool $persistent = false): \PDO
     {
         $host = $parameters['host'] ?? 'localhost';

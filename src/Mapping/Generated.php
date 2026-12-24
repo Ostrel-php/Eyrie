@@ -18,6 +18,10 @@ namespace Eyrie\Mapping;
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class Generated
 {
+    /**
+     * @param string|null $expression the SQL that computes the value from the other columns, null when a trigger or a default
+     *                                of the database sets it
+     */
     public function __construct(public ?string $expression = null)
     {
     }

@@ -32,7 +32,8 @@ final readonly class QueryFilter
      * @template E of object
      * @template R
      *
-     * @param Query<E, R> $query
+     * @param Query<E, R> $query  the query to filter
+     * @param object      $filter the filter DTO of the request
      *
      * @return Query<E, R>
      */

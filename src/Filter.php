@@ -16,9 +16,11 @@ namespace Eyrie;
 interface Filter
 {
     /**
-     * The condition that the rows of an entity must match, `fn(Invoice $i) => ...`, null when this filter does not apply to it.
+     * The condition that the rows of an entity must match, such as `fn(Invoice $i) => $i->region === $this->region`, or
+     * null when this filter does not apply to the entity. The closure is translated as the one of where(): it may use the
+     * properties of the filter, sent as parameters.
      *
-     * @param class-string $class
+     * @param class-string $class the entity queried
      */
     public function condition(string $class): ?\Closure;
 }

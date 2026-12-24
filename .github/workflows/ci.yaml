@@ -31,6 +31,8 @@ jobs:
       - run: make cs
       - run: make stan
       - run: make deps
+      # The API reference is generated from the docblocks: it must follow the code
+      - run: make docs-api && test -z "$(git status --porcelain docs/api)" || { git status --porcelain docs/api; echo 'Run make docs-api and commit docs/api'; exit 1; }
       # Breaks of the public API since the last tag: a warning before 1.0, blocking from 1.0 (ADR 0014)
       - run: make bc BC_ARGS=--format=github-actions
         continue-on-error: true

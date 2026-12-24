@@ -395,7 +395,7 @@ final readonly class Persister
     private function insertNumbered(Metadata $meta, array $batch, string $sql, array $params): void
     {
         $missing = array_values(array_filter($meta->keys, static fn (string $property) => isset($meta->fields[$property]) && !\array_key_exists($property, Hydrator::values($batch[0][0]))));
-        $refused = static fn () => new \LogicException("{$meta->class}::\${$missing[0]} has no value: MySQL only tells the keys that it numbers, give the other ones in PHP");
+        $refused = static fn () => new LogicException("{$meta->class}::\${$missing[0]} has no value: MySQL only tells the keys that it numbers, give the other ones in PHP");
         if (1 < \count($missing) || ([] !== $missing && 'int' !== $meta->fields[$missing[0]]['type'])) {
             throw $refused();
         }
