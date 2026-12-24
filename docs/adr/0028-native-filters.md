@@ -73,7 +73,7 @@ Option B.
 
 12. The generic filters of ADR 0027 are unchanged. A join or a subquery on an entity with a native filter no longer throws; it still throws for a generic filter.
 13. Raw SQL, `call()` and `reference()` are not filtered. The guide shows the row-level security of PostgreSQL for a guarantee in the database itself.
-14. **Migrations:** an index on the tenant column, created as the one of a foreign key. A `#[Unique]` of an entity with a `#[Tenant]` is expected to contain it, and `eyrie:schema:check` reports one that does not.
+14. **Migrations:** one index on the tenant column, then the column of the date of deletion, which every query of the entity reads: `(tenant_id, deleted_at)`, or one of them when the entity has a single attribute. It also serves a foreign key to the tenant, and is not created when an index already starts with these columns. An index on the date of deletion alone helps `onlyDeleted()` more than the other queries: when most rows are not deleted, the database may read the whole table for `IS NULL`. A `#[Unique]` of an entity with a `#[Tenant]` is expected to contain it, and `eyrie:schema:check` reports one that does not.
 
 ### Not in this version
 
