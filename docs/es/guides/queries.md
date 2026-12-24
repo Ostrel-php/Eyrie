@@ -1,7 +1,7 @@
 ---
 title: Escribir consultas
 description: Filtra, ordena, pagina y proyecta con Eyrie.
-source_blob: f14f8f168834
+source_blob: 366727701d08
 ---
 
 Una consulta empieza con `$db->from(Entity::class)` y encadena operadores. Cada operador devuelve una nueva consulta: una consulta se puede guardar y reutilizar como base.
@@ -333,6 +333,21 @@ foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) 
 $db->transaction(function (Database $db) {
     $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
     // ...
+});
+```
+
+`forShare()` también bloquea las filas, pero comparte el bloqueo con los demás lectores: todavía pueden leer las filas y bloquearlas en modo compartido, y solo una modificación o `forUpdate()` esperan. Las filas no cambian mientras la transacción depende de ellas, como el stock de los productos de un pedido.
+
+Con `noWait: true`, una fila que otra transacción ha bloqueado lanza de inmediato una `LockNotAvailableException`, en lugar de esperar. PostgreSQL anula entonces la transacción, MySQL y MariaDB no: ejecute la consulta en una transacción anidada, cuyo savepoint se revierte, para continuar de la misma forma en todas las bases:
+
+```php
+$db->transaction(function (Database $db) use ($id) {
+    try {
+        $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
+    } catch (LockNotAvailableException) {
+        // otro usuario está editando esta cuenta
+    }
+    // la transacción continúa
 });
 ```
 

@@ -54,7 +54,7 @@ These tests are a fast first step. Keep some on the database of production, as t
 - **Sizes** are not checked: a `VARCHAR(50)` accepts a longer text.
 - **Sorts of texts** follow the codes of the characters, as in PHP, and not the alphabet of a language.
 - **A division by zero** gives `null`, where PostgreSQL throws.
-- **`forUpdate()`** has no effect: a single connection writes at a time, and a transaction that read a value changed since cannot write. `forUpdate(skipLocked: true)` throws.
+- **`forUpdate()` and `forShare()`** have no effect: a single connection writes at a time, and a transaction that read a value changed since cannot write. `skipLocked: true` and `noWait: true` throw.
 - **`insert()`** runs a statement for each entity, in a transaction: about 50 ms for 1,000 entities.
 
 SQLite has no stored code. The [triggers](database.md), the procedures, the functions returning rows, `#[Generated]` without expression and the `using` option of an index are refused.

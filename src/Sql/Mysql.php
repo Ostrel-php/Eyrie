@@ -224,9 +224,14 @@ class Mysql implements Dialect
         return (null === $limit ? (0 < $offset ? ' LIMIT 18446744073709551615' : '') : ' LIMIT '.$limit).(0 < $offset ? ' OFFSET '.$offset : '');
     }
 
-    public function lock(bool $skipLocked): string
+    public function lock(bool $share, bool $skipLocked, bool $noWait): string
     {
-        return ' FOR UPDATE OF t0'.($skipLocked ? ' SKIP LOCKED' : '');
+        return ($share ? ' FOR SHARE' : ' FOR UPDATE').' OF t0'.($skipLocked ? ' SKIP LOCKED' : '').($noWait ? ' NOWAIT' : '');
+    }
+
+    public function lockNotAvailable(\PDOException $e, string $sql): bool
+    {
+        return 3572 === ($e->errorInfo[1] ?? null);
     }
 
     /** The keys of a statement follow each other: see Persister::number(). */

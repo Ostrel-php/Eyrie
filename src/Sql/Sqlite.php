@@ -241,9 +241,18 @@ final class Sqlite implements Dialect
     }
 
     /** A single connection writes at a time, and a transaction that read a value changed since cannot write. */
-    public function lock(bool $skipLocked): string
+    public function lock(bool $share, bool $skipLocked, bool $noWait): string
     {
-        return $skipLocked ? throw new \LogicException('forUpdate(skipLocked: true) needs PostgreSQL: SQLite locks the whole database') : '';
+        if ($skipLocked || $noWait) {
+            throw new \LogicException(\sprintf('%s(%s: true) needs PostgreSQL, MySQL or MariaDB: SQLite locks the whole database', $share ? 'forShare' : 'forUpdate', $skipLocked ? 'skipLocked' : 'noWait'));
+        }
+
+        return '';
+    }
+
+    public function lockNotAvailable(\PDOException $e, string $sql): bool
+    {
+        return false;
     }
 
     /** The rows of RETURNING come in any order: the keys could go to the wrong entities. */

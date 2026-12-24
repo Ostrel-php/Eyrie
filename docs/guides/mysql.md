@@ -82,7 +82,7 @@ public static function text(array $json, string $key): ?string
 
 - **Computed values:** the keys and the values of `#[Generated]` are returned by `insert()` itself, also for a key such as `(UUID())`.
 - **Indexes:** an index on an expression does not exist. Give the expression to a property, `#[Generated('lower(email)')]`, and index this property.
-- **`forUpdate()`** also locks the rows read through `include()` or a relation.
+- **`forUpdate()` and `forShare()`** also lock the rows read through `include()` or a relation. `forShare()` is written `LOCK IN SHARE MODE`.
 - **JSON** is kept as a text, with the order of its keys. Two values are still compared without this order.
 
 ## Changing the tables

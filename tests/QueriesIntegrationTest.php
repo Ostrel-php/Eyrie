@@ -15,6 +15,7 @@ use App\Order;
 use App\Tag;
 use App\User;
 use Eyrie\Database;
+use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Query;
 use Eyrie\Tests\Fixtures\StatementLog;
@@ -76,6 +77,40 @@ final class QueriesIntegrationTest extends TestCase
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('forUpdate() needs a transaction');
         $jobs($this->database)->forUpdate()->first();
+    }
+
+    public function testSharedLocksAndNoWait(): void
+    {
+        self::isSqlite() && self::markTestSkipped('SQLite locks the whole database');
+        $other = self::database();
+        $jobs = static fn (Database $db): Query => $db->from(User::class)->include(static fn (User $u) => $u->country)->orderBy(static fn (User $u) => $u->id)->take(2);
+        $this->database->transaction(static function (Database $db) use ($jobs, $other): void {
+            self::assertSame([1, 2], array_column($jobs($db)->forShare()->toList(), 'id'));
+            $other->transaction(static function (Database $o) use ($jobs): void {
+                self::assertSame([1, 2], array_column($jobs($o)->forShare(noWait: true)->toList(), 'id'), 'the lock is shared');
+                try {
+                    $o->transaction(static fn (Database $n) => $jobs($n)->forUpdate(noWait: true)->toList());
+                    self::fail('the rows are share-locked');
+                } catch (LockNotAvailableException $e) {
+                    self::assertInstanceOf(\PDOException::class, $e);
+                }
+                self::assertGreaterThanOrEqual(4, $o->from(User::class)->count(), 'the outer transaction goes on');
+            });
+        });
+        $this->database->transaction(static function (Database $db) use ($jobs, $other): void {
+            self::assertSame([1, 2], array_column($jobs($db)->forUpdate()->toList(), 'id'));
+            self::assertSame([3, 4], $other->transaction(static fn (Database $o) => array_column($jobs($o)->forShare(skipLocked: true)->toList(), 'id')));
+        });
+
+        try {
+            $jobs($this->database)->forShare(skipLocked: true, noWait: true);
+            self::fail('skipLocked and noWait contradict each other');
+        } catch (\LogicException $e) {
+            self::assertSame('forShare() takes skipLocked or noWait, not both', $e->getMessage());
+        }
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('forShare() needs a transaction');
+        $jobs($this->database)->forShare()->first();
     }
 
     public function testDistinctResults(): void

@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: f14f8f168834
+source_blob: 366727701d08
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -333,6 +333,21 @@ foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) 
 $db->transaction(function (Database $db) {
     $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
     // ...
+});
+```
+
+`forShare()` sperrt die Zeilen ebenfalls, teilt die Sperre aber mit den anderen Lesern: Sie können die Zeilen weiterhin lesen und gemeinsam sperren, nur eine Änderung oder `forUpdate()` wartet. So bleiben Zeilen unverändert, solange sich die Transaktion auf sie stützt, etwa der Bestand der Produkte einer Bestellung.
+
+Mit `noWait: true` wirft eine Zeile, die eine andere Transaktion gesperrt hat, sofort eine `LockNotAvailableException`, statt zu warten. PostgreSQL bricht dann die Transaktion ab, MySQL und MariaDB nicht: Führen Sie die Abfrage in einer verschachtelten Transaktion aus, deren Savepoint zurückgesetzt wird, um auf allen Datenbanken gleich weiterzumachen:
+
+```php
+$db->transaction(function (Database $db) use ($id) {
+    try {
+        $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
+    } catch (LockNotAvailableException) {
+        // ein anderer Benutzer bearbeitet dieses Konto
+    }
+    // die Transaktion geht weiter
 });
 ```
 

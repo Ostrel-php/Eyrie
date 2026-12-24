@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: f14f8f168834
+source_blob: 366727701d08
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -333,6 +333,21 @@ foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) 
 $db->transaction(function (Database $db) {
     $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
     // ...
+});
+```
+
+Anche `forShare()` blocca le righe, ma condivide il blocco con gli altri lettori: possono ancora leggere le righe e bloccarle in modo condiviso, e solo una modifica o `forUpdate()` attendono. Le righe restano invariate finché la transazione si basa su di esse, come la giacenza dei prodotti di un ordine.
+
+Con `noWait: true`, una riga bloccata da un'altra transazione solleva subito una `LockNotAvailableException`, invece di attendere. PostgreSQL annulla allora la transazione, MySQL e MariaDB no: eseguite la query in una transazione annidata, il cui savepoint viene annullato, per proseguire allo stesso modo su tutti i database:
+
+```php
+$db->transaction(function (Database $db) use ($id) {
+    try {
+        $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
+    } catch (LockNotAvailableException) {
+        // un altro utente sta modificando questo conto
+    }
+    // la transazione prosegue
 });
 ```
 

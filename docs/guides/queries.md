@@ -335,4 +335,19 @@ $db->transaction(function (Database $db) {
 });
 ```
 
+`forShare()` locks the rows as well, but shares the lock with the other readers: they can still read and share-lock the rows, and only a change or `forUpdate()` waits. It keeps rows unchanged while the transaction relies on them, such as the stock of the products of an order.
+
+With `noWait: true`, a row that another transaction locked throws a `LockNotAvailableException` at once, instead of waiting. PostgreSQL then aborts the transaction, MySQL and MariaDB do not: run the query in a nested transaction, whose savepoint is rolled back, to go on in the same way on all of them:
+
+```php
+$db->transaction(function (Database $db) use ($id) {
+    try {
+        $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
+    } catch (LockNotAvailableException) {
+        // another user is editing this account
+    }
+    // the transaction goes on
+});
+```
+
 [rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

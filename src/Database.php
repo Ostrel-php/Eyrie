@@ -12,6 +12,7 @@ namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -649,7 +650,7 @@ final class Database
         } catch (\PDOException $e) {
             $this->state->suspect = true;
             $this->state->isCancelled = 0 < $this->state->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
-            throw $e;
+            throw $this->dialect->lockNotAvailable($e, $sql) ? new LockNotAvailableException($e) : $e;
         }
         $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);
 
