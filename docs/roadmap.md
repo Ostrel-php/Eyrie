@@ -169,9 +169,26 @@ See [ADR 0024](adr/0024-mysql.md):
 - [x] Triggers, functions and procedures
 - [x] The integration tests on the four databases in CI
 
-## Next version
+## Version 0.12.0: upsert, filters and a stable API
 
 - [x] Pages by cursor without Ostrel: `Query::page()` ([ADR 0019](adr/0019-streaming-locks-and-subqueries.md))
+
+See [ADR 0026](adr/0026-upsert.md):
+
+- [ ] `upsert()`, by the primary key or a `#[Unique]`, on the four databases
+- [ ] `insertMissing()`, which leaves the existing rows unchanged
+
+See [ADR 0027](adr/0027-query-filters.md):
+
+- [ ] `filtered()` and `unfiltered()`: a `Database` whose queries add the conditions of filters, such as a tenant
+- [ ] The connection state shared by a `Database` and its filtered copies
+- [ ] Guides: conditions written once, filters in Symfony and Laravel, row-level security of PostgreSQL
+
+Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
+
+- [ ] The backward compatibility check finds the classes of Rector and PHPStan, and blocks the CI
+- [ ] Review of the public API: what stays public, what becomes `@internal`
+- [ ] `LambdaCompiler` takes an interface instead of a SQL `Dialect`, so that the document mapper of 1.1.0 breaks nothing ([ADR 0025](adr/0025-document-mapper.md))
 
 ## Version 1.0.0
 
@@ -184,8 +201,8 @@ See [ADR 0024](adr/0024-mysql.md):
 - Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure. PHPStan reports them, PHP-CS-Fixer and Rector separate them ([ADR 0020](adr/0020-code-tools.md))
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
 
-## Later
+## Version 1.1.0: document mapper
 
-- A document mapper (ODM) for MongoDB
+- [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates

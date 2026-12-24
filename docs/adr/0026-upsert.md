@@ -1,7 +1,8 @@
 # ADR 0026: Insert or update (upsert)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
+- **Version:** 0.12.0
 
 ## Context
 
@@ -50,7 +51,7 @@ $db->from(Product::class)->upsert(fn (Product $p) => $p->sku, $rows);
 - **For:** nothing to maintain.
 - **Against:** three syntaxes to write, no keys assigned, the conversion of values done by hand.
 
-## Proposed decision
+## Decision
 
 Option A.
 
