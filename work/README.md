@@ -84,7 +84,7 @@ make test-mariadb                 # MARIADB_VERSION=10.11, 11.4, 11.8 ou 12.3
 2. `work/scripts/publish.sh x.y.z HEAD notes` affiche les notes, sans rien envoyer.
 3. `work/scripts/publish.sh x.y.z HEAD` pousse `main`, attend la CI, puis crée le tag et la release. Packagist suit le tag.
 4. Si la recette Flex change : `make recipe`, puis copier `var/recipes` dans le dépôt `Ostrel-php/eyrie-recipes`.
-5. Essayer la version publiée dans une application Symfony neuve : `work/scripts/check-release.sh`, écrit pour la 0.11 (version à adapter), après `make test-mysql` et `make test-mariadb`, qui démarrent les serveurs :
+5. Essayer la version publiée dans une application Symfony neuve : `work/scripts/check-release.sh`, dont la version est en tête du fichier, après `make test-mysql` et `make test-mariadb`, qui démarrent les serveurs :
 
 ```bash
 docker compose cp work/scripts/check-release.sh fpm:/tmp/check.sh
