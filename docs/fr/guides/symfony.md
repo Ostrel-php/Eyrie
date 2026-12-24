@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Utiliser Eyrie dans une application Symfony, avec le préchauffage du cache, une commande de lint et un panneau du profiler.
-source_blob: ec5c443cb7fd
+source_blob: 6d8ec5825c91
 ---
 
 Eyrie fournit un bundle Symfony, pour Symfony 8.2 et versions ultérieures.
@@ -84,7 +84,7 @@ Le service ne conserve aucun état lié à une requête : il peut être utilisé
 
 ## Filtrer selon l'utilisateur courant
 
-Un [filtre](queries.md#filtres-pour-toutes-les-requêtes) dépend de la requête HTTP : construisez la base de données filtrée quand vous en avez besoin, à partir de l'utilisateur courant, au lieu de la stocker dans un service.
+Le [tenant](queries.md#soft-delete-et-tenants) et les [filtres](queries.md#filtres-pour-toutes-les-requêtes) dépendent de la requête HTTP : construisez la base de données de la requête HTTP quand vous en avez besoin, à partir de l'utilisateur courant, au lieu de la stocker dans un service.
 
 ```php
 use Eyrie\Database;
@@ -100,7 +100,7 @@ final readonly class TenantDatabase
     {
         $user = $this->security->getUser() ?? throw new \LogicException('No user is logged in');
 
-        return $this->db->filtered(new TenantFilter($user->tenant));
+        return $this->db->forTenant($user->tenant);
     }
 }
 ```

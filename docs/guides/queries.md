@@ -204,32 +204,80 @@ $query = $db->from(User::class)
 
 The path is checked against the mapping, and can follow many-to-one relations. The value is always sent as a parameter. Operators: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` and `contains`.
 
+## Soft delete and tenants
+
+Two attributes hide rows from every query of an entity, in the joins and the subqueries too, and check the writes.
+
+```php
+use Eyrie\Mapping\SoftDelete;
+use Eyrie\Mapping\Tenant;
+
+#[Entity(table: 'invoices')]
+final class Invoice
+{
+    #[Tenant]
+    public Customer $tenant;                         // or a column: public int $tenantId
+
+    #[SoftDelete]
+    public ?\DateTimeImmutable $deletedAt = null;
+    // ...
+}
+```
+
+**Soft delete.** The rows whose date of deletion is set are left out of the queries of the entity, the collections loaded by `include()`, and `array_any()`, `array_all()` and `count()` on a collection. An entity reached by a many-to-one relation is still read when it is deleted: the invoice of a deleted customer keeps its customer.
+
+```php
+$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
+$db->restore($invoice);
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
+$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
+$db->from(Invoice::class)->onlyDeleted()->toList();
+```
+
+`delete()` still deletes the row.
+
+**Tenants.** A query or a write on an entity with a `#[Tenant]` needs the tenant of the request, and throws without it:
+
+```php
+$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
+$db->allTenants();                   // every tenant: administration, commands
+```
+
+- The condition is added to the queries of the entity, its collections and subqueries, and to the joins that reach it.
+- `insert()` gives the tenant to an entity whose property is not initialized, and refuses an entity of another tenant.
+- `update()`, `delete()` and `softDelete()` of an entity only change a row of the tenant: otherwise they throw a `StaleEntityException`.
+- The key of `upsert()` must contain the tenant property.
+- `forTenant()` returns a copy of the database, like `filtered()`: create it for each request.
+
+A `#[Unique]` of the entity should contain the tenant: `eyrie:schema:check` warns about one that does not, since two tenants could not have the same value.
+
 ## Filters for every query
 
-A condition that every query of an entity must have, such as the tenant of an application shared by several customers, is written once in a filter:
+For other conditions that every query of an entity must have, write a filter:
 
 ```php
 use Eyrie\Filter;
 
-final readonly class TenantFilter implements Filter
+final readonly class RegionFilter implements Filter
 {
-    public function __construct(private Tenant $tenant)
+    public function __construct(private Region $region)
     {
     }
 
     public function condition(string $class): ?\Closure
     {
         return match ($class) {
-            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
-            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            Invoice::class => fn(Invoice $i) => $i->region === $this->region,
+            Customer::class => fn(Customer $c) => $c->region === $this->region,
             default => null,
         };
     }
 }
 
-$db = $db->filtered(new TenantFilter($tenant));
-$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
-$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->toList();                         // WHERE t0."region_id" = ?
+$db->unfiltered(RegionFilter::class)->from(Invoice::class);  // without it
 ```
 
 `filtered()` returns a copy of the database: the one given is unchanged, and the copy shares its connection and its transaction. Create it for each request, from the current user: a filter kept in a shared service would pass to the next request in worker mode. The [Symfony](symfony.md#filtering-by-the-current-user) and [Laravel](laravel.md#filtering-by-the-current-user) guides show where.
@@ -239,11 +287,9 @@ The conditions are added to the queries of the entity, their aggregates, pages a
 - `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the objects given;
 - `reference()`, `call()` and raw SQL.
 
-A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws: the condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`.
+A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws: the condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`. The attributes of [soft delete and tenants](#soft-delete-and-tenants) do not have this limit.
 
 On PostgreSQL, [row-level security][rls] checks a condition in the database itself, for raw SQL and the other clients too.
-
-A filter also hides the rows marked as deleted. `delete()` still deletes them: write the date of deletion yourself, with `update()`.
 
 A condition that is not a matter of security can also be written once and given to `where()`:
 

@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: 722604c5b0e8
+source_blob: f14f8f168834
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -205,32 +205,80 @@ $query = $db->from(User::class)
 
 Le chemin est vérifié par rapport au mapping, et peut suivre les relations many-to-one. La valeur est toujours envoyée comme paramètre. Opérateurs : `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` et `contains`.
 
+## Soft delete et tenants
+
+Deux attributs masquent des lignes dans toutes les requêtes d'une entité, dans les jointures et les sous-requêtes aussi, et vérifient les écritures.
+
+```php
+use Eyrie\Mapping\SoftDelete;
+use Eyrie\Mapping\Tenant;
+
+#[Entity(table: 'invoices')]
+final class Invoice
+{
+    #[Tenant]
+    public Customer $tenant;                         // or a column: public int $tenantId
+
+    #[SoftDelete]
+    public ?\DateTimeImmutable $deletedAt = null;
+    // ...
+}
+```
+
+**Soft delete.** Les lignes dont la date de suppression est renseignée sont exclues des requêtes de l'entité, des collections chargées par `include()`, et de `array_any()`, `array_all()` et `count()` sur une collection. Une entité atteinte par une relation many-to-one est toujours lue lorsqu'elle est supprimée : la facture d'un client supprimé garde son client.
+
+```php
+$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
+$db->restore($invoice);
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
+$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
+$db->from(Invoice::class)->onlyDeleted()->toList();
+```
+
+`delete()` supprime toujours la ligne.
+
+**Tenants.** Une requête ou une écriture sur une entité avec un `#[Tenant]` a besoin du tenant de la requête HTTP, et lève une exception sans lui :
+
+```php
+$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
+$db->allTenants();                   // every tenant: administration, commands
+```
+
+- La condition est ajoutée aux requêtes de l'entité, à ses collections et sous-requêtes, et aux jointures qui l'atteignent.
+- `insert()` donne le tenant à une entité dont la propriété n'est pas initialisée, et refuse une entité d'un autre tenant.
+- `update()`, `delete()` et `softDelete()` d'une entité ne modifient qu'une ligne du tenant : sinon ils lèvent une `StaleEntityException`.
+- La clé de `upsert()` doit contenir la propriété du tenant.
+- `forTenant()` retourne une copie de la base de données, comme `filtered()` : créez-la pour chaque requête HTTP.
+
+Un `#[Unique]` de l'entité devrait contenir le tenant : `eyrie:schema:check` signale celui qui ne le contient pas, puisque deux tenants ne pourraient pas avoir la même valeur.
+
 ## Filtres pour toutes les requêtes
 
-Une condition que toutes les requêtes d'une entité doivent avoir, comme le tenant d'une application partagée par plusieurs clients, s'écrit une seule fois dans un filtre :
+Pour les autres conditions que toutes les requêtes d'une entité doivent avoir, écrivez un filtre :
 
 ```php
 use Eyrie\Filter;
 
-final readonly class TenantFilter implements Filter
+final readonly class RegionFilter implements Filter
 {
-    public function __construct(private Tenant $tenant)
+    public function __construct(private Region $region)
     {
     }
 
     public function condition(string $class): ?\Closure
     {
         return match ($class) {
-            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
-            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            Invoice::class => fn(Invoice $i) => $i->region === $this->region,
+            Customer::class => fn(Customer $c) => $c->region === $this->region,
             default => null,
         };
     }
 }
 
-$db = $db->filtered(new TenantFilter($tenant));
-$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
-$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->toList();                         // WHERE t0."region_id" = ?
+$db->unfiltered(RegionFilter::class)->from(Invoice::class);  // without it
 ```
 
 `filtered()` retourne une copie de la base de données : celle donnée est inchangée, et la copie partage sa connexion et sa transaction. Créez-la pour chaque requête HTTP, à partir de l'utilisateur courant : un filtre conservé dans un service partagé passerait à la requête HTTP suivante en mode worker. Les guides [Symfony](symfony.md#filtrer-selon-lutilisateur-courant) et [Laravel](laravel.md#filtrer-selon-lutilisateur-courant) montrent où.
@@ -240,11 +288,9 @@ Les conditions sont ajoutées aux requêtes de l'entité, à leurs agrégats, pa
 - aux `insert()`, `update()`, `delete()` et `upsert()` d'entités, qui écrivent les objets donnés ;
 - à `reference()`, `call()` et au SQL brut.
 
-Une requête qui lit une entité filtrée par une relation vers une entité, dans une condition, une projection, un tri ou `include()`, ou par `array_any()` sur une collection, lève une exception : la condition ne peut pas encore y être ajoutée, et la requête renverrait des lignes que le filtre cache. Interrogez l'entité filtrée elle-même, ou retirez le filtre avec `unfiltered()`.
+Une requête qui lit une entité filtrée par une relation vers une entité, dans une condition, une projection, un tri ou `include()`, ou par `array_any()` sur une collection, lève une exception : la condition ne peut pas encore y être ajoutée, et la requête renverrait des lignes que le filtre cache. Interrogez l'entité filtrée elle-même, ou retirez le filtre avec `unfiltered()`. Les attributs de [soft delete et tenants](#soft-delete-et-tenants) n'ont pas cette limite.
 
 Sur PostgreSQL, la [row-level security][rls] vérifie une condition dans la base de données elle-même, pour le SQL brut et les autres clients aussi.
-
-Un filtre masque aussi les lignes marquées comme supprimées. `delete()` les supprime toujours : écrivez vous-même la date de suppression, avec `update()`.
 
 Une condition qui n'est pas une question de sécurité peut aussi s'écrire une seule fois et être donnée à `where()` :
 

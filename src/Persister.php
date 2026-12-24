@@ -41,6 +41,7 @@ final readonly class Persister
             $batch = $columns = [];
             $meta = Metadata::for($group[0]::class);
             foreach ($group as $entity) {
+                $this->checkTenant($entity, $meta);
                 if (null !== $meta->version && !\array_key_exists($meta->version, Hydrator::values($entity))) {
                     Hydrator::assign($entity, $meta->version, 1);
                 }
@@ -80,6 +81,7 @@ final readonly class Persister
         foreach ($this->sort($entities) as $group) {
             $batch = $columns = [];
             foreach ($group as $entity) {
+                $this->checkTenant($entity, $meta);
                 $row = $this->row($entity, $meta);
                 $key = self::uniqueValue($row, $unique['columns'], $meta);
                 if (isset($seen[$key])) {
@@ -117,6 +119,10 @@ final readonly class Persister
 
             return $columns;
         };
+        $tenant = $meta->tenantColumn();
+        if (null !== $tenant && !\in_array($tenant, $columns, true)) {
+            throw new \LogicException("The key of an upsert of {$meta->class} must contain its #[Tenant], so that the row of another tenant is never updated");
+        }
         $unique = array_find($keys, static fn (array $key) => $sorted($key['columns']) === $sorted($columns))
             ?? throw new \LogicException(\sprintf('%s is neither the primary key nor a #[Unique] of %s: the database could not find the row by it', implode(', ', array_map(static fn (array $path) => '$'.implode('->', $path), $paths)), $meta->class));
         if ($this->db->dialect instanceof Mysql) {
@@ -427,6 +433,7 @@ final readonly class Persister
     public function update(object $entity, ?array $columns = null): int
     {
         $meta = Metadata::for($entity::class);
+        $this->checkTenant($entity, $meta, assign: false);
         $row = $this->row($entity, $meta);
         $row = array_diff_key($row, array_flip($meta->keyColumns()));
         if (null !== $columns) {
@@ -456,10 +463,10 @@ final readonly class Persister
             $updated = \count($rows);
             $this->assign($entity, $meta, $rows[0] ?? []);
         }
+        if (0 === $updated && (null !== $version || $this->tenanted($meta))) {
+            throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
+        }
         if (null !== $version) {
-            if (0 === $updated) {
-                throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
-            }
             Hydrator::assign($entity, $version['property'], $version['value'] + 1);
         }
 
@@ -474,7 +481,7 @@ final readonly class Persister
         [$where, $params] = $this->identity($entity, $meta, $version);
         $deleted = $this->db->execute(\sprintf('DELETE FROM "%s" WHERE %s', $meta->table, $where), $params);
 
-        return 0 < $deleted || null === $version ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
+        return 0 < $deleted || (null === $version && !$this->tenanted($meta)) ? $deleted : throw new StaleEntityException($entity, implode(', ', self::key($entity, $this->db->dialect)));
     }
 
     /**
@@ -552,6 +559,10 @@ final readonly class Persister
     {
         $where = implode(' AND ', array_map(static fn (string $column) => "\"$column\" = ?", $meta->keyColumns()));
         $key = self::key($entity, $this->db->dialect);
+        if ($this->tenanted($meta)) {
+            $where .= \sprintf(' AND "%s" = ?', $meta->tenantColumn());
+            $key[] = $this->db->tenant($meta->class)['value'] ?? throw new \LogicException('A tenant has a value');
+        }
 
         return null === $version ? [$where, $key] : [$where.\sprintf(' AND "%s" = ?', $version['column']), [...$key, $version['value']]];
     }
@@ -580,6 +591,43 @@ final readonly class Persister
         $meta = Metadata::for($entity::class);
 
         return self::key($entity, $this->db->dialect)[(int) array_search($meta->id, $meta->keys, true)]; // Metadata::$id refuses a composite key
+    }
+
+    /** Whether the writes of an entity are limited to the rows of a tenant: it has a #[Tenant], and forTenant() was used. */
+    private function tenanted(Metadata $meta): bool
+    {
+        return null !== $meta->tenant && null !== $this->db->tenant($meta->class)['value'];
+    }
+
+    /**
+     * Refuses an entity of another tenant than the one of the database.
+     *
+     * @param bool $assign gives the tenant to an entity that has none: on insert
+     */
+    private function checkTenant(object $entity, Metadata $meta, bool $assign = true): void
+    {
+        if (null === $meta->tenant) {
+            return;
+        }
+        ['value' => $value, 'entity' => $tenant] = $this->db->tenant($meta->class);
+        if (null === $value) {
+            return;
+        }
+        $property = $meta->tenant;
+        $relation = $meta->relations[$property] ?? null;
+        if (!\array_key_exists($property, Hydrator::values($entity))) {
+            if (!$assign) {
+                return; // the condition of the write keeps it to the rows of the tenant
+            }
+            Hydrator::assign($entity, $property, null === $relation ? $value : ($tenant ?? $this->db->reference($relation['target'], $value)));
+
+            return;
+        }
+        $current = Hydrator::read($entity, $property);
+        $current = \is_object($current) && null !== $relation ? self::key($current, $this->db->dialect)[0] : $this->db->dialect->value($current, $meta->fields[$property]['sqlType'] ?? null);
+        if (!\is_scalar($current) || (string) $current !== (string) $value) {
+            throw new \LogicException(\sprintf('%s belongs to another tenant than the one of the database (%s)', $meta->class, $value));
+        }
     }
 
     /**

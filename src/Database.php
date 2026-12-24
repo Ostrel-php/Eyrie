@@ -51,8 +51,10 @@ final class Database
     /** @internal */
     public readonly Dialect $dialect;
     /** @internal */
-    public readonly Renderer $renderer;
-    private readonly Persister $persister;
+    public private(set) Renderer $renderer;
+    private Persister $persister;
+    /** @var array{value: int|string|null, entity: ?object}|null the tenant of forTenant(), a null value for allTenants() */
+    private ?array $tenant = null;
     /** @var array<int, bool> options of every statement */
     private array $statementOptions;
 
@@ -78,7 +80,7 @@ final class Database
             $this->dialect->connect($pdo, opened: false);
         }
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload, $this->dialect);
-        $this->renderer = new Renderer($this->dialect);
+        $this->renderer = new Renderer($this->dialect, $this->tenantValue(...));
         $this->persister = new Persister($this);
     }
 
@@ -128,7 +130,7 @@ final class Database
      */
     public function filtered(Filter ...$filters): self
     {
-        $db = clone $this;
+        $db = $this->copy();
         $db->filters = [...$this->filters, ...array_values($filters)];
 
         return $db;
@@ -141,8 +143,59 @@ final class Database
      */
     public function unfiltered(string ...$classes): self
     {
-        $db = clone $this;
+        $db = $this->copy();
         $db->filters = array_values(array_filter($this->filters, static fn (Filter $filter) => !array_any($classes, static fn (string $class) => $filter instanceof $class)));
+
+        return $db;
+    }
+
+    /**
+     * A copy whose queries and writes of the entities with a #[Tenant] only see the rows of this tenant: an entity, or the
+     * value of the column. It shares the connection and its transaction; this one is unchanged.
+     */
+    public function forTenant(int|string|object $tenant): self
+    {
+        $db = $this->copy();
+        $db->tenant = \is_object($tenant)
+            ? ['value' => Persister::key($tenant, $this->dialect)[0], 'entity' => $tenant]
+            : ['value' => $tenant, 'entity' => null];
+
+        return $db;
+    }
+
+    /** A copy that reads and writes the rows of every tenant, for administration and commands. */
+    public function allTenants(): self
+    {
+        $db = $this->copy();
+        $db->tenant = ['value' => null, 'entity' => null];
+
+        return $db;
+    }
+
+    /**
+     * The tenant of the rows of an entity with a #[Tenant]: null for all of them.
+     *
+     * @return array{value: int|string|null, entity: ?object}
+     *
+     * @internal
+     */
+    public function tenant(string $class): array
+    {
+        return $this->tenant ?? throw new \LogicException("$class has a #[Tenant]: choose it with forTenant(), or read every tenant with allTenants()");
+    }
+
+    /** @internal see Renderer */
+    public function tenantValue(string $class): int|string|null
+    {
+        return $this->tenant($class)['value'];
+    }
+
+    /** A copy with its own renderer and persister, which read the tenant of the copy. */
+    private function copy(): self
+    {
+        $db = clone $this;
+        $db->renderer = new Renderer($db->dialect, $db->tenantValue(...));
+        $db->persister = new Persister($db);
 
         return $db;
     }
@@ -291,6 +344,43 @@ final class Database
     {
         foreach (array_merge(...array_reverse($this->persister->sort($entities))) as $entity) {
             $this->persister->delete($entity);
+        }
+    }
+
+    /**
+     * Marks entities with a #[SoftDelete] as deleted now, by primary key: the queries leave them out from then on.
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     */
+    public function softDelete(object ...$entities): void
+    {
+        $this->writeDeletion($entities, new \DateTimeImmutable());
+    }
+
+    /**
+     * Restores entities marked as deleted by softDelete().
+     *
+     * @throws StaleEntityException when an entity with a #[Version] was changed since it was loaded
+     */
+    public function restore(object ...$entities): void
+    {
+        $this->writeDeletion($entities, null);
+    }
+
+    /** @param array<object> $entities */
+    private function writeDeletion(array $entities, ?\DateTimeImmutable $at): void
+    {
+        foreach ($entities as $entity) {
+            $meta = Metadata::for($entity::class);
+            $property = $meta->softDelete ?? throw new \LogicException("{$meta->class} has no #[SoftDelete]: delete() deletes it");
+            $previous = Hydrator::values($entity)[$property] ?? null;
+            Hydrator::assign($entity, $property, $at);
+            try {
+                $this->persister->update($entity, [$meta->fields[$property]['column']]);
+            } catch (\Throwable $e) {
+                Hydrator::assign($entity, $property, $previous);
+                throw $e;
+            }
         }
     }
 

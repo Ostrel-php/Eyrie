@@ -44,7 +44,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
  * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'tenant', 1: string, 2: class-string}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -74,6 +74,8 @@ class SqlTranslator
     private array $scopes;
     /** @var array<class-string, true> the entities read through a join or a subquery */
     private array $reached = [];
+    /** @var array<string, class-string> the entity of each join, by its SQL */
+    private array $joined = [];
 
     /** @param Metadata|array<int|string, array{sql: string, type: ?string}> $root the entity received by the closure, or the results() of groupBy() */
     public function __construct(Metadata|array $root)
@@ -121,6 +123,38 @@ class SqlTranslator
     public function reached(): array
     {
         return array_keys($this->reached);
+    }
+
+    /** @return array<string, class-string> the entity of each join, by its SQL: see Query, which adds the tenant to it */
+    public function joined(): array
+    {
+        return $this->joined;
+    }
+
+    /**
+     * The conditions of #[SoftDelete] and #[Tenant] on the rows of an entity read from an alias.
+     *
+     * @param bool|null $deleted false: the rows not deleted, true: the deleted ones, null: both
+     *
+     * @return Parts
+     */
+    public static function hidden(Metadata $meta, string $alias, ?bool $deleted = false): array
+    {
+        $conditions = [];
+        $column = $meta->softDeleteColumn();
+        if (null !== $column && null !== $deleted) {
+            $conditions[] = "$alias.\"$column\" IS ".($deleted ? 'NOT NULL' : 'NULL');
+        }
+        $tenant = $meta->tenantColumn();
+        if (null !== $tenant) {
+            $conditions[] = ['tenant', "$alias.\"$tenant\"", $meta->class];
+        }
+        $parts = [];
+        foreach ($conditions as $i => $condition) {
+            $parts = self::merge($parts, 0 === $i ? '' : ' AND ', [$condition]);
+        }
+
+        return $parts;
     }
 
     /** @return list<string> the LEFT JOINs needed by the translated closures, to add to the query */
@@ -595,6 +629,7 @@ class SqlTranslator
             [$alias, $sql] = self::join($alias, $meta, $property, $relation);
             $scope->joins[$alias] ??= $sql;
             $this->reached[$relation['target']] = true;
+            $this->joined[$sql] = $relation['target'];
             $meta = Metadata::for($relation['target']);
         }
 
@@ -641,6 +676,7 @@ class SqlTranslator
             [$joined, $sql] = self::join($alias, $meta, $property, $relation);
             $this->scopes[$n->scope]->joins[$joined] ??= $sql;
             $this->reached[$relation['target']] = true;
+            $this->joined[$sql] = $relation['target'];
             $alias = $joined;
             $columns = Metadata::for($relation['target'])->keyColumns();
         } elseif (null === $columns) {
@@ -750,6 +786,7 @@ class SqlTranslator
             [$alias, $sql] = self::join($alias, $meta, $property, $this->toOne($meta, $property));
             $scope->joins[$alias] ??= $sql;
             $this->reached[$meta->relation($property)['target']] = true;
+            $this->joined[$sql] = $meta->relation($property)['target'];
             $columns = Metadata::for($meta->relation($property)['target'])->keyColumns();
         } elseif ('field' !== $kind && 'many-to-one' !== $kind) {
             throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
@@ -796,10 +833,11 @@ class SqlTranslator
         array_pop($this->scopes);
 
         [$key, $join] = self::owner($alias, $relation);
-        $table = null !== $link && $scope->linked
+        $native = self::hidden($target, $alias);
+        $table = null !== $link && $scope->linked && [] === $native
             ? \sprintf('"%s" %s_link', $link['table'], $alias)
             : \sprintf('"%s" %s%s', $target->table, $alias, $join.implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)));
-        $from = \sprintf('FROM %s WHERE %s', $table, self::pairs($key, self::names($owner, $meta->keyColumns())));
+        $from = self::merge(\sprintf('FROM %s WHERE %s', $table, self::pairs($key, self::names($owner, $meta->keyColumns()))), [] === $native ? '' : ' AND ', $native);
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1 ', $from, [] === $predicate ? '' : ' AND ', $predicate, ')'),
@@ -821,6 +859,10 @@ class SqlTranslator
         $where = [];
         foreach ($n->conditions as $condition) {
             $where = self::merge($where, [] === $where ? ' WHERE ' : ' AND ', $this->predicate($condition->body));
+        }
+        $native = self::hidden($scope->meta(), $scope->alias);
+        if ([] !== $native) {
+            $where = self::merge($where, [] === $where ? ' WHERE ' : ' AND ', $native);
         }
         $value = null === $n->selector ? [] : $this->expression($n->selector->body);
         array_pop($this->scopes);

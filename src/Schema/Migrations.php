@@ -161,6 +161,16 @@ final readonly class Migrations
     }
 
     /**
+     * The mapping choices to review, such as a unique key without the tenant of its entity.
+     *
+     * @return list<string>
+     */
+    public function warnings(): array
+    {
+        return array_merge(...array_values(array_map(static fn (Table $table) => $table->warnings, $this->expected())));
+    }
+
+    /**
      * What the database lacks for the entities to work, as SQL statements: empty when it matches. A column without a
      * property is not reported, unlike in generate().
      *

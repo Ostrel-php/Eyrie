@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: 722604c5b0e8
+source_blob: f14f8f168834
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -205,32 +205,80 @@ $query = $db->from(User::class)
 
 Der Pfad wird anhand des Mappings geprüft und kann Many-to-One-Relationen folgen. Der Wert wird immer als Parameter gesendet. Operatoren: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` und `contains`.
 
+## Soft Delete und Mandanten
+
+Zwei Attribute blenden Zeilen in jeder Abfrage einer Entität aus, auch in den Joins und Unterabfragen, und prüfen die Schreibvorgänge.
+
+```php
+use Eyrie\Mapping\SoftDelete;
+use Eyrie\Mapping\Tenant;
+
+#[Entity(table: 'invoices')]
+final class Invoice
+{
+    #[Tenant]
+    public Customer $tenant;                         // or a column: public int $tenantId
+
+    #[SoftDelete]
+    public ?\DateTimeImmutable $deletedAt = null;
+    // ...
+}
+```
+
+**Soft Delete.** Die Zeilen, deren Löschdatum gesetzt ist, werden in den Abfragen der Entität, in den von `include()` geladenen Collections sowie in `array_any()`, `array_all()` und `count()` auf einer Collection ausgelassen. Eine über eine Many-to-One-Relation erreichte Entität wird weiterhin gelesen, wenn sie gelöscht ist: Die Rechnung eines gelöschten Kunden behält ihren Kunden.
+
+```php
+$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
+$db->restore($invoice);
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
+$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
+$db->from(Invoice::class)->onlyDeleted()->toList();
+```
+
+`delete()` löscht die Zeile weiterhin.
+
+**Mandanten.** Eine Abfrage oder ein Schreibvorgang auf einer Entität mit einem `#[Tenant]` braucht den Mandanten der Anfrage und wirft ohne ihn eine Exception:
+
+```php
+$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
+$db->allTenants();                   // every tenant: administration, commands
+```
+
+- Die Bedingung wird zu den Abfragen der Entität, ihren Collections und Unterabfragen sowie zu den Joins hinzugefügt, die sie erreichen.
+- `insert()` gibt einer Entität, deren Eigenschaft nicht initialisiert ist, den Mandanten und lehnt eine Entität eines anderen Mandanten ab.
+- `update()`, `delete()` und `softDelete()` einer Entität ändern nur eine Zeile des Mandanten: Andernfalls werfen sie eine `StaleEntityException`.
+- Der Schlüssel von `upsert()` muss die Mandanten-Eigenschaft enthalten.
+- `forTenant()` gibt eine Kopie der Datenbank zurück, wie `filtered()`: Erstelle sie für jede Anfrage.
+
+Ein `#[Unique]` der Entität sollte den Mandanten enthalten: `eyrie:schema:check` warnt vor einem, der ihn nicht enthält, da zwei Mandanten nicht denselben Wert haben könnten.
+
 ## Filter für jede Abfrage
 
-Eine Bedingung, die jede Abfrage einer Entität haben muss, etwa der Mandant einer Anwendung, die sich mehrere Kunden teilen, wird einmal in einem Filter geschrieben:
+Für andere Bedingungen, die jede Abfrage einer Entität haben muss, schreibe einen Filter:
 
 ```php
 use Eyrie\Filter;
 
-final readonly class TenantFilter implements Filter
+final readonly class RegionFilter implements Filter
 {
-    public function __construct(private Tenant $tenant)
+    public function __construct(private Region $region)
     {
     }
 
     public function condition(string $class): ?\Closure
     {
         return match ($class) {
-            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
-            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            Invoice::class => fn(Invoice $i) => $i->region === $this->region,
+            Customer::class => fn(Customer $c) => $c->region === $this->region,
             default => null,
         };
     }
 }
 
-$db = $db->filtered(new TenantFilter($tenant));
-$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
-$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->toList();                         // WHERE t0."region_id" = ?
+$db->unfiltered(RegionFilter::class)->from(Invoice::class);  // without it
 ```
 
 `filtered()` gibt eine Kopie der Datenbank zurück: Die übergebene bleibt unverändert, und die Kopie teilt ihre Verbindung und ihre Transaktion. Erstelle sie für jede Anfrage, ausgehend vom aktuellen Benutzer: Ein Filter, der in einem geteilten Service gehalten wird, würde im Worker-Modus an die nächste Anfrage weitergegeben. Die Anleitungen für [Symfony](symfony.md#nach-dem-aktuellen-benutzer-filtern) und [Laravel](laravel.md#nach-dem-aktuellen-benutzer-filtern) zeigen, wo.
@@ -240,11 +288,9 @@ Die Bedingungen werden zu den Abfragen der Entität hinzugefügt, zu ihren Aggre
 - `insert()`, `update()`, `delete()` und `upsert()` von Entitäten, die die übergebenen Objekte schreiben;
 - `reference()`, `call()` und rohem SQL.
 
-Eine Abfrage, die eine gefilterte Entität über eine Relation zu einer Entität liest, in einer Bedingung, einer Projektion, einer Sortierung oder `include()`, oder über `array_any()` auf einer Collection, wirft eine Exception: Die Bedingung kann dort noch nicht hinzugefügt werden, und die Abfrage würde Zeilen liefern, die der Filter verbirgt. Frage die gefilterte Entität selbst ab, oder entferne den Filter mit `unfiltered()`.
+Eine Abfrage, die eine gefilterte Entität über eine Relation zu einer Entität liest, in einer Bedingung, einer Projektion, einer Sortierung oder `include()`, oder über `array_any()` auf einer Collection, wirft eine Exception: Die Bedingung kann dort noch nicht hinzugefügt werden, und die Abfrage würde Zeilen liefern, die der Filter verbirgt. Frage die gefilterte Entität selbst ab, oder entferne den Filter mit `unfiltered()`. Die Attribute für [Soft Delete und Mandanten](#soft-delete-und-mandanten) haben diese Einschränkung nicht.
 
 Unter PostgreSQL prüft [Row-Level Security][rls] eine Bedingung in der Datenbank selbst, auch für rohes SQL und die anderen Clients.
-
-Ein Filter blendet auch die als gelöscht markierten Zeilen aus. `delete()` löscht sie trotzdem: Schreibe das Löschdatum selbst, mit `update()`.
 
 Eine Bedingung, die keine Frage der Sicherheit ist, kann ebenfalls einmal geschrieben und an `where()` übergeben werden:
 

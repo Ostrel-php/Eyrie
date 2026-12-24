@@ -51,7 +51,7 @@ final class UserController
 
 ## Filtering by the current user
 
-A [filter](queries.md#filters-for-every-query) depends on the request: build the filtered database when it is needed, from the current user, instead of storing it in a singleton.
+The [tenant](queries.md#soft-delete-and-tenants) and the [filters](queries.md#filters-for-every-query) depend on the request: build the database of the request when it is needed, from the current user, instead of storing it in a singleton.
 
 ```php
 use Eyrie\Database;
@@ -67,7 +67,7 @@ final readonly class TenantDatabase
     {
         $user = Auth::user() ?? throw new \LogicException('No user is logged in');
 
-        return $this->db->filtered(new TenantFilter($user->tenant));
+        return $this->db->forTenant($user->tenant);
     }
 }
 ```
