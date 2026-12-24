@@ -339,10 +339,10 @@ final class Database
      * @param \Closure(T): mixed $key         the property of the key, or an array of them for a composite key
      * @param T                  ...$entities entities of a single class
      *
-     * @throws LogicException           when the key is not a unique key of the class, when two entities have the same key, or
-     *                                  when the class has a #[Version] or a #[SoftDelete]; with a #[Tenant], when the key does
-     *                                  not contain it; on MySQL and MariaDB, when the class has another unique key
-     * @throws InvalidArgumentException when the entities are not of the same class
+     * @throws LogicException           when the key is not a unique key of the class, or when the class has a #[Version] or a
+     *                                  #[SoftDelete]; with a #[Tenant], when the key does not contain it; on MySQL and
+     *                                  MariaDB, when the class has another unique key
+     * @throws InvalidArgumentException when the entities are not of the same class, or two of them have the same key
      * @throws \PDOException            when the database refuses the statement
      */
     public function upsert(\Closure $key, object ...$entities): void
@@ -361,7 +361,7 @@ final class Database
      * @param T                  ...$entities entities of a single class
      *
      * @throws LogicException           as upsert()
-     * @throws InvalidArgumentException when the entities are not of the same class
+     * @throws InvalidArgumentException as upsert()
      * @throws \PDOException            when the database refuses the statement
      */
     public function insertMissing(\Closure $key, object ...$entities): void
@@ -660,7 +660,8 @@ final class Database
      * list of its column values, in the order of the SELECT, as PDO returns them. Filters and tenants are not applied.
      *
      * @param string      $sql    the statement, with `?` for each parameter
-     * @param list<mixed> $params the values of the parameters, converted as in the queries (dates, enums, value objects)
+     * @param list<mixed> $params the values of the parameters: int, float, bool, string, null or a Stringable object.
+     *                            A date or an enum is refused: convert it first, such as `$date->format(...)` or `$status->value`
      *
      * @return list<list<int|float|string|bool|null>>
      */

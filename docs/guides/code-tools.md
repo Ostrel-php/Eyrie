@@ -27,9 +27,19 @@ The errors of the queries then appear in the editor and in CI, without starting 
 Query closure: Expression cannot be translated to SQL: `$u->fullName()`
 ```
 
-The closures are translated by the same code as when the query runs. An entity with a wrong mapping is reported too, where a query uses it.
+The closures are translated by the same code as when the query runs. An entity with a wrong mapping, which throws `Eyrie\Exception\MappingException` at run time, is reported too, where a query uses it, with the same `Query closure:` message prefix.
 
-As for `eyrie:lint`, the closure must be written in the call, and its parameter typed with the entity: `->where(fn(User $u) => ...)`. To ignore an error, its identifier is `eyrie.untranslatable`.
+- **The entities must be autoloadable** by PHPStan: the rule reads their attributes with reflection. They are when PHPStan uses the autoloader of Composer, which is the default.
+- **As for `eyrie:lint`,** the closure must be written in the call, and its parameter typed with the entity: `->where(fn(User $u) => ...)`.
+- **The identifier** of both kinds of errors, untranslatable closures and wrong mappings, is `eyrie.untranslatable`: use it to ignore an error or in a baseline.
+
+```yaml
+# phpstan.neon
+parameters:
+    ignoreErrors:
+        - identifier: eyrie.untranslatable
+          path: src/Legacy/*
+```
 
 ## PHP-CS-Fixer
 
@@ -73,7 +83,13 @@ Rector knows the types, so only the queries of Eyrie change. Run your coding sta
 `TranslatableClosureRector` rewrites what a closure cannot translate, when there is an equivalent:
 
 ```php
-->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Eyrie\Bridge\Rector\TranslatableClosureRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
 ```
 
 | Before | After |

@@ -31,9 +31,12 @@ $users = $db->from(User::class)
 ```
 
 - **Queries are PHP:** autocompleted, refactorable and checked by static analysis, with no query language in strings.
+- **Four databases:** PostgreSQL, MySQL 8.4, MariaDB 10.11 and SQLite 3.40, or later.
 - **Fast:** each closure is translated once, then served from memory or from opcache.
-- **Explicit failures:** what cannot be translated throws, with its file and line.
+- **Explicit failures:** what cannot be translated throws, with its file and line. Nothing is evaluated in memory instead.
+- **Explicit loading:** relations are loaded only when the query asks for them, so no hidden query runs per entity (no "N+1" problem).
+- **Explicit writes:** each call writes now, several entities are written in one transaction, and `transaction()` groups your own statements.
 - **Migrations included:** SQL files generated from your entities.
 - **Runtime agnostic:** php-fpm, FrankenPHP and its worker mode.
 
-New to Eyrie? [Write a first query](getting-started.md).
+New to Eyrie? [Write a first query](getting-started.md), then read [how Eyrie works](guides/concepts.md).

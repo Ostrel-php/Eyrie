@@ -78,7 +78,7 @@ is checked against the mapping, and may go through relations to one entity.
 
 **Returns** `self<E, R>`
 
-**Throws** `MappingException`: when the path is not a property of the entity
+**Throws** `MappingException`: when the query runs, if the path is not a property of the entity
 
 ### wherePath()
 
@@ -100,7 +100,7 @@ checked against the mapping, and the value is sent as a parameter.
 
 **Throws** `InvalidArgumentException`: when the operator is unknown
 
-**Throws** `MappingException`: when the path is not a property of the entity
+**Throws** `MappingException`: when the query runs, if the path is not a property of the entity
 
 ### orderByDescending()
 

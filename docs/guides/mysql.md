@@ -8,24 +8,30 @@ Eyrie runs on MySQL 8.4 or later, and on MariaDB 10.11 or later, with the `pdo_m
 ```php
 use Eyrie\Database;
 
-$pdo = \PDO::connect('mysql:host=localhost;dbname=app;charset=utf8mb4', 'app', 'secret', [\Pdo\Mysql::ATTR_FOUND_ROWS => true]);
+$pdo = \PDO::connect('mysql:host=localhost;dbname=app;charset=utf8mb4', 'app', 'secret', [
+    \Pdo\Mysql::ATTR_FOUND_ROWS => true,
+    \Pdo\Mysql::ATTR_MULTI_STATEMENTS => false,
+]);
 $db = new Database($pdo, __DIR__.'/var/eyrie');
 ```
 
-- **`charset=utf8mb4`** is required: Eyrie refuses a connection with another character set.
+- **`charset=utf8mb4`** is required: Eyrie refuses a connection with another character set, with an `Eyrie\Exception\LogicException`.
 - **`ATTR_FOUND_ROWS`** makes `update()` return the number of rows found, as on PostgreSQL, and not only of the ones whose values change.
+- **`ATTR_MULTI_STATEMENTS => false`** is recommended: with several statements in one text, PDO would only report the errors of the first one.
 
-When a closure opens the connection, name the driver:
+These settings only matter without a framework. The [Symfony](symfony.md) bundle and the [Laravel](laravel.md) service provider open the connection with `charset=utf8mb4`, `ATTR_FOUND_ROWS` and `ATTR_MULTI_STATEMENTS => false` already: see [PDO options set by the integrations](configuration.md#pdo-options-set-by-the-integrations).
+
+When a closure opens the connection, name the driver. Without it, the closure is read as a PostgreSQL connection, and the first statement throws `Eyrie\Exception\LogicException`:
 
 ```php
 $db = new Database(fn() => \PDO::connect('mysql:...'), __DIR__.'/var/eyrie', driver: 'mysql');
 ```
 
-In a framework, all of this comes from the configuration: a `mysql://app:secret@localhost:3306/app` URL for [Symfony](symfony.md), a `mysql` connection for [Laravel](laravel.md).
+In a framework, all of this comes from the configuration: a `mysql://app:secret@localhost:3306/app` URL for [Symfony](symfony.md), a `mysql` connection for [Laravel](laravel.md). The query string of a URL is ignored: `?charset=` has no effect, as the integrations always use `utf8mb4`.
 
 Eyrie changes the session of its connection: strict mode, UTC, and names between double quotes, as in standard SQL. Do not share this connection with code that writes texts between double quotes.
 
-**For MariaDB,** name the driver `mariadb`: in the constructor, in a `mariadb://` URL, or with a `mariadb` connection of Laravel. A `mysql://` URL that has `serverVersion=11.8.10-MariaDB`, as for Doctrine, works too. Eyrie throws when the server is not the one that the driver names.
+**For MariaDB,** name the driver `mariadb`: in the constructor, in a `mariadb://` URL, or with a `mariadb` connection of Laravel. A `mysql://` URL that has `serverVersion=11.8.10-MariaDB`, as for Doctrine, works too. Eyrie throws when the server is not the one that the driver names: `Eyrie\Exception\InvalidArgumentException` in the constructor for a `PDO` object, `Eyrie\Exception\LogicException` at the first statement for a closure.
 
 ## Texts
 
@@ -91,7 +97,7 @@ The [migrations](migrations.md) are generated and checked as on PostgreSQL, with
 
 - **A migration that fails is not cancelled:** MySQL commits after each `CREATE` and `ALTER`. `eyrie:migrations:status` shows it as `failed`. Fix the file from the statement that failed, then run `eyrie:migrations:run`: it continues from there.
 - **On existing tables,** the types that hold the same values are kept, such as `INT` or `DATETIME`. The texts that ignore the case are converted: check the unique values first, and name the collation of the columns to keep as they are. Each `MODIFY COLUMN` copies the table: group them in one `ALTER TABLE` for a large one.
-- **`createTables()`** cannot run in a transaction.
+- **`createTables()`** cannot run in a transaction: it throws `Eyrie\Exception\LogicException`, as MySQL would commit the transaction when a table is created. See [Testing](testing.md).
 - **A persistent connection** keeps the temporary tables and the variables of the previous request.
 
 ## Functions, procedures and triggers
