@@ -15,7 +15,7 @@ Eyrie is an ORM for PHP in the spirit of LINQ to Entities: queries are plain PHP
 
 - **Queries are PHP:** no DQL strings. `fn(User $u) => $u->age >= $min` is autocompleted, refactorable and type-checked.
 - **Fast by default:** each closure is translated once, then served from memory (worker mode) or from an opcache-backed file cache (php-fpm).
-- **Explicit failures:** an expression that cannot be translated throws at compile time with its file and line. Nothing is silently evaluated in memory.
+- **Explicit failures:** an expression that cannot be translated throws an `UntranslatableExpression` with its file and line, the first time the query runs or when the cache is warmed up. The PHPStan rule, and the `eyrie:lint` command of the Symfony bundle, report it before the code runs. Nothing is silently evaluated in memory.
 - **PHP semantics kept:** `$u->nickname !== 'ada'` also matches `NULL` nicknames, as it does in PHP.
 - **Your entities are the schema:** SQL migrations generated from them, and a check of the database for CI. No other tool is needed.
 - **Runtime agnostic:** runs on [FrankenPHP][frankenphp] (including worker mode) and on php-fpm + nginx.
@@ -32,6 +32,8 @@ $users = $db->from(User::class)
     ->toList();
 ```
 
+`$min`, `$prefix` and the `UserSummary` class are your own values and class: the [getting started guide][getting-started] builds a complete example, from the entity to the first query.
+
 On PHP 8.5 and later, the pipe operator works inside queries too:
 
 ```php
@@ -41,7 +43,7 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 ## Requirements
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
-- PostgreSQL with the `pdo_pgsql` extension, [MySQL](https://ostrel-php.github.io/Eyrie/guides/mysql/) 8.4 or MariaDB 10.11 with `pdo_mysql`, or [SQLite](https://ostrel-php.github.io/Eyrie/guides/sqlite/) 3.40 with `pdo_sqlite`
+- PostgreSQL with the `pdo_pgsql` extension, [MySQL][mysql] 8.4 or MariaDB 10.11 with `pdo_mysql`, or [SQLite][sqlite] 3.40 with `pdo_sqlite`
 - The `mbstring` extension
 - Optional: Symfony 8.2, Laravel 13 or Ostrel 1.0
 
@@ -87,6 +89,9 @@ Eyrie is released under the [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[getting-started]: https://ostrel-php.github.io/Eyrie/getting-started/
+[mysql]: https://ostrel-php.github.io/Eyrie/guides/mysql/
+[sqlite]: https://ostrel-php.github.io/Eyrie/guides/sqlite/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: docs/roadmap.md
 [adr]: docs/adr/

@@ -51,7 +51,7 @@ Keep `doctrine/orm` installed while it runs, and convert the entities that refer
  }
 ```
 
-- **Columns:** they keep their names and their types. The names without argument are the ones of the `underscore` strategy, set by the Symfony recipe of Doctrine.
+- **Columns:** they keep their names and their types. A column without an explicit `name` gets the name that Doctrine gives it with its `underscore` [naming strategy][naming], which the Symfony recipe of Doctrine sets: `createdAt` is stored in `created_at`, and the class `BlogPost` in the table `blog_post`. Eyrie names columns and tables in snake case by default too, so these names need no attribute. A `name` given to `ORM\Column` or `ORM\Table` is kept.
 - **Visibility:** a closure reads the properties, so `private` becomes `public private(set)`. Only the class can still write them.
 - **Null:** the type follows the column. A required property that started at `null` is now uninitialized until it has a value.
 - **Collections:** they become arrays, also in the constructor.
@@ -77,6 +77,10 @@ The methods that use a collection, such as `$this->comments->add($comment)`, are
 
 A column whose property has no type is not converted: run the `doctrineCodeQuality` set of Rector first, which adds the types.
 
+## Connecting to the same database
+
+Eyrie reads the same `DATABASE_URL` as Doctrine in Symfony. A URL written for Doctrine, such as `postgresql://app:secret@127.0.0.1:5432/app?serverVersion=16&charset=utf8`, is accepted, but its query string is ignored: `serverVersion` only serves to recognize MariaDB, and `charset`, `sslmode` and the other options have no effect. See [Connection URLs](configuration.md#connection-urls).
+
 ## Checking the result
 
 `eyrie:schema:check` compares the entities with the database ([migrations](migrations.md)). Two differences are normal:
@@ -89,4 +93,5 @@ A column whose property has no type is not converted: run the `doctrineCodeQuali
 public private(set) int $id;
 ```
 
+[naming]: https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/namingstrategy.html
 [rector]: https://getrector.com

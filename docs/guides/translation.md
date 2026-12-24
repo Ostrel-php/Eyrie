@@ -3,11 +3,17 @@ title: Translation rules
 description: What a closure can contain, and how Eyrie translates it to SQL.
 ---
 
-Eyrie reads the code of a closure and translates it to SQL. The closure is never called. This page lists what can be written in it.
+Eyrie reads the code of a closure and translates it to SQL. The closure is never called. This page lists what can be written in it: what applies to the entity must be in the tables below, and anything else throws an [`Eyrie\Exception\UntranslatableExpression`](#errors).
+
+The translation happens when the query first runs (see [When the query runs](queries.md#when-the-query-runs)), when `toSql()` is called, or ahead of time by `$db->warm()` and the commands that call it. The result is cached: a closure is translated once per cache. The [PHPStan rule](code-tools.md#phpstan) and `eyrie:lint` translate the closures too, to report the errors before the code runs.
+
+The SQL on this page is the one of PostgreSQL. MySQL, MariaDB and SQLite write the same operations in their own syntax, with the same result, except for the differences listed in [MySQL and MariaDB](mysql.md#what-differs-from-postgresql) and [SQLite](sqlite.md#what-differs-from-postgresql).
+
+The examples read the `User` and `Order` entities of [Writing queries](queries.md#the-entities-of-this-page), with two more nullable properties on `User`: `public ?string $nickname` and `public ?int $bonus`.
 
 ## Operators
 
-| PHP | SQL |
+| PHP | SQL (PostgreSQL) |
 |---|---|
 | `==`, `===` | `=` |
 | `!=`, `!==` | `<>` |
@@ -21,12 +27,14 @@ Eyrie reads the code of a closure and translates it to SQL. The closure is never
 
 ## Functions
 
-| PHP | SQL |
+These are the only PHP functions that can be applied to a value of the entity:
+
+| PHP | SQL (PostgreSQL) |
 |---|---|
 | `str_starts_with($u->email, $x)` | `email LIKE 'x%'` |
 | `str_ends_with($u->email, $x)` | `email LIKE '%x'` |
 | `str_contains($u->email, $x)` | `email LIKE '%x%'` |
-| `in_array($u->id, $ids)` | `id = ANY(...)` |
+| `in_array($u->id, $ids)` | `id = ANY(?)`, `id IN (...)` on the other databases |
 | `strtolower`, `mb_strtolower` | `LOWER` |
 | `strtoupper`, `mb_strtoupper` | `UPPER` |
 | `strlen` | `OCTET_LENGTH` |
@@ -44,7 +52,25 @@ The list given to `in_array()` must not depend on the entity.
 
 `array_any()`, `array_all()` and `count()` read collection relations, and `->` follows many-to-one relations: see [Relations](relations.md).
 
-`substr()` and `strpos()` count bytes, where the database counts characters: they are refused, use their `mb_` version.
+The functions of the application marked with `#[SqlFunction]` can be called too: see [Functions in closures](database.md#functions-in-closures).
+
+### What is refused
+
+Any other function, method or construct applied to the entity throws an `UntranslatableExpression`. The common ones:
+
+| Refused | Write instead |
+|---|---|
+| `isset($u->nickname)`, `empty($u->nickname)` | `$u->nickname !== null`, `$u->nickname === null \|\| $u->nickname === ''` |
+| `is_null($u->nickname)` | `$u->nickname === null` |
+| `substr()`, `strpos()` | `mb_substr()`, `mb_strpos()`: `substr()` and `strpos()` count bytes, where the database counts characters |
+| `round()`, `floor()`, `ceil()` | A `#[SqlFunction]`, or a computation in PHP after the query |
+| `match (...)` | `$c ? $a : $b` |
+| `$u instanceof User` | Nothing: the entity of a query is always of its class |
+| `$u->fullName()`, a getter | The properties it reads, such as `$u->firstName . ' ' . $u->lastName` |
+
+The [Rector rule](code-tools.md#rector) `TranslatableClosureRector` rewrites some of them automatically: `substr()`, `strpos()`, `isset()`, `is_null()` and a getter that returns a public property.
+
+These restrictions only apply to what depends on the entity: see [Values computed in PHP](#values-computed-in-php).
 
 ## Dates
 
@@ -72,7 +98,7 @@ fn(User $u) => $u->age >= $this->minimumAge && $u->age < self::MAXIMUM_AGE
 fn(User $u) => $u->age > $filter->minimumAge()
 ```
 
-Enums are sent as their value, and dates as `Y-m-d H:i:s.uP` strings.
+Enums are sent as their value, and value objects as the value of their column. Dates are sent in the format of the database: `Y-m-d H:i:s.uP` on PostgreSQL, a text in UTC on [SQLite](sqlite.md#what-differs-from-postgresql), and a `DATETIME(6)` in UTC on [MySQL and MariaDB](mysql.md#what-differs-from-postgresql).
 
 ## Null values
 
@@ -84,7 +110,10 @@ Eyrie keeps the PHP behavior of `null`, which SQL does not follow by default:
 - A negation is the exact opposite of its condition: `!($u->nickname === 'ada')` and `!in_array($u->nickname, ['ada'])` also match the `NULL` rows. A `null` in the list of `in_array()` matches them too.
 - Two nullable columns that are both `NULL` are equal.
 
-One exception: `<`, `<=`, `>` and `>=` are false when a side is `NULL`, while PHP says that `null < 5` is true. Test `null` explicitly when these rows matter: `$u->age === null || $u->age < 18`.
+Two exceptions:
+
+- `<`, `<=`, `>` and `>=` are false when a side is `NULL`, while PHP says that `null < 5` is true. Test `null` explicitly when these rows matter: `$u->age === null || $u->age < 18`.
+- A computation with `null` gives `null`, as in SQL, where PHP reads `null` as `0` or an empty string. With a `null` bonus, `$u->bonus + 1` is `NULL` in the database and `1` in PHP, and `$u->firstName . $u->nickname` is `NULL`. Choose the value with `??`: `($u->bonus ?? 0) + 1`, `$u->firstName . ($u->nickname ?? '')`. See [ADR 0006](../adr/0006-null-semantics.md).
 
 ## The pipe operator
 
@@ -99,13 +128,13 @@ On PHP 8.6, a partial application can follow it too: `$u->email |> str_starts_wi
 
 ## Errors
 
-A closure that cannot be translated throws an `Eyrie\Exception\UntranslatableExpression` the first time the query is built, with the expression, its file and its line. Like the other exceptions of Eyrie, it implements `Eyrie\Exception\EyrieException`:
+A closure that cannot be translated throws an `Eyrie\Exception\UntranslatableExpression` when it is translated: when the query first runs, or when `toSql()` or `warm()` is called. Building the query with `where()` does not throw. The message gives the expression, its file and its line. Like the other exceptions of Eyrie, it implements `Eyrie\Exception\EyrieException`:
 
 ```
 Expression cannot be translated to SQL: `$u->fullName()` (src/Repository/UserQueries.php:42)
 ```
 
-Nothing is evaluated in memory instead: a query either runs in the database or fails.
+Nothing is evaluated in memory instead: a query either runs in the database or fails. To find these errors before production, run `eyrie:lint` (Symfony), `eyrie:warm` (Laravel) or [PHPStan](code-tools.md#phpstan) in CI. See also [Errors](errors.md) and the [exceptions reference](../api/exceptions.md#untranslatableexpression).
 
 Current limits:
 

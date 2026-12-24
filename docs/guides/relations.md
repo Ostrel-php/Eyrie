@@ -32,13 +32,39 @@ final class User
 }
 ```
 
+`Country` is another entity, with an `id` and a `code`.
+
 - **Many-to-one:** a property typed with an entity. Its column is the property name in snake case followed by `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` sets another column. A nullable type, such as `?Country`, maps a nullable column.
 - **One-to-many:** an `array` property with `#[ReferencedBy]`, which names the entity of the collection and its many-to-one property pointing back.
-- **Primary key:** the `id` property, or the property marked with `#[PrimaryKey]`.
+- **Primary key:** the `id` property, or the property marked with `#[PrimaryKey]`. An entity with neither throws an `Eyrie\Exception\MappingException` (`User has no primary key: add an $id property or mark one with #[PrimaryKey]`).
+
+The mapping of a class is read and checked the first time Eyrie uses it, in a query or a write: a wrong relation throws an `Eyrie\Exception\MappingException` at that moment. The [PHPStan rule](code-tools.md#phpstan) and `eyrie:lint` report it earlier, where a query uses the entity. The attributes are described in the [mapping reference](../api/mapping.md).
 
 The two other kinds of relations:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public int $id;
+    public User $user;
+}
+
+#[Entity(table: 'tags')]
+final class Tag
+{
+    public int $id;
+    public string $name;
+
+    /** @var list<User> */
+    #[LinkedBy(User::class, table: 'user_tags')]
+    public array $users;
+}
+
 #[Entity(table: 'users')]
 final class User
 {
@@ -53,8 +79,8 @@ final class User
 }
 ```
 
-- **One-to-one:** the entity holding the foreign key maps it as a many-to-one relation, here `public User $user;` in `Profile`. The other one has a nullable property with `#[ReferencedBy]`, which names that property.
-- **Many-to-many:** an `array` property with `#[LinkedBy]`, which names the entity of the collection and the link table. The columns of this table are the class names in snake case followed by `_id`: `user_id`, `tag_id`. `column:` and `targetColumn:` set other ones. A link table holding more than the two keys is mapped as an entity.
+- **One-to-one:** the entity holding the foreign key maps it as a many-to-one relation, here `public User $user;` in `Profile`. The other one has a nullable property with `#[ReferencedBy]`, which names that property. The generated migration makes the index of the foreign key unique, so that a user has a single profile: see [Migrations](migrations.md#describing-the-tables).
+- **Many-to-many:** an `array` property with `#[LinkedBy]`, which names the entity of the collection and the link table. The columns of this table are the class names in snake case followed by `_id`: `user_id`, `tag_id`. `column:` and `targetColumn:` set other ones. A link table holding more than the two keys is mapped as an entity. The same table can be mapped from both sides, as `$users` in `Tag` above.
 
 One foreign key is enough to navigate a relation in both directions: the typed property on one side, `#[ReferencedBy]` on the other. Two entities can also hold a foreign key to each other, with a typed property in each: these are two independent relations, which nothing keeps consistent, and one of them must be nullable to insert the first row.
 
@@ -63,6 +89,9 @@ One foreign key is enough to navigate a relation in both directions: the typed p
 `#[PrimaryKey]` on several properties makes a composite key. A property typed with an entity can be one of them, or the only one, which suits a link table with more columns:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\PrimaryKey;
+
 #[Entity(table: 'order_lines')]
 final class OrderLine
 {
@@ -81,11 +110,14 @@ echo $line->product->id;   // known without include()
 $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 ```
 
-The relations of the key are loaded as [references](writes.md): their own key is known, and `include()` loads the rest.
+The relations of the key are loaded as [references](writes.md#referring-to-an-entity-without-loading-it): their own key is known, and `include()` loads the rest.
 
 A relation to such an entity has a column for each one of its key:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ForeignKey;
+
 #[Entity(table: 'shipments')]
 final class Shipment
 {
@@ -108,6 +140,8 @@ $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB'
 ```
 
 Several closures navigating the same relation share one join. `$u->country === null` compares the column `country_id`.
+
+`->` and `?->` give the same `LEFT JOIN`. When the related row is missing, its properties are `NULL` in SQL, as `?->` gives `null` in PHP. Write `?->` on a nullable relation, such as `$u->country?->code`, so that the closure keeps its meaning in PHP and static analysis accepts it. The rules of `null` are in [Translation rules](translation.md#null-values).
 
 A collection is read with the array functions of PHP:
 
@@ -138,7 +172,7 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Loading relations
 
-Eyrie never loads a relation by itself. A relation that is not loaded stays uninitialized, even when it has a default value, and reading it throws an `Error`: a hidden query per entity (the "N+1" problem) cannot happen.
+Eyrie never loads a relation by itself. A relation that is not loaded stays uninitialized, even when it has a default value or is nullable. Reading it throws an `Error` of PHP, `Typed property User::$country must not be accessed before initialization`: a hidden query per entity (the "N+1" problem) cannot happen.
 
 `include()` loads relations with the entities:
 
@@ -153,7 +187,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-A collection is loaded by a second query, `WHERE user_id = ANY(...)`, ordered by primary key, whatever the number of users. A missing many-to-one relation is `null`.
+A collection is loaded by a second query, `WHERE user_id = ANY(?)` on PostgreSQL and `WHERE user_id IN (...)` on the other databases, ordered by primary key, whatever the number of users. A missing many-to-one relation is `null`.
 
 `include()` is ignored by `select()`, which only reads the columns it needs.
 

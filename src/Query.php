@@ -143,7 +143,7 @@ final class Query implements \IteratorAggregate
      *
      * @return self<E, R>
      *
-     * @throws MappingException when the path is not a property of the entity
+     * @throws MappingException when the query runs, if the path is not a property of the entity
      */
     public function orderByPath(string $path, \SortDirection $direction = \SortDirection::Ascending): self
     {
@@ -166,7 +166,7 @@ final class Query implements \IteratorAggregate
      * @return self<E, R>
      *
      * @throws InvalidArgumentException when the operator is unknown
-     * @throws MappingException         when the path is not a property of the entity
+     * @throws MappingException         when the query runs, if the path is not a property of the entity
      */
     public function wherePath(string $path, string $operator, mixed $value, bool $ignoreCase = false): self
     {

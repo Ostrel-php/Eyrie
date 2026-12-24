@@ -44,12 +44,12 @@ export default defineConfig({
                 {
                     label: 'Start here',
                     translations: { fr: 'Pour commencer', es: 'Para empezar', it: 'Per iniziare', de: 'Erste Schritte', 'pt-BR': 'Comece aqui' },
-                    items: ['getting-started'],
+                    items: ['getting-started', 'guides/concepts'],
                 },
                 {
                     label: 'Guides',
                     translations: { fr: 'Guides', es: 'Guías', it: 'Guide', de: 'Anleitungen', 'pt-BR': 'Guias' },
-                    items: ['guides/queries', 'guides/relations', 'guides/writes', 'guides/types', 'guides/migrations', 'guides/database', 'guides/mysql', 'guides/sqlite', 'guides/translation', 'guides/runtimes', 'guides/code-tools', 'guides/doctrine'],
+                    items: ['guides/queries', 'guides/translation', 'guides/relations', 'guides/writes', 'guides/soft-delete-and-tenants', 'guides/types', 'guides/migrations', 'guides/database', 'guides/runtimes', 'guides/testing', 'guides/mysql', 'guides/sqlite', 'guides/code-tools', 'guides/doctrine', 'guides/errors', 'guides/configuration', 'guides/upgrading'],
                 },
                 {
                     label: 'API reference',

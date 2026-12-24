@@ -14,15 +14,44 @@ The type of a property tells how it is stored. Nothing is registered, and no typ
 | a class with `fromString()` and `__toString()`, such as `Uuid` | `TEXT` |
 | a class with `#[ValueObject]` | the type given to its factory, or one column for each property ([below](#several-columns)) |
 
-`#[Column(type: '...')]` chooses another column type, such as `uuid` for a `Uuid`. A property with any other type is refused when its entity is first used. With `#[NotMapped]`, a property has no column: it is neither read nor written.
+The column types of this table are the ones of PostgreSQL. [MySQL and MariaDB](mysql.md#changing-the-tables) and [SQLite](sqlite.md#changing-the-tables) have their own.
+
+`#[Column(type: '...')]` chooses another column type, such as `uuid` for a `Uuid`. A property with any other type throws an `Eyrie\Exception\MappingException` when its entity is first used, with the class and the property in the message. The [PHPStan rule and `eyrie:lint`](code-tools.md#phpstan) report it earlier, where a query uses the entity. With `#[NotMapped]`, a property has no column: it is neither read nor written.
+
+```php
+use Eyrie\Mapping\Column;
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\NotMapped;
+use Symfony\Component\Uid\Uuid;
+
+#[Entity(table: 'articles')]
+final class Article
+{
+    public private(set) int $id;
+
+    #[Column(type: 'uuid')]
+    public Uuid $reference;
+
+    #[NotMapped]
+    public ?string $preview = null;   // computed in PHP, never stored
+
+    public function __construct(public string $title, public array $tags = [])
+    {
+    }
+}
+```
 
 ## JSON
 
+The examples of this section use a `Product` entity with a `public array $options` property.
+
 An `array` property is encoded and decoded by Eyrie. A change inside the array is seen by `track()`. PostgreSQL does not keep the order of the keys of a `JSONB` column: use `#[Column(type: 'json')]` when it matters. An empty array is saved as `[]`.
 
-To read a key in a closure, declare the operator of PostgreSQL once as a [function](database.md):
+To read a key in a closure, declare the operator of PostgreSQL once as a [function](database.md#functions-in-closures):
 
 ```php
+use Eyrie\Mapping\SqlFunction;
+
 final class Json
 {
     #[SqlFunction(expression: '{0} ->> {1}')]
@@ -35,13 +64,28 @@ final class Json
 $db->from(Product::class)->where(fn(Product $p) => Json::text($p->options, 'color') === 'red');
 ```
 
-For many rows, add an index: `#[Index(expression: "(options ->> 'color')")]`.
+For many rows, add an index on the entity:
+
+```php
+use Eyrie\Mapping\Index;
+
+#[Entity(table: 'products')]
+#[Index(expression: "(options ->> 'color')")]
+final class Product
+{
+    // ...
+}
+```
+
+On MySQL and MariaDB, the expression is written in another way: see [What differs from PostgreSQL](mysql.md#what-differs-from-postgresql).
 
 ## Value objects
 
 A class with a static `fromString()` and a `__toString()` needs nothing: it is the case of the `Uuid` and `Ulid` classes of Symfony. For another one, `#[ValueObject]` names the two sides of the conversion:
 
 ```php
+use Eyrie\Mapping\ValueObject;
+
 #[ValueObject(from: 'fromCents', to: 'cents')]
 final readonly class Money
 {
@@ -64,6 +108,11 @@ final readonly class Money
 `from` is a static method, `__construct`, or a method of another class written `Class::method`. `to` is a method or a property. For the class of a library, the attribute is set on the property:
 
 ```php
+use Brick\Math\BigDecimal;
+use Eyrie\Mapping\Column;
+use Eyrie\Mapping\ValueObject;
+use Symfony\Component\Uid\Ulid;
+
 #[ValueObject(from: 'of')]
 #[Column(type: 'NUMERIC(10, 2)')]
 public BigDecimal $weight;
@@ -76,7 +125,9 @@ public Email $contact;
 public Ulid $code;
 ```
 
-A class is stored in the same way everywhere, so that a value used in a closure is converted too:
+Here `BigDecimal` comes from `brick/math`, `Ulid` from `symfony/uid`, and `Email` stands for any class whose constructor takes the text and whose `value` property returns it.
+
+A class is stored in the same way everywhere, so that a value used in a closure is converted too. Here `Product::$price` is a `Money`, and `Product::$id` a `Uuid`:
 
 ```php
 $db->from(Product::class)->where(fn(Product $p) => $p->price > $limit)->toList();   // $limit is a Money
@@ -90,10 +141,27 @@ The database compares values, where `===` compares the identity of two objects i
 Without argument, `#[ValueObject]` stores each property of the class in its own column:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ValueObject;
+
+enum Currency: string
+{
+    case Euro = 'EUR';
+    case Dollar = 'USD';
+}
+
 #[ValueObject]
 final readonly class Price
 {
     public function __construct(public int $amount, public Currency $currency)
+    {
+    }
+}
+
+#[ValueObject]
+final readonly class Address
+{
+    public function __construct(public string $street, public string $city)
     {
     }
 }

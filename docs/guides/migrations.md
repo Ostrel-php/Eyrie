@@ -68,10 +68,23 @@ The primary key is the `id` property, or the ones marked with `#[PrimaryKey]`. T
 
 ## Generating and running a migration
 
+The commands have the same names in Symfony and Laravel, and lose their `eyrie:` prefix without a framework:
+
+| Task | Symfony | Laravel | Without a framework |
+|---|---|---|---|
+| Generate a migration | `bin/console eyrie:migrations:generate add_price` | `php artisan eyrie:migrations:generate add_price` | `vendor/bin/eyrie migrations:generate add_price` |
+| Run the pending migrations | `bin/console eyrie:migrations:run` | `php artisan eyrie:migrations:run` | `vendor/bin/eyrie migrations:run` |
+| List the migrations | `bin/console eyrie:migrations:status` | `php artisan eyrie:migrations:status` | `vendor/bin/eyrie migrations:status` |
+| Check the database | `bin/console eyrie:schema:check` | `php artisan eyrie:schema:check` | `vendor/bin/eyrie schema:check` |
+
+The examples below use the Symfony names. The [configuration reference](configuration.md#commands) lists the other commands of each integration.
+
 ```bash
-bin/console eyrie:migrations:generate add_price   # or php artisan
+bin/console eyrie:migrations:generate add_price
 bin/console eyrie:migrations:run
 ```
+
+`eyrie:migrations:generate` compares the entities with the database and writes the difference into a new file of the migrations directory. The file is named after the current time, in UTC, and the given name: `20261215101558_add_price.sql`. Without a name, it ends with `_migration`. The name is lowercased, and its characters other than letters and digits become `_`. When the database already matches the entities, no file is written.
 
 The migration is a plain SQL file, to review and commit with the code:
 
@@ -90,13 +103,26 @@ CREATE INDEX ON "products" ("name", "price");
 ```
 
 - **It is a draft.** What may lose data, such as a dropped column, is written as a comment: Eyrie cannot tell a renamed property from a removed one. Edit the file before running it.
-- **It runs entirely or not at all,** in a transaction. A file starting with `-- eyrie: no-transaction` runs outside of one, for a `CREATE INDEX CONCURRENTLY`: it must then hold a single statement.
-- **It runs once.** The `eyrie_migrations` table keeps the migrations that were run. Editing one of them afterwards is an error: write another one. There is no rollback command, for the same reason.
-- **Several servers can deploy at the same time:** one runs the migrations, the others wait.
-
-Run the pending migrations before generating another one. `eyrie:migrations:status` lists them.
+- **The files run in the order of their names,** which is the order of their creation thanks to the time at their start. A migration written by hand must follow the same pattern, `YYYYMMDDHHMMSS_name.sql`, to run at the right place.
+- **It runs entirely or not at all,** in a transaction. A file starting with `-- eyrie: no-transaction` runs outside of one, for a `CREATE INDEX CONCURRENTLY`: it must then hold a single statement. On MySQL and MariaDB, which commit after each `CREATE` and `ALTER`, a failed migration keeps the statements that succeeded: see [MySQL](mysql.md#changing-the-tables).
+- **It runs once.** The `eyrie_migrations` table records the name and a checksum of each migration that was run. Editing one of them afterwards is an error: write another one. There is no rollback command, for the same reason.
+- **Several servers can deploy at the same time:** one runs the migrations, the others wait. A lock of the database serializes them: `pg_advisory_lock()` on PostgreSQL, `GET_LOCK()` on MySQL and MariaDB. SQLite has a single writer.
 
 Functions, procedures and triggers are part of the migrations too: see [Functions and triggers](database.md).
+
+### The state of each migration
+
+`eyrie:migrations:status` lists every migration with its state:
+
+| State | Meaning | What to do |
+|---|---|---|
+| `run` | The file was run, and has not changed since. | Nothing. |
+| `pending` | The file was not run yet. | Run `eyrie:migrations:run`. |
+| `changed` | The file differs from the one that was run: its checksum changed. | Restore the file as it was, for example from Git, and write the change in a new migration. `eyrie:migrations:run` refuses to continue while a migration is `changed`. |
+| `missing` | The migration was run, but its file is not in the directory, such as a migration of another Git branch. | Bring the file back if it belongs to this branch. Otherwise, nothing blocks: the other migrations still run. |
+| `failed` | MySQL and MariaDB only: a statement of the migration failed, and the statements before it were kept. | Fix the file from the statement that failed, then run `eyrie:migrations:run`: it continues from that statement. |
+
+**Run the pending migrations before generating another one.** The database must be up to date to be compared with the entities: `eyrie:migrations:generate` throws `Eyrie\Exception\MigrationException` when a migration is `pending`, `changed` or `failed`. A `missing` migration does not block it.
 
 ## Removing or renaming an entity
 
@@ -117,9 +143,9 @@ An index, a unique constraint or a default value that loses its attribute is pro
 
 A table that Eyrie did not create, in an adopted database or a migration written by hand, may belong to something else: it is only reported with `--detect-removed-entities`, which scans every table. With the same option, `eyrie:schema:check` fails when a table has no entity: use it when the database only holds the tables of the entities.
 
-The tables to leave alone, such as `sessions` or `messenger_*`, are listed in the `ignored_tables` configuration. Neither `eyrie:migrations:generate` nor `eyrie:schema:check` looks at them, even when an entity uses them: an entity can read a table managed by another tool.
+The tables to leave alone, such as `sessions` or `messenger_*`, are listed in the `ignored_tables` key of Symfony and Laravel, or the `ignoredTables` parameter of `eyrie.php` (see the [configuration reference](configuration.md#the-migrations-object)). Neither `eyrie:migrations:generate` nor `eyrie:schema:check` looks at them, even when an entity uses them: an entity can read a table managed by another tool.
 
-A column is ignored in the same way with `ignored_columns`, written `table.column`, such as `users.legacy_code`, or a pattern such as `*.legacy_*`. Without it, a column kept on purpose without a property is proposed for removal in every migration.
+A column is ignored in the same way with `ignored_columns` (`ignoredColumns` in `eyrie.php`), written `table.column`, such as `users.legacy_code`, or a pattern such as `*.legacy_*`. Without it, a column kept on purpose without a property is proposed for removal in every migration.
 
 ## Adopting an existing database
 
@@ -127,11 +153,15 @@ Eyrie keeps the columns whose type holds the same values, such as `VARCHAR(255)`
 
 ## Checking the database in CI
 
-`eyrie:schema:check` fails when the database lacks something that the entities need, and shows the missing statements. Run it after the migrations, or alone if you keep another migration tool. A column without a property is not an error: the previous version of the application may still use it. It also warns about a `#[Unique]` without the [tenant](queries.md#soft-delete-and-tenants) of its entity, without failing.
+`eyrie:schema:check` fails when the database lacks something that the entities need, and shows the missing statements. Run it after the migrations, or alone if you keep another migration tool. A column without a property is not an error: the previous version of the application may still use it. It also warns about a `#[Unique]` without the [tenant](soft-delete-and-tenants.md#tenants) of its entity, without failing. It exits with a non-zero code when something is missing, which fails the CI job.
+
+## Creating the tables in tests
+
+A test database does not need migrations: `$db->createTables([__DIR__.'/src/Entity'])` creates the tables of the entities directly. A database that keeps its data needs migrations instead. See [Testing](testing.md).
 
 ## Without a framework
 
-`vendor/bin/eyrie` runs the same commands, without the `eyrie:` prefix. It needs `symfony/console`, and an `eyrie.php` file at the root of the project, which returns the migrations:
+`vendor/bin/eyrie` runs the same commands, without the `eyrie:` prefix. It needs `symfony/console`, and reads the file `eyrie.php` of the **current working directory**: run it from the directory that holds `eyrie.php`, usually the root of the project. The file returns the migrations, a `Migrations` object:
 
 ```php
 // eyrie.php
@@ -140,17 +170,22 @@ use Eyrie\Schema\Migrations;
 
 require_once __DIR__.'/vendor/autoload.php';
 
-$db = new Database(new \PDO('pgsql:host=localhost;dbname=app', 'app', 'secret'), __DIR__.'/var/eyrie');
+$db = new Database(\PDO::connect('pgsql:host=localhost;dbname=app', 'app', 'secret'), __DIR__.'/var/eyrie');
 
 return new Migrations(
-    $db,
-    __DIR__.'/migrations',
-    [__DIR__.'/src'],
-    ignoredTables: ['sessions'],
-    ignoredColumns: ['users.legacy_code'],
-    functions: __DIR__.'/database',
+    db: $db,
+    directory: __DIR__.'/migrations',            // where the .sql files are written and read
+    paths: [__DIR__.'/src/Entity'],              // where the entities are
+    ignoredTables: ['sessions'],                 // tables never compared
+    ignoredColumns: ['users.legacy_code'],       // columns never compared, written table.column
+    functions: __DIR__.'/database',              // functions and procedures, one .sql file each
+    ignoredFunctions: ['pg_stat_*'],             // functions and triggers never proposed for removal
 );
 ```
+
+Only `db`, `directory` and `paths` are required. The [configuration reference](configuration.md#the-migrations-object) gives the type and the default value of each parameter, and the matching keys of Symfony and Laravel.
+
+`paths` is also where the migrations look for the entities: an entity in another directory is invisible to them, and its table is never created. Without `eyrie.php`, or when it returns something else, the command prints the expected content and exits with the code 1.
 
 ```bash
 composer require symfony/console
@@ -160,11 +195,32 @@ vendor/bin/eyrie migrations:status
 vendor/bin/eyrie schema:check
 ```
 
-The same object can be used from PHP:
+## From PHP
+
+The `Migrations` object runs the same operations as the commands, to call them from a deployment script or a test. In Symfony and Laravel, inject `Eyrie\Schema\Migrations`: the bundle and the service provider register it.
 
 ```php
-$path = $migrations->generate('add_price');   // null when there is nothing to migrate
-$migrations->run();                           // ['20261215101558_add_price']
-$migrations->status();                        // ['20261215101558_add_price' => 'run']
-$migrations->check();                         // the missing SQL statements, [] when the database matches
+use Eyrie\Exception\MigrationException;
+use Eyrie\Schema\Migrations;
+
+/** @var Migrations $migrations */
+$migrations = require __DIR__.'/eyrie.php';
+
+$path = $migrations->generate('add_price');          // '.../migrations/20261215101558_add_price.sql', or null when there is nothing to migrate
+$run = $migrations->run(static function (string $name): void {
+    echo "Ran $name\n";                              // called after each migration
+});                                                  // ['20261215101558_add_price']: the migrations that were run
+$states = $migrations->status();                     // ['20261215101558_add_price' => 'run']
+$missing = $migrations->check();                     // the missing SQL statements, [] when the database matches
+$warnings = $migrations->warnings();                 // the mapping choices to review, such as a #[Unique] without the tenant
 ```
+
+| Method | Returns | Throws |
+|---|---|---|
+| `generate(string $name = 'migration', bool $detectRemovedEntities = false)` | the path of the new file, or `null` when the database matches the entities | `MigrationException` when a migration is `pending`, `changed` or `failed`, when no entity is found, or when the file cannot be written; `\PDOException` when the database cannot be read |
+| `run(?\Closure $onRun = null)` | the names of the migrations that were run, in order | `MigrationException` when a migration is `changed`; `\PDOException` when a statement fails: the migration is rolled back, except on MySQL and MariaDB, where it becomes `failed` |
+| `status()` | the state of each migration, by name, in the order of the names | `\PDOException` |
+| `check(bool $detectRemovedEntities = false)` | the SQL statements that the database lacks for the entities; a column without a property is not reported | `\PDOException` |
+| `warnings()` | the mapping choices to review, as texts; `eyrie:schema:check` prints them without failing | |
+
+`MigrationException` is `Eyrie\Exception\MigrationException`. See the [API reference](../api/migrations.md) for every parameter.

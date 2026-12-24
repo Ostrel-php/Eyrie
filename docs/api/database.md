@@ -178,9 +178,9 @@ in a transaction.
 | `$key` | `\Closure(T): mixed` |  | the property of the key, or an array of them for a composite key |
 | `...$entities` | `T` |  | entities of a single class |
 
-**Throws** `LogicException`: when the key is not a unique key of the class, when two entities have the same key, or when the class has a #[Version] or a #[SoftDelete]; with a #[Tenant], when the key does not contain it; on MySQL and MariaDB, when the class has another unique key
+**Throws** `LogicException`: when the key is not a unique key of the class, or when the class has a #[Version] or a #[SoftDelete]; with a #[Tenant], when the key does not contain it; on MySQL and MariaDB, when the class has another unique key
 
-**Throws** `InvalidArgumentException`: when the entities are not of the same class
+**Throws** `InvalidArgumentException`: when the entities are not of the same class, or two of them have the same key
 
 **Throws** `\PDOException`: when the database refuses the statement
 
@@ -201,7 +201,7 @@ The rules of upsert() apply.
 
 **Throws** `LogicException`: as upsert()
 
-**Throws** `InvalidArgumentException`: when the entities are not of the same class
+**Throws** `InvalidArgumentException`: as upsert()
 
 **Throws** `\PDOException`: when the database refuses the statement
 
@@ -408,7 +408,7 @@ list of its column values, in the order of the SELECT, as PDO returns them. Filt
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$sql` | `string` |  | the statement, with `?` for each parameter |
-| `$params` | `list<mixed>` |  | the values of the parameters, converted as in the queries (dates, enums, value objects) |
+| `$params` | `list<mixed>` |  | the values of the parameters: int, float, bool, string, null or a Stringable object. A date or an enum is refused: convert it first, such as `$date->format(...)` or `$status->value` |
 
 **Returns** `list<list<int|float|string|bool|null>>`
 

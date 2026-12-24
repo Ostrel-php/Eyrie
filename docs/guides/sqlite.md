@@ -15,20 +15,30 @@ $db = new Database(\PDO::connect('sqlite:'.__DIR__.'/var/app.db'), __DIR__.'/var
 When a closure opens the connection, name the driver:
 
 ```php
-$db = new Database(fn() => \PDO::connect('sqlite:app.db'), __DIR__.'/var/eyrie', driver: 'sqlite');
+$db = new Database(fn() => \PDO::connect('sqlite:'.__DIR__.'/var/app.db'), __DIR__.'/var/eyrie', driver: 'sqlite');
 ```
 
-In a framework, the driver comes from the configuration: a `sqlite:///%kernel.project_dir%/var/app.db` URL for [Symfony](symfony.md), a `sqlite` connection for [Laravel](laravel.md).
+Without `driver: 'sqlite'`, the closure is read as a PostgreSQL connection, and the first statement throws `Eyrie\Exception\LogicException`. Build the path of the file from `__DIR__`: a relative path such as `sqlite:app.db` is resolved from the current working directory of the process, which differs between a web request, a command and a test.
+
+In a framework, the driver comes from the configuration: a `sqlite:///%kernel.project_dir%/var/app.db` URL for [Symfony](symfony.md), a `sqlite` connection for [Laravel](laravel.md). A URL with three slashes holds a relative path, and one with four slashes an absolute path: see [Connection URLs](configuration.md#connection-urls).
 
 ## Tests without a server
 
-`createTables()` creates the tables of the entities, without migrations. It works on PostgreSQL too:
+`createTables()` creates the tables of the entities, without migrations. It works on PostgreSQL, MySQL and MariaDB too. It throws `Eyrie\Exception\LogicException` when no entity is found in the given paths:
 
 ```php
-protected function setUp(): void
+use Eyrie\Database;
+use PHPUnit\Framework\TestCase;
+
+final class UserRepositoryTest extends TestCase
 {
-    $this->db = new Database(\PDO::connect('sqlite::memory:'), sys_get_temp_dir().'/eyrie-tests');
-    $this->db->createTables([__DIR__.'/../src/Entity']);
+    private Database $db;
+
+    protected function setUp(): void
+    {
+        $this->db = new Database(\PDO::connect('sqlite::memory:'), sys_get_temp_dir().'/eyrie-tests');
+        $this->db->createTables([__DIR__.'/../src/Entity']);
+    }
 }
 ```
 
@@ -43,7 +53,7 @@ when@test:
 
 A database in memory ends with its connection. The test client of Symfony opens a new one for each request: call `$client->disableReboot()`, or use a file.
 
-These tests are a fast first step. Keep some on the database of production, as the next section tells.
+These tests are a fast first step. Keep some on the database of production, as the next section tells. [Testing](testing.md) describes the other options, such as a transaction rolled back after each test.
 
 ## What differs from PostgreSQL
 

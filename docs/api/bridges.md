@@ -80,7 +80,7 @@ Paginates an Eyrie query for an Ostrel list route, as the Doctrine bridge of Ost
 public function __construct(?\Symfony\Component\ObjectMapper\ObjectMapperInterface $objectMapper = null)
 ```
 
-Registered as a service by the bundle, when Ostrel is installed.
+Declare it as a service of the application: the bundle does not register it.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|

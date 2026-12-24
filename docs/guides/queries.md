@@ -1,16 +1,88 @@
 ---
 title: Writing queries
-description: Filter, sort, page and project with Eyrie.
+description: Filter, sort, page, project, group and lock rows with Eyrie.
 ---
 
-A query starts with `$db->from(Entity::class)` and chains operators. Each operator returns a new query: a query can be kept and reused as a base.
+A query starts with `$db->from(Entity::class)` and chains operators. Each operator returns a new query, and leaves the one it was called on unchanged: a query can be kept and reused as a base.
 
 ```php
+use App\Entity\User;
+use App\Entity\UserStatus;
+use Eyrie\Database;
+
 $active = $db->from(User::class)->where(fn(User $u) => $u->status === UserStatus::Active);
 
 $recent = $active->orderByDescending(fn(User $u) => $u->createdAt)->take(10);
 $adults = $active->where(fn(User $u) => $u->age >= 18);
 ```
+
+`$db` is the `Eyrie\Database` created in [Getting started](../getting-started.md#creating-the-database-object). `$query->entity()` returns the class that a query reads, such as `User::class`. Every method is listed in the [API reference](../api/query.md).
+
+## The entities of this page
+
+The examples use these entities. The other ones, such as `Product` or `Job`, are plain entities with the properties that the example reads.
+
+```php
+namespace App\Entity;
+
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ReferencedBy;
+
+enum UserStatus: string
+{
+    case Active = 'active';
+    case Disabled = 'disabled';
+}
+
+#[Entity(table: 'countries')]
+final class Country
+{
+    public int $id;
+    public string $code;
+}
+
+#[Entity(table: 'users')]
+final class User
+{
+    public int $id;
+    public string $email;
+    public string $firstName;
+    public string $lastName;
+    public int $age;
+    public UserStatus $status;
+    public ?Country $country;
+    public \DateTimeImmutable $createdAt;
+
+    /** @var list<Order> */
+    #[ReferencedBy(Order::class, 'user')]
+    public array $orders;
+}
+
+#[Entity(table: 'orders')]
+final class Order
+{
+    public int $id;
+    public int $amount;
+    public User $user;
+    public \DateTimeImmutable $placedAt;
+}
+```
+
+[Relations](relations.md) explains how `$country`, `$user` and `$orders` are mapped.
+
+## When the query runs
+
+Building a query runs no SQL. The operators (`where()`, `orderBy()`, `select()`, `include()`...) only record what the query must do. The SQL runs when a terminal method is called:
+
+| Terminal method | Runs |
+|---|---|
+| `toList()`, `first()` | A `SELECT` of the results |
+| `foreach ($query as $result)` | A `SELECT` read by batches |
+| `page()` | A `SELECT` of one page |
+| `count()`, `any()`, `sum()`, `average()`, `min()`, `max()` | A `SELECT` of one value |
+| `delete()`, `update()`, `softDelete()` | A `DELETE` or an `UPDATE` of the matching rows |
+
+The closures are translated to SQL at that moment too: a closure that cannot be translated throws an `Eyrie\Exception\UntranslatableExpression` when the query first runs, not when `where()` is called. `toSql()` translates without running, and PHPStan or `eyrie:lint` report the error before the code runs (see [Translation rules](translation.md#errors)). [Concepts](concepts.md) explains this life cycle.
 
 ## Filtering
 
@@ -38,6 +110,8 @@ When the number of conditions is only known at run time, `array_any()` repeats o
 
 Variables used by the closure are read when the query runs, and sent as SQL parameters: they are never concatenated into the SQL.
 
+What a closure can contain, and the SQL it becomes, is listed in [Translation rules](translation.md).
+
 ## Sorting
 
 `orderBy()` sorts in ascending order, `orderByDescending()` in descending order. Each call adds a sort key:
@@ -48,11 +122,15 @@ $db->from(User::class)
     ->orderBy(fn(User $u) => strtolower($u->email));
 ```
 
+`null` values come first in ascending order and last in descending order, on every database, as in PHP.
+
 `orderBy()` also takes a `SortDirection`, the enum of PHP 8.6, available on PHP 8.4 and 8.5 through `symfony/polyfill-php86`:
 
 ```php
 ->orderBy(fn(User $u) => $u->age, \SortDirection::Descending)
 ```
+
+Without `orderBy()`, the database returns the rows in any order, which can change from one run to the next.
 
 ## Paging
 
@@ -74,9 +152,13 @@ $page->next;     // cursor of the next page, null on the last one
 $page->previous; // cursor of the previous page, null on the first one
 ```
 
-The first page takes no cursor. The primary key ends the order: two users created at the same time are never on two pages. An index on the sorted columns, then the primary key, serves the query.
+`page()` returns an [`Eyrie\Page`](../api/page.md). The first page takes no cursor, or `null`. The primary key ends the order: two users created at the same time are never on two pages. An index on the sorted columns, then the primary key, serves the query.
 
-A cursor that is malformed, or built for a query with another order, throws an `InvalidCursorException`: answer it with a 400 error. `page()` cannot follow `take()`, `skip()` or `distinct()`.
+`page()` throws:
+
+- an `Eyrie\Exception\InvalidCursorException` when the cursor is malformed, or was built for a query with another order: answer it with a 400 error;
+- an `Eyrie\Exception\InvalidArgumentException` when the size is lower than 1;
+- an `Eyrie\Exception\LogicException` when the query has `take()`, `skip()` or `distinct()`.
 
 The cursor holds the sorted values of a row, in base64, which anyone can read: do not sort a page by cursor on a value that must stay private.
 
@@ -87,6 +169,13 @@ The cursor holds the sorted values of a row, in base64, which anyone can read: d
 Into a class, with positional or named arguments:
 
 ```php
+final readonly class UserSummary
+{
+    public function __construct(public int $id, public string $label)
+    {
+    }
+}
+
 $summaries = $db->from(User::class)
     ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName))
     ->toList();
@@ -99,7 +188,7 @@ $rows = $db->from(User::class)->select(fn(User $u) => ['id' => $u->id, 'email' =
 $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 ```
 
-A property selected as is keeps its PHP type: a date is a `DateTimeImmutable`, an enum is an enum case. A value that does not depend on the entity, such as a variable, is passed to the result without going through the database.
+A property selected as is keeps its PHP type: a date is a `DateTimeImmutable`, an enum is an enum case. A value that does not depend on the entity, such as a variable, is passed to the result without going through the database. `include()` is ignored with `select()`.
 
 `distinct()` keeps one of the equal results:
 
@@ -109,15 +198,17 @@ $codes = $db->from(User::class)->select(fn(User $u) => $u->country?->code)->dist
 
 ## Counting and aggregating
 
-These methods run the query and return a single value. They follow `where()`, `take()` and `skip()`:
+These methods run the query and return a single value. They take into account `where()`, `take()` and `skip()`:
 
 | Method | Returns |
 |---|---|
-| `count()` | The number of rows |
-| `any()`, `any(fn(Order $o) => ...)` | Whether a row matches |
+| `count()` | The number of rows. After `distinct()`, the number of distinct results |
+| `any()`, `any(fn(Order $o) => ...)` | Whether a row matches. The closure is an extra condition, as in `where()` |
 | `sum(fn(Order $o) => $o->amount)` | The sum, `0` without rows, as `array_sum([])` |
 | `average(fn(Order $o) => $o->amount)` | The average as a `float`, or `null` without rows |
 | `min(...)`, `max(...)` | The smallest or largest value, or `null` without rows. A property keeps its PHP type, such as a date |
+
+The closure of `sum()`, `average()`, `min()` and `max()` must return a single value. An array or an object throws an `Eyrie\Exception\LogicException`.
 
 ## Grouping
 
@@ -145,11 +236,31 @@ $totals = $db->from(Order::class)->groupBy(
 
 The result closure keeps its meaning in PHP: given the same groups in memory, it returns the same results.
 
+`groupBy()` throws an `Eyrie\Exception\LogicException` when `orderBy()`, `take()` or `skip()` come before it (they apply to the groups: call them after), or when the query has `distinct()`, `forUpdate()` or `forShare()`.
+
 ### Filtering and ordering groups
 
-After `groupBy()`, the operators apply to the groups: `where()`, `orderBy()`, `take()`, `skip()` and `count()`, whose closures receive the result of each group. A `where()` before `groupBy()` filters the rows.
+`groupBy()` returns an [`Eyrie\Groups`](../api/groups.md). Its methods apply to the groups, and their closures receive the result of each group:
+
+| Method | Does |
+|---|---|
+| `where()` | Keeps the groups whose result matches (`HAVING` in SQL) |
+| `orderBy()`, `orderByDescending()` | Orders the groups by their result |
+| `take()`, `skip()` | Keeps the first groups, or leaves them out |
+| `count()` | Runs the query and returns the number of groups |
+| `toList()`, `first()` | Runs the query and returns the results, or the first one or `null` |
+| `toSql()` | Returns the SQL and its parameters, without running the query |
+
+A `where()` before `groupBy()` filters the rows, a `where()` after it filters the groups:
 
 ```php
+final readonly class Sales
+{
+    public function __construct(public string $product, public int $quantity)
+    {
+    }
+}
+
 $bestSellers = $db->from(OrderLine::class)
     ->where(fn(OrderLine $l) => $l->order->placedAt >= $start)
     ->groupBy(
@@ -188,7 +299,7 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 // WHERE t0."id" IN (SELECT ...)
 ```
 
-In memory, these closures run one query for each element, with the same result.
+These inner queries run inside the SQL of the outer one: `$big->toList()` is not called on its own. In memory, these closures would run one query for each element, with the same result.
 
 ## Filtering and sorting at run time
 
@@ -202,62 +313,34 @@ $query = $db->from(User::class)
     ->orderByPath('createdAt', \SortDirection::Descending);
 ```
 
-The path is checked against the mapping, and can follow many-to-one relations. The value is always sent as a parameter. Operators: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` and `contains`.
+The path is a property name, or several separated by dots to follow many-to-one relations. It is checked against the mapping. The value is always sent as a parameter.
+
+| Operator | Matches the rows where the property |
+|---|---|
+| `=`, `<>` | Is equal, or not equal, to the value |
+| `<`, `<=`, `>`, `>=` | Compares with the value |
+| `in` | Is one of the values of a list |
+| `startsWith`, `endsWith`, `contains` | Starts with, ends with or contains the text |
+
+`ignoreCase: true` compares in lower case, and only applies to `startsWith`, `endsWith` and `contains`: it is ignored with the other operators. The rules of `null` are the ones of a closure: `wherePath('country.code', '=', null)` becomes `IS NULL`.
+
+- An unknown operator throws an `Eyrie\Exception\InvalidArgumentException` when `wherePath()` is called. Answer it with a 400 error when the operator comes from a client.
+- A path that is not a property of the entity, in `wherePath()` or `orderByPath()`, throws an `Eyrie\Exception\MappingException` when the query runs or `toSql()` is called.
+
+Check the paths that a client may use against a list of your own before you pass them: any mapped property can be read otherwise.
 
 ## Soft delete and tenants
 
-Two attributes hide rows from every query of an entity, in the joins and the subqueries too, and check the writes.
-
-```php
-use Eyrie\Mapping\SoftDelete;
-use Eyrie\Mapping\Tenant;
-
-#[Entity(table: 'invoices')]
-final class Invoice
-{
-    #[Tenant]
-    public Customer $tenant;                         // or a column: public int $tenantId
-
-    #[SoftDelete]
-    public ?\DateTimeImmutable $deletedAt = null;
-    // ...
-}
-```
-
-**Soft delete.** The rows whose date of deletion is set are left out of the queries of the entity, the collections loaded by `include()`, and `array_any()`, `array_all()` and `count()` on a collection. An entity reached by a many-to-one relation is still read when it is deleted: the invoice of a deleted customer keeps its customer.
-
-```php
-$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
-$db->restore($invoice);
-$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
-$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
-$db->from(Invoice::class)->onlyDeleted()->toList();
-```
-
-`delete()` still deletes the row.
-
-**Tenants.** A query or a write on an entity with a `#[Tenant]` needs the tenant of the request, and throws without it:
-
-```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
-$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
-$db->allTenants();                   // every tenant: administration, commands
-```
-
-- The condition is added to the queries of the entity, its collections and subqueries, and to the joins that reach it, also from `orderByPath()` and `wherePath()`.
-- `insert()` gives the tenant to an entity whose property is not initialized, and refuses an entity of another tenant.
-- `update()`, `delete()` and `softDelete()` of an entity only change a row of the tenant: otherwise they throw a `StaleEntityException`.
-- `link()` and `unlink()` refuse an entity or a target of another tenant.
-- The key of `upsert()` must contain the tenant property.
-- `forTenant()` returns a copy of the database, like `filtered()`: create it for each request.
-
-A `#[Unique]` of the entity should contain the tenant: `eyrie:schema:check` warns about one that does not, since two tenants could not have the same value.
+`#[SoftDelete]` hides the deleted rows, and `#[Tenant]` keeps every query to the rows of one tenant. Both apply to the queries of this page without any call: the rows they hide are left out of the queries, the joins, the subqueries and the collections. [Soft delete and tenants](soft-delete-and-tenants.md) describes their rules for reads and writes, with `withDeleted()`, `onlyDeleted()`, `forTenant()` and `allTenants()`.
 
 ## Filters for every query
 
-For other conditions that every query of an entity must have, write a filter:
+For other conditions that every query of an entity must have, write a filter: a class that implements `Eyrie\Filter`, whose `condition()` returns the closure of an entity, or `null` for the entities it does not filter.
 
 ```php
+use App\Entity\Customer;
+use App\Entity\Invoice;
+use App\Entity\Region;
 use Eyrie\Filter;
 
 final readonly class RegionFilter implements Filter
@@ -288,9 +371,15 @@ The conditions are added to the queries of the entity, their aggregates, pages a
 - `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the objects given;
 - `reference()`, `call()` and raw SQL.
 
-A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws: the condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`. The attributes of [soft delete and tenants](#soft-delete-and-tenants) do not have this limit.
+A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws an `Eyrie\Exception\LogicException` when it runs:
 
-On PostgreSQL, [row-level security][rls] checks a condition in the database itself, for raw SQL and the other clients too.
+```
+This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+```
+
+The condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`. `#[SoftDelete]` and `#[Tenant]` do not have this limit.
+
+On PostgreSQL, [row-level security](soft-delete-and-tenants.md#what-is-not-filtered) checks a condition in the database itself, for raw SQL and the other clients too.
 
 A condition that is not a matter of security can also be written once and given to `where()`:
 
@@ -310,20 +399,34 @@ $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 
 | Method | Returns |
 |---|---|
-| `toList()` | Every row, as entities or as the projection |
-| `first()` | The first row, or `null` |
-| `foreach ($query as $result)` | The results one by one, read by batches |
+| `toList()` | Every result in a `list`, as entities or as the projection |
+| `first()` | The first result, or `null`. Runs the query with `LIMIT 1`: use `orderBy()` to choose which one |
+| `foreach ($query as $result)` | The results one by one, read by batches of 1,000 |
+| `page($size, $cursor)` | One page, as an `Eyrie\Page`: see [Paging](#paging) |
+| `count()`, `any()` | The number of rows, or whether one matches |
+| `sum()`, `average()`, `min()`, `max()` | One aggregated value: see [Counting and aggregating](#counting-and-aggregating) |
+| `delete()` | Deletes the matching rows in one statement, without loading them. Returns the number of rows |
+| `update(fn(User $u) => ['age' => $u->age + 1])` | Updates the matching rows in one statement. Returns the number of rows |
+| `softDelete()` | Marks the matching rows as deleted: see [Soft delete](soft-delete-and-tenants.md#soft-delete) |
 | `toSql()` | The SQL and its parameters, without running the query |
+
+`delete()` and `update()` are described in [Changing many rows at once](writes.md#changing-many-rows-at-once). A query that fails in the database throws a `\PDOException`. [Errors](errors.md) lists the exceptions of Eyrie.
 
 ### Reading many rows
 
 `toList()` holds every result in memory. A `foreach` on the query reads them by batches of 1,000, with their relations:
 
 ```php
-foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
-    fputcsv($file, $export->row($order));
+foreach ($db->from(User::class)->include(fn(User $u) => $u->orders) as $user) {
+    fputcsv($file, [$user->email, count($user->orders)]);
 }
 ```
+
+How the rows reach PHP depends on the database:
+
+- **PostgreSQL**, in a transaction: a cursor reads the rows by batches, and the server computes them as they are fetched.
+- **PostgreSQL**, outside a transaction: the cursor is declared `WITH HOLD`, so the server first computes the whole result and keeps it until the loop ends. Run the loop in a [transaction](writes.md#transactions) to avoid it on a large result.
+- **MySQL, MariaDB and SQLite:** the rows are read from the driver one by one, and grouped by batches for the relations. The MySQL driver keeps the whole result in memory: see [MySQL and MariaDB](mysql.md#what-differs-from-postgresql).
 
 ### Locking rows
 
@@ -338,9 +441,17 @@ $db->transaction(function (Database $db) {
 
 `forShare()` locks the rows as well, but shares the lock with the other readers: they can still read and share-lock the rows, and only a change or `forUpdate()` waits. It keeps rows unchanged while the transaction relies on them, such as the stock of the products of an order.
 
-With `noWait: true`, a row that another transaction locked throws a `LockNotAvailableException` at once, instead of waiting. PostgreSQL then aborts the transaction, MySQL and MariaDB do not: run the query in a nested transaction, whose savepoint is rolled back, to go on in the same way on all of them:
+- A locked query that runs outside a transaction (`toList()`, `first()`, `foreach` or `page()`) throws an `Eyrie\Exception\LogicException`: the rows would be unlocked at once.
+- `skipLocked: true` and `noWait: true` together throw an `Eyrie\Exception\LogicException`.
+- Only the rows of the entity queried are locked, not the rows of the relations read by `include()`. MariaDB is the exception: it also locks the rows of the joined tables.
+- On SQLite, the locks have no effect, and `skipLocked` or `noWait` throw: see [SQLite](sqlite.md#what-differs-from-postgresql).
+
+With `noWait: true`, a row that another transaction locked throws an `Eyrie\Exception\LockNotAvailableException` at once, instead of waiting. This exception extends `\PDOException`. PostgreSQL then aborts the transaction, MySQL and MariaDB do not: run the query in a nested transaction, whose savepoint is rolled back, to go on in the same way on all of them:
 
 ```php
+use Eyrie\Database;
+use Eyrie\Exception\LockNotAvailableException;
+
 $db->transaction(function (Database $db) use ($id) {
     try {
         $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
@@ -350,5 +461,3 @@ $db->transaction(function (Database $db) use ($id) {
     // the transaction goes on
 });
 ```
-
-[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

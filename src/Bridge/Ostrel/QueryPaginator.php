@@ -28,7 +28,7 @@ use Symfony\Component\ObjectMapper\ObjectMapperInterface;
 final readonly class QueryPaginator
 {
     /**
-     * Registered as a service by the bundle, when Ostrel is installed.
+     * Declare it as a service of the application: the bundle does not register it.
      *
      * @param ObjectMapperInterface|null $objectMapper maps the items to the DTO given as `$map`, which needs it
      */
