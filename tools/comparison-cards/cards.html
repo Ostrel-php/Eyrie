@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Eyrie vs Doctrine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #151b24;
+    --panel-2: #1b2330;
+    --line: #263041;
+    --text: #eef1f8;
+    --muted: #8b96a8;
+    --eyrie: #ff8a42;
+    --doctrine: #7aa2f7;
+    --good: #3fd28b;
+    --kw: #c792ea;
+    --str: #c3e88d;
+    --num: #f78c6c;
+    --fn: #82aaff;
+    --var: #f0c674;
+    --cmt: #5c6779;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { font-family: Inter, system-ui, sans-serif; color: var(--text); }
+  .card { width: 1200px; height: 675px; padding: 44px 52px 36px; display: none; flex-direction: column;
+    background: radial-gradient(1200px 500px at 0% 0%, rgba(255,138,66,.10), transparent 60%),
+                radial-gradient(900px 500px at 100% 100%, rgba(122,162,247,.10), transparent 60%), var(--bg); }
+  .card.on { display: flex; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 26px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand svg { width: 44px; height: 44px; }
+  .kicker { font-size: 15px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: 38px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+  h1 .e { color: var(--eyrie); } h1 .d { color: var(--doctrine); }
+  .vs { font-size: 15px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; }
+  footer { margin-top: auto; padding-top: 18px; display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
+  footer b { color: var(--text); font-weight: 600; }
+
+  /* code panels */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; flex: 1; min-height: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
+  .panel .bar { display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: var(--panel-2); border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .panel.e .dot { background: var(--eyrie); } .panel.d .dot { background: var(--doctrine); }
+  .panel.e { border-color: rgba(255,138,66,.45); }
+  .bar small { margin-left: auto; font-weight: 500; color: var(--muted); font-size: 13px; font-family: 'JetBrains Mono', monospace; }
+  pre, .b { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+  pre { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 16.5px; line-height: 1.6; padding: 18px 20px; white-space: pre; color: var(--text); }
+  pre.small { font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+  pre.code-sm { font-size: 13px; line-height: 1.5; padding: 14px 18px; }
+  pre.code-md { font-size: 14px; line-height: 1.6; padding: 16px 18px; }
+  .qb header { margin-bottom: 14px; }
+  .qb h1 { font-size: 32px; }
+  #c5 pre.code-sm { font-size: 12.5px; line-height: 1.45; padding: 12px 18px; }
+  .qb .notes { font-size: 14px; gap: 5px; padding-bottom: 14px; }
+  .notes code { font-family: 'JetBrains Mono', monospace; font-size: .9em; color: var(--text); background: rgba(139,150,168,.15); padding: 1px 5px; border-radius: 4px; }
+  .k { color: var(--kw); } .s { color: var(--str); } .n { color: var(--num); } .f { color: var(--fn); } .v { color: var(--var); } .c { color: var(--cmt); } .t { color: #ffcb6b; }
+  .notes { list-style: none; padding: 0 20px 18px; margin-top: auto; display: grid; gap: 8px; font-size: 15.5px; }
+  .notes li { display: flex; gap: 10px; align-items: baseline; color: #cfd6e4; }
+  .notes li::before { content: "✓"; color: var(--good); font-weight: 800; }
+  .notes.neutral li::before { content: "•"; color: var(--muted); }
+
+  /* bars */
+  .legend { display: flex; gap: 22px; font-size: 15px; color: var(--muted); margin: -8px 0 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+  .rows { display: grid; gap: 26px; margin: auto 0; }
+  .row { display: grid; grid-template-columns: 330px 1fr 96px; align-items: center; gap: 18px; }
+  .row .label { font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .row .label small { display: block; font-weight: 400; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+  .bars { display: grid; gap: 5px; }
+  .b { height: 24px; border-radius: 5px; display: flex; align-items: center; padding-left: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 700; color: #0d1117; min-width: 64px; white-space: nowrap; }
+  .b.e { background: var(--eyrie); } .b.d { background: var(--doctrine); }
+  .ratio { font-size: 26px; font-weight: 800; color: var(--good); text-align: right; font-variant-numeric: tabular-nums; }
+  .ratio.flat { color: var(--muted); }
+
+  /* stats */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
+  .tile h3 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .tile p.sub { color: var(--muted); font-size: 14.5px; margin-bottom: 16px; }
+  .big { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+  .big strong { font-size: 64px; font-weight: 800; color: var(--good); letter-spacing: -.03em; line-height: 1; }
+  .big span { color: #cfd6e4; font-size: 17px; line-height: 1.3; }
+  table { width: 100%; border-collapse: collapse; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+  th { text-align: right; color: var(--muted); font-weight: 500; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: right; padding: 8px 0; border-bottom: 1px solid rgba(38,48,65,.6); }
+  td.e { color: var(--eyrie); font-weight: 700; } td.d { color: var(--doctrine); font-weight: 700; }
+  .strip { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 22px; display: flex; gap: 16px; align-items: center; font-size: 16px; color: #cfd6e4; }
+  .strip b { color: var(--text); }
+  .pill { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(139,150,168,.15); color: var(--muted); white-space: nowrap; }
+
+  .times { font-size: 15px; color: var(--muted); margin-top: 8px; }
+  .x { font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- shared logo -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="nest" viewBox="0 0 64 64">
+      <mask id="rim" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path fill="#fff" d="M0 0h64v64H0z"/><path fill="#000" d="M0 31H5C14 37.5 50 37.5 59 31H64V64H0Z"/></mask>
+      <mask id="twigs" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path fill="#fff" d="M0 0h64v64H0z"/><g fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"><path d="M4 40C15 47.5 49 47.5 60 40"/><path d="M8 47.5C19 53.5 45 53.5 56 47.5"/></g></mask>
+      <path fill="#ff8a42" d="M32 9C39.5 9 45 19 45 28C45 35.5 39.5 41 32 41C24.5 41 19 35.5 19 28C19 19 24.5 9 32 9Z" mask="url(#rim)"/>
+      <path fill="#eef1f8" stroke="#eef1f8" stroke-width="2" stroke-linejoin="round" d="M5 34C14 40.5 50 40.5 59 34C57 48 46 56 32 56C18 56 7 48 5 34Z" mask="url(#twigs)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- 1. Writing queries -->
+<section class="card" id="c1">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Writing a query</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Users with an order over 900</div>
+  </header>
+  <div class="cols">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>plain PHP closures</small></div>
+<pre><span class="v">$users</span> = <span class="v">$db</span>-&gt;<span class="f">from</span>(<span class="t">User</span>::<span class="k">class</span>)
+    -&gt;<span class="f">where</span>(<span class="k">fn</span>(<span class="t">User</span> <span class="v">$u</span>) =&gt; <span class="f">array_any</span>(
+        <span class="v">$u</span>-&gt;orders,
+        <span class="k">fn</span>(<span class="t">Order</span> <span class="v">$o</span>) =&gt; <span class="v">$o</span>-&gt;amount &gt; <span class="n">900</span>,
+    ))
+    -&gt;<span class="f">toList</span>();</pre>
+      <ul class="notes">
+        <li>Autocompleted and refactorable by the IDE</li>
+        <li>Type-checked by PHPStan</li>
+        <li>Untranslatable code fails with its file and line</li>
+      </ul>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>DQL in a string</small></div>
+<pre><span class="v">$users</span> = <span class="v">$em</span>-&gt;<span class="f">createQuery</span>(<span class="s">'
+    SELECT u FROM App\Entity\User u
+    WHERE EXISTS (
+        SELECT 1 FROM App\Entity\Order o
+        WHERE o.user = u AND o.amount &gt; 900
+    )'</span>)
+    -&gt;<span class="f">getResult</span>();</pre>
+      <ul class="notes neutral">
+        <li>A second language to learn: DQL</li>
+        <li>A string: parsed and checked when the query runs</li>
+        <li>Renaming a property does not update it</li>
+      </ul>
+    </div>
+  </div>
+  <footer><span>Code from the Eyrie benchmark suite: <b>bench/doctrine/run.php</b></span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<!-- 2. SQL -->
+<section class="card" id="c2">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">The SQL sent to PostgreSQL</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Insert 1,000 entities</div>
+  </header>
+  <div class="cols" style="flex:0 0 auto">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>1 statement</small></div>
+<pre class="small"><span class="v">$db</span>-&gt;<span class="f">insert</span>(...<span class="v">$countries</span>);
+
+<span class="k">INSERT INTO</span> <span class="s">"countries"</span> (<span class="s">"code"</span>, <span class="s">"name"</span>)
+<span class="k">VALUES</span> (?, ?), (?, ?), (?, ?), (?, ?),
+       (?, ?), (?, ?), <span class="c">… ×1,000</span>
+<span class="k">RETURNING</span> <span class="s">"id"</span></pre>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>1,000 statements</small></div>
+<pre class="small"><span class="k">foreach</span> (<span class="v">$countries</span> <span class="k">as</span> <span class="v">$c</span>) <span class="v">$em</span>-&gt;<span class="f">persist</span>(<span class="v">$c</span>);
+<span class="v">$em</span>-&gt;<span class="f">flush</span>();
+
+<span class="k">INSERT INTO</span> countries (code, name) <span class="k">VALUES</span> (?, ?)
+<span class="k">INSERT INTO</span> countries (code, name) <span class="k">VALUES</span> (?, ?)
+<span class="k">INSERT INTO</span> countries (code, name) <span class="k">VALUES</span> (?, ?)
+<span class="c">… ×1,000, reading each generated id</span></pre>
+    </div>
+  </div>
+  <div class="strip" style="margin-top:20px">
+    <span class="pill">Insert 1,000 entities</span>
+    <span><b style="color:var(--eyrie)">4.7 ms</b> vs <b style="color:var(--doctrine)">107 ms</b></span>
+    <span class="ratio" style="font-size:22px;margin-left:auto">23× faster</span>
+  </div>
+  <div class="strip">
+    <span class="pill">Reads</span>
+    <span>For a <b>SELECT</b>, both send equivalent SQL: PostgreSQL does the same work. The gap is in PHP: hydration without identity map or change tracking.</span>
+  </div>
+  <footer><span>Eyrie 0.12 · Doctrine ORM 3.8 · DBAL 4.6 · PostgreSQL 18 · median of 30 runs</span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<!-- 3. Micro-benchmark -->
+<section class="card" id="c3">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Performance · same PostgreSQL tables</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Median time · lower is better</div>
+  </header>
+  <div class="legend"><span><i style="background:var(--eyrie)"></i>Eyrie</span><span><i style="background:var(--doctrine)"></i>Doctrine ORM 3.8 (production setup)</span></div>
+  <div class="rows">
+    <div class="row"><div class="label">Read 1,000 entities<small>1.1 MB vs 2.4 MB of memory</small></div>
+      <div class="bars"><div class="b e" style="width:34.5%">2.0 ms</div><div class="b d" style="width:100%">5.7 ms</div></div><div class="ratio">2.9×</div></div>
+    <div class="row"><div class="label">Read 200 users with their orders<small>1.2 MB vs 2.2 MB of memory</small></div>
+      <div class="bars"><div class="b e" style="width:33.5%">2.4 ms</div><div class="b d" style="width:100%">7.1 ms</div></div><div class="ratio">3.0×</div></div>
+    <div class="row"><div class="label">Change 10 of 1,000 loaded, save<small>only tracked entities are compared</small></div>
+      <div class="bars"><div class="b e" style="width:26.5%">2.3 ms</div><div class="b d" style="width:100%">8.7 ms</div></div><div class="ratio">3.8×</div></div>
+    <div class="row"><div class="label">Insert 1,000 entities<small>one statement instead of 1,000</small></div>
+      <div class="bars"><div class="b e" style="width:4.4%">4.7 ms</div><div class="b d" style="width:100%">107 ms</div></div><div class="ratio">23×</div></div>
+    <div class="row"><div class="label">Update 1,000 rows, both set-based<small>same SQL, same time</small></div>
+      <div class="bars"><div class="b e" style="width:100%">1.9 ms</div><div class="b d" style="width:97%">1.8 ms</div></div><div class="ratio flat">1.0×</div></div>
+  </div>
+  <footer><span>Eyrie 0.12 · 10,000 users · 50,000 orders · PHP 8.4 + opcache · PostgreSQL 18 · Doctrine with metadata/query caches and native lazy objects</span><span><b>make bench</b></span></footer>
+</section>
+
+<!-- 4. Real Symfony app -->
+<section class="card" id="c4">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">The same Symfony 8.2 shop, written twice</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">FrankenPHP worker · 5.5M rows</div>
+  </header>
+  <div class="tiles">
+    <div class="tile">
+      <h3>Export 500 orders with lines and products</h3>
+      <p class="sub">About 4,000 objects per request</p>
+      <div class="big"><strong>4.2×</strong><span>less PHP processor time</span></div>
+      <table>
+        <tr><th></th><th>Eyrie</th><th>Doctrine</th></tr>
+        <tr><td>PHP time</td><td class="e">7.8 ms</td><td class="d">32.7 ms</td></tr>
+        <tr><td>Requests / s</td><td class="e">286</td><td class="d">97</td></tr>
+        <tr><td>Memory</td><td class="e">4.3 MB</td><td class="d">9.8 MB</td></tr>
+      </table>
+    </div>
+    <div class="tile">
+      <h3>Import 200 reviews</h3>
+      <p class="sub">One INSERT instead of 200</p>
+      <div class="big"><strong>5.4×</strong><span>less PHP processor time</span></div>
+      <table>
+        <tr><th></th><th>Eyrie</th><th>Doctrine</th></tr>
+        <tr><td>PHP time</td><td class="e">2.6 ms</td><td class="d">13.9 ms</td></tr>
+        <tr><td>Requests / s</td><td class="e">303</td><td class="d">103</td></tr>
+        <tr><td>PostgreSQL time</td><td class="e">9.8 ms</td><td class="d">23.5 ms</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="strip">
+    <span class="pill">Honest note</span>
+    <span>On pages that read a few rows, Eyrie is <b>1.1× to 1.8×</b> faster in PHP: most of the response is PostgreSQL, the same for both.</span>
+  </div>
+  <footer><span>Same routes, same DTOs, same database, answers checked identical · 4 concurrent requests · best of 5 rounds</span><span><b>bench/shop</b></span></footer>
+</section>
+
+<!-- 5. Query Builder: dynamic filters -->
+<section class="card qb" id="c5">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Closures vs Query Builder</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Product search: optional filters, page, DTO</div>
+  </header>
+  <div class="cols">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>closures</small></div>
+<pre class="code-sm"><span class="v">$products</span> = <span class="v">$db</span>-&gt;<span class="f">from</span>(<span class="t">Product</span>::<span class="k">class</span>)
+    -&gt;<span class="f">where</span>(<span class="k">fn</span>(<span class="t">Product</span> <span class="v">$p</span>) =&gt; <span class="v">$p</span>-&gt;active);
+<span class="k">if</span> (<span class="k">null</span> !== <span class="v">$category</span>) {
+    <span class="v">$products</span> = <span class="v">$products</span>-&gt;<span class="f">where</span>(<span class="k">fn</span>(<span class="t">Product</span> <span class="v">$p</span>) =&gt;
+        <span class="f">array_any</span>(<span class="v">$p</span>-&gt;categories,
+            <span class="k">fn</span>(<span class="t">Category</span> <span class="v">$c</span>) =&gt; <span class="v">$c</span>-&gt;id === <span class="v">$category</span>));
+}
+<span class="k">if</span> (<span class="k">null</span> !== <span class="v">$search</span>) {
+    <span class="v">$products</span> = <span class="v">$products</span>-&gt;<span class="f">where</span>(<span class="k">fn</span>(<span class="t">Product</span> <span class="v">$p</span>) =&gt;
+        <span class="f">str_contains</span>(<span class="f">strtolower</span>(<span class="v">$p</span>-&gt;name), <span class="v">$search</span>));
+}
+
+<span class="k">return</span> <span class="v">$products</span>
+    -&gt;<span class="f">orderBy</span>(<span class="k">fn</span>(<span class="t">Product</span> <span class="v">$p</span>) =&gt; <span class="v">$p</span>-&gt;price)
+    -&gt;<span class="f">skip</span>((<span class="v">$page</span> - <span class="n">1</span>) * <span class="k">self</span>::PER_PAGE)
+    -&gt;<span class="f">take</span>(<span class="k">self</span>::PER_PAGE)
+    -&gt;<span class="f">select</span>(<span class="k">fn</span>(<span class="t">Product</span> <span class="v">$p</span>) =&gt; <span class="k">new</span> <span class="t">ProductListItem</span>(
+        <span class="v">$p</span>-&gt;id, <span class="v">$p</span>-&gt;name, <span class="v">$p</span>-&gt;price, <span class="v">$p</span>-&gt;stock,
+        <span class="f">count</span>(<span class="v">$p</span>-&gt;reviews)))
+    -&gt;<span class="f">toList</span>();</pre>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>QueryBuilder</small></div>
+<pre class="code-sm"><span class="v">$qb</span> = <span class="v">$em</span>-&gt;<span class="f">createQueryBuilder</span>()-&gt;<span class="f">from</span>(<span class="t">Product</span>::<span class="k">class</span>, <span class="s">'p'</span>);
+<span class="v">$expr</span> = <span class="v">$qb</span>-&gt;<span class="f">expr</span>();
+<span class="v">$qb</span>-&gt;<span class="f">where</span>(<span class="v">$expr</span>-&gt;<span class="f">eq</span>(<span class="s">'p.active'</span>, <span class="s">'true'</span>));
+<span class="k">if</span> (<span class="k">null</span> !== <span class="v">$category</span>) {
+    <span class="v">$qb</span>-&gt;<span class="f">andWhere</span>(<span class="v">$expr</span>-&gt;<span class="f">isMemberOf</span>(<span class="s">':category'</span>, <span class="s">'p.categories'</span>))
+       -&gt;<span class="f">setParameter</span>(<span class="s">'category'</span>, <span class="v">$category</span>);
+}
+<span class="k">if</span> (<span class="k">null</span> !== <span class="v">$search</span>) {
+    <span class="v">$qb</span>-&gt;<span class="f">andWhere</span>(<span class="v">$expr</span>-&gt;<span class="f">like</span>(
+            (<span class="k">string</span>) <span class="v">$expr</span>-&gt;<span class="f">lower</span>(<span class="s">'p.name'</span>), <span class="s">':search'</span>))
+       -&gt;<span class="f">setParameter</span>(<span class="s">'search'</span>,
+            <span class="s">'%'</span>.<span class="f">addcslashes</span>(<span class="v">$search</span>, <span class="s">'%_\\'</span>).<span class="s">'%'</span>);
+}
+
+<span class="k">return</span> <span class="v">$qb</span>
+    -&gt;<span class="f">select</span>(<span class="s">'NEW '</span>.<span class="t">ProductListItem</span>::<span class="k">class</span>
+        .<span class="s">'(p.id, p.name, p.price, p.stock, SIZE(p.reviews))'</span>)
+    -&gt;<span class="f">orderBy</span>(<span class="s">'p.price'</span>)
+    -&gt;<span class="f">setFirstResult</span>((<span class="v">$page</span> - <span class="n">1</span>) * <span class="k">self</span>::PER_PAGE)
+    -&gt;<span class="f">setMaxResults</span>(<span class="k">self</span>::PER_PAGE)
+    -&gt;<span class="f">getQuery</span>()-&gt;<span class="f">getResult</span>();</pre>
+    </div>
+  </div>
+  <footer><span>Excerpt of <b>bench/shop</b>: the same Symfony app written with each ORM</span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<!-- 6. Query Builder: group by month -->
+<section class="card qb" id="c6">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Closures vs Query Builder</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Sales of a period, grouped by month</div>
+  </header>
+  <div class="cols">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>closures</small></div>
+<pre class="code-md"><span class="k">return</span> <span class="v">$db</span>-&gt;<span class="f">from</span>(<span class="t">Order</span>::<span class="k">class</span>)
+    -&gt;<span class="f">where</span>(<span class="k">fn</span>(<span class="t">Order</span> <span class="v">$o</span>) =&gt;
+        <span class="v">$o</span>-&gt;placedAt &gt;= <span class="v">$from</span> &amp;&amp; <span class="v">$o</span>-&gt;placedAt &lt; <span class="v">$to</span>)
+    -&gt;<span class="f">groupBy</span>(
+        <span class="k">fn</span>(<span class="t">Order</span> <span class="v">$o</span>) =&gt; <span class="v">$o</span>-&gt;placedAt-&gt;<span class="f">format</span>(<span class="s">'Y-m'</span>),
+        <span class="k">fn</span>(<span class="k">string</span> <span class="v">$month</span>, <span class="k">array</span> <span class="v">$orders</span>) =&gt;
+            <span class="k">new</span> <span class="t">SalesByMonth</span>(
+                <span class="v">$month</span>,
+                <span class="f">count</span>(<span class="v">$orders</span>),
+                <span class="f">array_sum</span>(<span class="f">array_column</span>(<span class="v">$orders</span>, <span class="s">'total'</span>)),
+            ),
+    )
+    -&gt;<span class="f">toList</span>();</pre>
+      <ul class="notes">
+        <li><code>DateTime::format()</code> and <code>count()</code> become SQL</li>
+        <li>Typed DTOs out, no array to map by hand</li>
+        <li>Nothing to register in the configuration</li>
+      </ul>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>QueryBuilder + custom DQL function</small></div>
+<pre class="code-sm"><span class="v">$qb</span> = <span class="v">$em</span>-&gt;<span class="f">createQueryBuilder</span>();
+<span class="v">$rows</span> = <span class="v">$qb</span>
+    -&gt;<span class="f">select</span>(<span class="s">"TO_CHAR(o.placedAt, 'YYYY-MM') AS month"</span>,
+        <span class="v">$qb</span>-&gt;<span class="f">expr</span>()-&gt;<span class="f">count</span>(<span class="s">'o.id'</span>).<span class="s">' AS orders'</span>,
+        <span class="s">'SUM(o.total) AS total'</span>)
+    -&gt;<span class="f">from</span>(<span class="t">Order</span>::<span class="k">class</span>, <span class="s">'o'</span>)
+    -&gt;<span class="f">where</span>(<span class="v">$qb</span>-&gt;<span class="f">expr</span>()-&gt;<span class="f">gte</span>(<span class="s">'o.placedAt'</span>, <span class="s">':from'</span>))
+    -&gt;<span class="f">andWhere</span>(<span class="v">$qb</span>-&gt;<span class="f">expr</span>()-&gt;<span class="f">lt</span>(<span class="s">'o.placedAt'</span>, <span class="s">':to'</span>))
+    -&gt;<span class="f">groupBy</span>(<span class="s">'month'</span>)-&gt;<span class="f">orderBy</span>(<span class="s">'month'</span>)
+    -&gt;<span class="f">setParameter</span>(<span class="s">'from'</span>, <span class="v">$from</span>)
+    -&gt;<span class="f">setParameter</span>(<span class="s">'to'</span>, <span class="v">$to</span>)
+    -&gt;<span class="f">getQuery</span>()-&gt;<span class="f">getResult</span>();
+
+<span class="k">return</span> <span class="f">array_map</span>(<span class="k">fn</span>(<span class="k">array</span> <span class="v">$r</span>) =&gt; <span class="k">new</span> <span class="t">SalesByMonth</span>(
+    <span class="v">$r</span>[<span class="s">'month'</span>], (<span class="k">int</span>) <span class="v">$r</span>[<span class="s">'orders'</span>], (<span class="k">int</span>) <span class="v">$r</span>[<span class="s">'total'</span>]), <span class="v">$rows</span>);
+
+<span class="c">// DQL cannot format a date: write a FunctionNode
+// (ToChar.php, 39 lines) and register it in
+// doctrine.yaml:
+//   dql: string_functions: TO_CHAR</span></pre>
+    </div>
+  </div>
+  <footer><span>Excerpt of <b>bench/shop</b>: the same Symfony app written with each ORM</span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<!-- 7. Soft delete and tenants -->
+<section class="card qb" id="c7">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Multi-tenant rows and soft delete</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">One tenant per request</div>
+  </header>
+  <div class="cols">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>attributes</small></div>
+<pre class="code-md"><span class="t">#[Entity]</span>
+<span class="k">final class</span> <span class="t">Invoice</span>
+{
+    <span class="k">public private(set)</span> <span class="t">int</span> <span class="v">$id</span>;
+    <span class="t">#[Tenant]</span> <span class="k">public</span> <span class="t">Customer</span> <span class="v">$customer</span>;
+    <span class="t">#[SoftDelete]</span>
+    <span class="k">public</span> ?<span class="t">\DateTimeImmutable</span> <span class="v">$deletedAt</span> = <span class="k">null</span>;
+}
+
+<span class="v">$db</span> = <span class="v">$db</span>-&gt;<span class="f">forTenant</span>(<span class="v">$customer</span>); <span class="c">// per request</span>
+<span class="v">$db</span>-&gt;<span class="f">from</span>(<span class="t">Invoice</span>::<span class="k">class</span>)-&gt;<span class="f">toList</span>();
+<span class="v">$db</span>-&gt;<span class="f">softDelete</span>(<span class="v">$invoice</span>);</pre>
+      <ul class="notes">
+        <li>Joins, collections and subqueries filtered too</li>
+        <li>A write on another tenant's row is refused</li>
+        <li>No tenant chosen: an exception, never all the rows</li>
+        <li>Migrations index <code>(customer_id, deleted_at)</code></li>
+      </ul>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>SQLFilter</small></div>
+<pre class="code-md"><span class="k">final class</span> <span class="t">TenantFilter</span> <span class="k">extends</span> <span class="t">SQLFilter</span>
+{
+    <span class="k">public function</span> <span class="f">addFilterConstraint</span>(
+        <span class="t">ClassMetadata</span> <span class="v">$meta</span>, <span class="t">string</span> <span class="v">$alias</span>): <span class="t">string</span>
+    {
+        <span class="k">if</span> (!<span class="v">$meta</span>-&gt;reflClass-&gt;<span class="f">implementsInterface</span>(
+            <span class="t">TenantAware</span>::<span class="k">class</span>)) { <span class="k">return</span> <span class="s">''</span>; }
+        <span class="k">return</span> <span class="v">$alias</span>.<span class="s">'.customer_id = '</span>
+            .<span class="v">$this</span>-&gt;<span class="f">getParameter</span>(<span class="s">'tenant'</span>);
+    }
+}
+<span class="c">// doctrine.yaml: orm.filters.tenant: TenantFilter</span>
+<span class="v">$em</span>-&gt;<span class="f">getFilters</span>()-&gt;<span class="f">enable</span>(<span class="s">'tenant'</span>)
+    -&gt;<span class="f">setParameter</span>(<span class="s">'tenant'</span>, <span class="v">$customer</span>-&gt;<span class="f">getId</span>());</pre>
+      <ul class="notes neutral">
+        <li>SQL written in a string, for each entity class</li>
+        <li><code>persist()</code> and <code>flush()</code> are not checked</li>
+        <li>A forgotten <code>enable()</code> reads every tenant</li>
+        <li>Soft delete: a second filter, or an extension</li>
+      </ul>
+    </div>
+  </div>
+  <footer><span>Eyrie 0.12 · Doctrine ORM 3.8 · ADR 0028</span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<!-- 8. Upsert -->
+<section class="card qb" id="c8">
+  <header>
+    <div class="brand"><svg><use href="#nest"/></svg><div><div class="kicker">Import a product feed</div><h1><span class="e">Eyrie</span> vs <span class="d">Doctrine</span></h1></div></div>
+    <div class="vs">Insert or update 1,000 products</div>
+  </header>
+  <div class="cols">
+    <div class="panel e">
+      <div class="bar"><span class="dot"></span>Eyrie<small>1 statement</small></div>
+<pre class="code-md"><span class="v">$db</span>-&gt;<span class="f">upsert</span>(<span class="k">fn</span> (<span class="t">Product</span> <span class="v">$p</span>) =&gt; <span class="v">$p</span>-&gt;sku, ...<span class="v">$products</span>);
+
+<span class="c">-- PostgreSQL</span>
+<span class="k">INSERT INTO</span> <span class="s">"products"</span> (<span class="s">"sku"</span>, <span class="s">"name"</span>, <span class="s">"price"</span>)
+<span class="k">VALUES</span> (?, ?, ?), (?, ?, ?), <span class="c">… ×1,000</span>
+<span class="k">ON CONFLICT</span> (<span class="s">"sku"</span>) <span class="k">DO UPDATE SET</span>
+  <span class="s">"name"</span> = <span class="k">EXCLUDED</span>.<span class="s">"name"</span>,
+  <span class="s">"price"</span> = <span class="k">EXCLUDED</span>.<span class="s">"price"</span>
+<span class="k">RETURNING</span> <span class="s">"sku"</span>, <span class="s">"id"</span></pre>
+      <ul class="notes">
+        <li>Each entity gets the id of its row</li>
+        <li>No gap between reading and writing</li>
+        <li>PostgreSQL, MySQL, MariaDB and SQLite</li>
+        <li><code>insertMissing()</code> leaves existing rows unchanged</li>
+      </ul>
+    </div>
+    <div class="panel d">
+      <div class="bar"><span class="dot"></span>Doctrine ORM<small>2,000 statements</small></div>
+<pre class="code-md"><span class="k">foreach</span> (<span class="v">$feed</span> <span class="k">as</span> <span class="v">$row</span>) {
+    <span class="v">$p</span> = <span class="v">$repo</span>-&gt;<span class="f">findOneBy</span>([<span class="s">'sku'</span> =&gt; <span class="v">$row</span>[<span class="s">'sku'</span>]])
+        ?? <span class="k">new</span> <span class="t">Product</span>(<span class="v">$row</span>[<span class="s">'sku'</span>]);
+    <span class="v">$p</span>-&gt;name = <span class="v">$row</span>[<span class="s">'name'</span>];
+    <span class="v">$p</span>-&gt;price = <span class="v">$row</span>[<span class="s">'price'</span>];
+    <span class="v">$em</span>-&gt;<span class="f">persist</span>(<span class="v">$p</span>);
+}
+<span class="v">$em</span>-&gt;<span class="f">flush</span>();
+
+<span class="c">// 1,000 SELECT, then one INSERT or UPDATE per product</span></pre>
+      <ul class="notes neutral">
+        <li>No upsert: a known limitation of the ORM</li>
+        <li>Two imports at once can collide on the unique key</li>
+        <li>Or raw SQL through DBAL, without entities</li>
+      </ul>
+    </div>
+  </div>
+  <footer><span>Eyrie 0.12 · Doctrine ORM 3.8 · ADR 0026</span><span><b>github.com/Ostrel-php/Eyrie</b></span></footer>
+</section>
+
+<script>
+  const n = new URLSearchParams(location.search).get('c') || '1';
+  document.getElementById('c' + n).classList.add('on');
+</script>
+</body>
+</html>

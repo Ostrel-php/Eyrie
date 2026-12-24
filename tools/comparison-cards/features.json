@@ -1,0 +1,126 @@
+{
+  "statuses": {"Y": "Yes", "L": "With limits", "R": "Raw SQL only", "X": "Extension", "N": "No", "P": "Planned", "U": "Not checked"},
+  "groups": [
+    ["Writing queries", [
+      ["Queries as PHP closures", "Y", "The core design: autocompleted, refactorable, type-checked", "N", "DQL strings or a QueryBuilder of strings"],
+      ["String query language", "N", "Rejected by design (ADR 0003)", "Y", "DQL: SELECT, UPDATE, DELETE (no INSERT)"],
+      ["Fluent query builder", "Y", "Immutable `Query`, reusable as a base", "Y", "ORM QueryBuilder with `Expr`; DBAL QueryBuilder at SQL level"],
+      ["Repositories, `findBy()`, Criteria", "L", "No base class: a class of yours that receives `Database`", "Y", "`find`, `findBy`, `findOneBy`, magic finders, `matching()`"],
+      ["Errors in a query", "Y", "Untranslatable code throws with its file and line; PHPStan rule", "L", "DQL parsed when the query runs; phpstan-doctrine checks it statically"],
+      ["NULL comparisons", "Y", "PHP semantics: `!==` also matches `NULL`", "L", "SQL semantics: write `IS NULL` yourself"],
+      ["Text functions", "Y", "`str_contains`, `str_starts_with`, `strtolower`, `mb_substr`, `trim`...", "Y", "`CONCAT`, `LOWER`, `SUBSTRING`, `LOCATE`, `TRIM`..."],
+      ["`LIKE` escaping", "Y", "`%` and `_` escaped automatically", "L", "By hand, with `LIKE ... ESCAPE`"],
+      ["Date functions", "Y", "`modify()`, `diff()->days`, `format()`, `setTimezone()`", "L", "`DATE_ADD`, `DATE_SUB`, `DATE_DIFF`; formatting needs a custom function"],
+      ["Custom SQL functions in queries", "Y", "`#[SqlFunction]` on a PHP method", "Y", "Custom DQL functions: a `FunctionNode` class, then registration"],
+      ["Pipe operator, partial application", "Y", "PHP 8.5 `|>` and PHP 8.6 partial application", "N", ""],
+      ["Projection into DTOs", "Y", "`select(fn => new Dto(...))`, named arguments", "Y", "`SELECT NEW Dto(...)`, `NEW NAMED`, nested"],
+      ["Aggregates", "Y", "`count`, `any`, `sum`, `average`, `min`, `max`", "Y", "`COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `BIT_AND`, `BIT_OR`"],
+      ["Group by", "Y", "`groupBy(key, fn)` to typed objects; `HAVING` through `where()`", "Y", "`GROUP BY`, `HAVING`; rows come back as arrays"],
+      ["Conditions on collections", "Y", "`array_any`, `array_all`, `count()` on relations", "Y", "`EXISTS`, `MEMBER OF`, `SIZE`, `IS EMPTY`"],
+      ["Subqueries", "Y", "In conditions: `any()`, aggregates, `IN (SELECT ...)`", "Y", "In `WHERE`, `HAVING`, `SELECT`; not in `FROM`"],
+      ["Joins without a relation", "N", "Correlated subqueries only", "Y", "Entity joins with `ON`"],
+      ["UNION, CTE, window functions", "N", "", "L", "Not in DQL; `UNION` and CTE in the DBAL QueryBuilder"],
+      ["Filters and sorting by path", "Y", "`wherePath()`, `orderByPath()`, checked against the mapping", "Y", "QueryBuilder strings"],
+      ["Show the SQL", "Y", "`toSql()`", "Y", "`getSQL()`"],
+      ["Raw SQL", "L", "`fetchAll()`, `iterate()`, `execute()`: rows, parameters converted as in queries, no entity hydration", "Y", "`NativeQuery` with `ResultSetMapping` hydrates entities; DBAL connection"],
+      ["Hydration modes", "L", "Entities, DTOs, scalars or arrays, chosen by `select()`", "Y", "Object, array, scalar, single scalar, scalar column, custom hydrators"]
+    ]],
+    ["Reading", [
+      ["Streaming large results", "Y", "`foreach` in batches of 1,000 with a PostgreSQL cursor, relations included per batch", "L", "`toIterable()`: no fetch-joined collections, the driver may buffer"],
+      ["Offset pagination", "Y", "`skip()`, `take()`", "Y", "`OffsetPaginator` (3.7), `setFirstResult()`"],
+      ["Keyset pagination", "Y", "`page(20, $cursor)`, next and previous cursors", "Y", "`CursorPaginator` (3.7)"],
+      ["Pessimistic locks", "Y", "`forUpdate()`, `forShare()`, `skipLocked`, `noWait` with `LockNotAvailableException`", "L", "Read and write locks; `SKIP LOCKED` only in the DBAL QueryBuilder"],
+      ["Optimistic locks", "Y", "`#[Version]` (integer)", "Y", "`#[Version]`"],
+      ["Global filters", "L", "`filtered()` with a `Filter` closure; a join or subquery on a filtered entity throws", "Y", "`SQLFilter`, SQL strings added to every query"],
+      ["Soft delete", "Y", "`#[SoftDelete]`: hidden in queries, collections and subqueries, `withDeleted()`, `restore()`", "X", "An `SQLFilter`, or the SoftDeleteable extension of Gedmo"],
+      ["Multi-tenancy", "Y", "`#[Tenant]`, `forTenant()`: queries, joins and writes checked; a forgotten tenant throws", "L", "An `SQLFilter` on queries; `persist()` and `flush()` are not checked"]
+    ]],
+    ["Mapping", [
+      ["PHP attributes", "Y", "", "Y", ""],
+      ["XML or PHP mapping", "N", "", "Y", "XML and PHP; YAML and annotations removed in 3.0"],
+      ["Properties mapped by default", "Y", "`#[NotMapped]` to leave one out", "N", "Each field declares its `#[Column]`"],
+      ["Types from PHP types", "Y", "No type registry", "Y", "`TypedFieldMapper`"],
+      ["Backed enums", "Y", "", "Y", "Native `ENUM` column on MySQL and MariaDB too"],
+      ["Custom types", "L", "Value objects: `fromString()`/`__toString()` or `#[ValueObject]`", "Y", "Custom DBAL types"],
+      ["JSON", "Y", "`array` to `JSONB` or `JSON`; inner changes tracked", "Y", "`json`, `jsonb`, `json_object`; no JSON operators in DQL"],
+      ["Embeddables", "Y", "Multi-column `#[ValueObject]`, nested, nullable, compared whole", "Y", "`#[Embeddable]`"],
+      ["Entity inheritance", "N", "No single table, joined or mapped superclass", "Y", "Single table, joined, mapped superclass"],
+      ["Composite primary keys", "Y", "A relation can be part of the key", "Y", ""],
+      ["Identifier generation", "L", "Identity, SQL default or a value set in PHP", "Y", "`AUTO`, `IDENTITY`, `SEQUENCE`, `CUSTOM`"],
+      ["Generated columns", "Y", "`#[Generated]`, read back after each write", "Y", "`generated`, `insertable`, `updatable`, read back"],
+      ["PHP 8.4 lazy objects", "Y", "For `reference()`", "Y", "`enableNativeLazyObjects()`"],
+      ["Property hooks", "L", "Not run on load and write: the raw value is used", "L", "Only with native lazy objects"]
+    ]],
+    ["Relations", [
+      ["Many-to-one, one-to-many, one-to-one, many-to-many", "Y", "", "Y", "Unidirectional or bidirectional"],
+      ["Lazy loading", "N", "A relation not loaded is uninitialized and throws when read", "Y", "Lazy ghosts, `EXTRA_LAZY` collections"],
+      ["Eager loading", "Y", "`include()` per query, chained; collections in a second query", "Y", "Fetch joins, `fetch: EAGER` in batches"],
+      ["Cascade, orphan removal", "N", "`insert()` sorts related entities; the database keeps its `ON DELETE`", "Y", "`persist`, `remove`, `refresh`, `detach`, `orphanRemoval`"],
+      ["Ordered collections", "N", "Ordered by primary key", "Y", "`#[OrderBy]`"],
+      ["Indexed collections", "N", "", "Y", "`indexBy`, `INDEX BY`"]
+    ]],
+    ["Writing", [
+      ["Unit of work, identity map", "N", "By design: reads are not tracked", "Y", ""],
+      ["How changes are saved", "Y", "Explicit `insert()`, `update()`, `delete()`", "Y", "`persist()`, `remove()`, then `flush()`"],
+      ["Several entities at once", "Y", "One call writes all of them or none, in a transaction", "Y", "`flush()` runs in a transaction"],
+      ["Change tracking", "Y", "Opt-in: `track()` then `save()` writes changed columns only", "Y", "Every managed entity compared at `flush()`, or explicit policy"],
+      ["Inserting many rows", "Y", "One multi-row `INSERT` per class", "N", "One statement per entity"],
+      ["Set-based update and delete", "Y", "Closures, one statement", "Y", "DQL `UPDATE`, `DELETE`; bypass the unit of work and events"],
+      ["Upsert", "Y", "`upsert()` and `insertMissing()` on the four databases, by primary key or `#[Unique]`", "N", "Known limitation"],
+      ["Reference without a query", "Y", "`reference()`", "Y", "`getReference()`"],
+      ["Many-to-many links", "Y", "`link()`, `unlink()`, idempotent", "Y", "Through the collections and `flush()`"],
+      ["Transactions, savepoints", "Y", "`transaction()`, nested savepoints", "Y", "`wrapInTransaction()`, nested savepoints"],
+      ["Refresh, detach, merge", "N", "Load the entity again", "L", "`refresh()`, `detach()`; `merge()` removed in 3.0"]
+    ]],
+    ["Events and caching", [
+      ["Lifecycle callbacks", "N", "The constructor, or a database trigger", "Y", "`PrePersist`, `PostLoad`, `PreFlush`..."],
+      ["Listeners and subscribers", "N", "`QueryLogger` only", "Y", "Event manager, entity listeners, `onFlush`"],
+      ["Query translation cache", "Y", "Closures translated once: memory, then opcache files", "Y", "Metadata and query caches (PSR-6)"],
+      ["Result cache", "N", "", "Y", ""],
+      ["Second-level cache", "N", "", "X", "`doctrine/orm-plugin-second-level-cache` since 3.8"]
+    ]],
+    ["Schema and migrations", [
+      ["Schema from the entities", "Y", "", "Y", ""],
+      ["Generate a migration", "Y", "A `.sql` draft, diffed against the database; destructive steps left as comments", "Y", "`migrations:diff`: a PHP class with `up()` and `down()`"],
+      ["Down migrations", "N", "Forward only", "Y", "`execute --down`"],
+      ["Run migrations", "Y", "Transaction per file, checksums, advisory lock for concurrent deploys", "Y", "`migrate`, `status`, `rollup`, dry run"],
+      ["Non-transactional migration", "Y", "`-- eyrie: no-transaction`", "Y", "`isTransactional()`"],
+      ["Check the schema in CI", "Y", "`eyrie:schema:check`", "Y", "`orm:validate-schema`"],
+      ["Tables in tests", "Y", "`createTables()`, SQLite in memory", "Y", "`SchemaTool`"]
+    ]],
+    ["Stored code and database objects", [
+      ["Stored procedures: create and version", "Y", "`.sql` files run and diffed by migrations: PostgreSQL, MySQL, MariaDB", "R", "Raw SQL in a migration, not diffed"],
+      ["Call a stored procedure", "Y", "`call()`: positional or named arguments, `OUT` and `INOUT` by name", "R", "`executeQuery('CALL ...')` or a `NativeQuery`"],
+      ["Stored functions", "Y", "Same files; `DROP` generated when the return type changes", "R", "Raw SQL in a migration"],
+      ["Query a function that returns rows", "L", "PostgreSQL only: `from(Class, function: ...)`", "R", "`NativeQuery`"],
+      ["Triggers", "Y", "`#[Trigger]` on the entity; MySQL and MariaDB without `when`, per-statement or truncate", "R", "Raw SQL in a migration"],
+      ["Views", "N", "Ignored by migrations", "L", "Created and listed by the schema manager, never diffed"],
+      ["Sequences", "N", "Only as a column default", "Y", "Created, compared and diffed"],
+      ["Partial indexes", "Y", "PostgreSQL and SQLite", "L", "PostgreSQL only"],
+      ["Expression indexes, index methods", "Y", "Expressions on PostgreSQL and MySQL; `using` on PostgreSQL", "U", ""],
+      ["Index for soft delete and tenants", "Y", "`(tenant, deleted_at)` added by the migrations", "N", ""],
+      ["Check constraints", "N", "", "N", "Raw SQL in a migration"],
+      ["Column comments", "N", "", "Y", "Per platform"],
+      ["Charset and collation per column", "L", "Through the SQL type", "Y", ""],
+      ["Database schemas (namespaces)", "N", "", "L", "PostgreSQL and SQL Server"]
+    ]],
+    ["Databases", [
+      ["PostgreSQL", "Y", "The reference database; triggers need 14+", "Y", "10 and later"],
+      ["MySQL", "Y", "8.4 and 9.x", "Y", "5.7.9 and later"],
+      ["MariaDB", "Y", "10.11 to 12.x", "Y", "10.4.3 and later"],
+      ["SQLite", "Y", "3.40 and later, STRICT tables; no stored code", "Y", "3.37.2 and later"],
+      ["SQL Server, Oracle, Db2", "N", "", "Y", ""],
+      ["MongoDB", "P", "Document mapper planned for 1.1 (ADR 0025)", "X", "Doctrine MongoDB ODM, a separate project"]
+    ]],
+    ["Runtimes and tooling", [
+      ["FrankenPHP worker mode", "Y", "No per-request state; reconnects after idle or error", "Y", "Measured in bench/shop; entity manager reset per request"],
+      ["Symfony", "Y", "Bundle, Flex recipe, profiler panel, cache warm-up", "Y", "DoctrineBundle, DoctrineMigrationsBundle"],
+      ["Laravel", "Y", "Service provider, Octane-safe", "X", "laravel-doctrine/orm, third party"],
+      ["PHPStan", "Y", "Extension using the real translator", "X", "phpstan/phpstan-doctrine"],
+      ["Migrating between them", "Y", "Rector rule converts Doctrine entities; works on Doctrine's tables", "U", ""],
+      ["One interface for every exception", "Y", "`EyrieException`", "U", ""],
+      ["API stability", "L", "0.x: a minor version may break the API; 1.0 freezes it", "Y", "3.x, semantic versioning"],
+      ["License", "Y", "MPL-2.0", "Y", "MIT"]
+    ]]
+  ]
+}

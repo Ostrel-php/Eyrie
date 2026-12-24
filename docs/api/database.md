@@ -408,7 +408,7 @@ list of its column values, in the order of the SELECT, as PDO returns them. Filt
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$sql` | `string` |  | the statement, with `?` for each parameter |
-| `$params` | `list<mixed>` |  | the values of the parameters: int, float, bool, string, null or a Stringable object. A date or an enum is refused: convert it first, such as `$date->format(...)` or `$status->value` |
+| `$params` | `list<mixed>` |  | the values of the parameters: scalars and null, and objects converted as in the queries: a date, an enum, a value object |
 
 **Returns** `list<list<int|float|string|bool|null>>`
 
@@ -424,7 +424,7 @@ sends the whole result to PDO before the first row: a foreach on a query reads l
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$sql` | `string` |  | the statement, with `?` for each parameter |
-| `$params` | `list<mixed>` |  | the values of the parameters |
+| `$params` | `list<mixed>` |  | the values of the parameters, converted as for fetchAll() |
 
 **Returns** `\Generator<int, list<int|float|string|bool|null>>`
 
@@ -439,6 +439,6 @@ Runs a raw statement that returns no rows: `execute('UPDATE users SET active = ?
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$sql` | `string` |  | the statement, with `?` for each parameter |
-| `$params` | `list<mixed>` |  | the values of the parameters |
+| `$params` | `list<mixed>` |  | the values of the parameters, converted as for fetchAll() |
 
 **Returns** `int`: number of affected rows; MySQL and MariaDB count the changed rows only, unless the connection was opened with ATTR_FOUND_ROWS, as the bridges do

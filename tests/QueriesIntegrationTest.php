@@ -14,8 +14,10 @@ use App\Country;
 use App\Order;
 use App\Tag;
 use App\User;
+use App\UserStatus;
 use Eyrie\Database;
 use Eyrie\Exception\EyrieException;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Query;
@@ -78,6 +80,18 @@ final class QueriesIntegrationTest extends TestCase
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('forUpdate() needs a transaction');
         $jobs($this->database)->forUpdate()->first();
+    }
+
+    public function testRawSqlConvertsItsParametersAsTheQueriesDo(): void
+    {
+        $active = $this->database->from(User::class)->where(static fn (User $u) => UserStatus::Active === $u->status)->count();
+        self::assertSame($active, (int) $this->database->fetchAll('SELECT COUNT(*) FROM users WHERE status = ?', [UserStatus::Active])[0][0]);
+        $before = new \DateTimeImmutable('2100-01-01');
+        self::assertSame(5, (int) $this->database->fetchAll('SELECT COUNT(*) FROM users WHERE created_at < ?', [$before])[0][0]);
+        self::assertSame(0, $this->database->execute('UPDATE users SET status = ? WHERE created_at > ?', [UserStatus::Disabled, $before]));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->database->fetchAll('SELECT ?', [[1, 2]]);
     }
 
     public function testEveryErrorOfEyrieIsAnEyrieException(): void
