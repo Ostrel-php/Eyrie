@@ -11,7 +11,9 @@ declare(strict_types=1);
 namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\InvalidCursorException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -153,7 +155,9 @@ final class Query implements \IteratorAggregate
             '<=' => new E\Binary(E\Op::Lte, $member, new E\Captured(0)),
             '>' => new E\Binary(E\Op::Gt, $member, new E\Captured(0)),
             '>=' => new E\Binary(E\Op::Gte, $member, new E\Captured(0)),
+            // @phpstan-ignore match.alwaysTrue (the operator often comes from a client, whatever its declared type)
             'in', 'startsWith', 'endsWith', 'contains' => new E\Call($operator, [$member, new E\Captured(0)]),
+            default => throw new InvalidArgumentException("wherePath() takes =, <>, <, <=, >, >=, in, startsWith, endsWith or contains: '$operator' given"),
         };
         $q = clone $this;
         $q->wheres[] = [$node, [$value]];
@@ -228,7 +232,7 @@ final class Query implements \IteratorAggregate
     private function deleted(?bool $deleted): self
     {
         if (null === Metadata::for($this->class)->softDelete) {
-            throw new \LogicException("{$this->class} has no #[SoftDelete]: its rows cannot be deleted softly");
+            throw new LogicException("{$this->class} has no #[SoftDelete]: its rows cannot be deleted softly");
         }
         $q = clone $this;
         $q->deleted = $deleted;
@@ -284,7 +288,7 @@ final class Query implements \IteratorAggregate
     {
         $method = $share ? 'forShare' : 'forUpdate';
         if ($skipLocked && $noWait) {
-            throw new \LogicException("$method() takes skipLocked or noWait, not both");
+            throw new LogicException("$method() takes skipLocked or noWait, not both");
         }
         $q = clone $this;
         $q->lock = $this->db->dialect->lock($share, $skipLocked, $noWait);
@@ -330,10 +334,10 @@ final class Query implements \IteratorAggregate
     public function groupBy(\Closure $key, \Closure $result): Groups
     {
         if ([] !== $this->orders || null !== $this->limit || 0 !== $this->offset) {
-            throw new \LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
+            throw new LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
         }
         if ($this->distinct || null !== $this->locked) {
-            throw new \LogicException('distinct(), forUpdate() and forShare() cannot be used with groupBy()');
+            throw new LogicException('distinct(), forUpdate() and forShare() cannot be used with groupBy()');
         }
         /** @var Groups<S> $groups */
         $groups = new Groups($this->db, $this->class, fn () => $this->grouped($key, $result));
@@ -505,7 +509,7 @@ final class Query implements \IteratorAggregate
     public function softDelete(): int
     {
         $meta = Metadata::for($this->class);
-        $property = $meta->softDelete ?? throw new \LogicException("{$this->class} has no #[SoftDelete]: delete() deletes its rows");
+        $property = $meta->softDelete ?? throw new LogicException("{$this->class} has no #[SoftDelete]: delete() deletes its rows");
         [$table, $where, $params] = $this->target();
         $now = $this->db->dialect->value(new \DateTimeImmutable(), $meta->fields[$property]['sqlType']);
 
@@ -522,7 +526,7 @@ final class Query implements \IteratorAggregate
         $this->joinClasses += $artifact['joined'] ?? [];
         foreach ($artifact['entities'] ?? [] as $class) {
             if ([] !== $this->db->conditions($class)) {
-                throw new \LogicException(\sprintf('This query on %s reads %s through a relation or a subquery, where its filter cannot be added: query %2$s itself, or remove the filter with unfiltered()', $this->class, $class));
+                throw new LogicException(\sprintf('This query on %s reads %s through a relation or a subquery, where its filter cannot be added: query %2$s itself, or remove the filter with unfiltered()', $this->class, $class));
             }
         }
     }
@@ -530,7 +534,7 @@ final class Query implements \IteratorAggregate
     private function checkLock(): void
     {
         if (null !== $this->locked && !$this->db->pdo->inTransaction()) {
-            throw new \LogicException("{$this->locked}() needs a transaction: the rows would be unlocked at once");
+            throw new LogicException("{$this->locked}() needs a transaction: the rows would be unlocked at once");
         }
     }
 
@@ -547,7 +551,7 @@ final class Query implements \IteratorAggregate
      */
     public static function lazy(mixed $query): mixed
     {
-        return $query instanceof self ? $query : (\is_object($query) && method_exists($query, 'toList') ? $query->toList() : throw new \LogicException('toList() is called on '.get_debug_type($query)));
+        return $query instanceof self ? $query : (\is_object($query) && method_exists($query, 'toList') ? $query->toList() : throw new LogicException('toList() is called on '.get_debug_type($query)));
     }
 
     /**
@@ -591,7 +595,7 @@ final class Query implements \IteratorAggregate
     public function page(int $size, ?string $cursor = null): Page
     {
         if ($size < 1) {
-            throw new \InvalidArgumentException('A page has at least one row');
+            throw new InvalidArgumentException('A page has at least one row');
         }
         $this->checkLock();
         $query = $this->orderedByKey();
@@ -661,7 +665,7 @@ final class Query implements \IteratorAggregate
     private function window(?array $position, bool $backward, int $size): array
     {
         if (null !== $this->limit || 0 < $this->offset || $this->distinct) {
-            throw new \LogicException('A page cannot follow take(), skip() or distinct()');
+            throw new LogicException('A page cannot follow take(), skip() or distinct()');
         }
         $query = clone $this;
         $query->limit = $size + 1;
@@ -676,7 +680,7 @@ final class Query implements \IteratorAggregate
         }
         if (null !== $position && [] !== $keys) {
             if (\count($position) !== \count($keys)) {
-                throw new \InvalidArgumentException('The position has another number of values than the order');
+                throw new InvalidArgumentException('The position has another number of values than the order');
             }
             $query->after = self::after($keys, $position);
         }
@@ -838,7 +842,7 @@ final class Query implements \IteratorAggregate
         return [
             'SELECT '.$select.' FROM '.$this->source(Metadata::for($this->class)).$this->tail($c).' GROUP BY 1',
             [...$params, ...$c['params']],
-            $artifact['plan'] ?? throw new \LogicException('A projection has a plan'),
+            $artifact['plan'] ?? throw new LogicException('A projection has a plan'),
             $slots,
             $keyType,
         ];
@@ -991,7 +995,7 @@ final class Query implements \IteratorAggregate
         $this->reach($artifact);
         $paths = $artifact['paths'] ?? [];
         if ([] !== $then && 1 !== \count($paths)) {
-            throw new \LogicException('include() can only continue from a single path: call it once for each path');
+            throw new LogicException('include() can only continue from a single path: call it once for each path');
         }
         [$start, $root, $prefix] = [$alias, $meta, $path];
         foreach ($paths as $position => $properties) {
@@ -1002,7 +1006,7 @@ final class Query implements \IteratorAggregate
                 $key = '' === $path ? $property : $path.'.'.$property;
                 if ('one-to-many' === $relation['kind'] || 'many-to-many' === $relation['kind']) {
                     if ($i !== array_key_last($properties)) {
-                        throw new \LogicException("{$meta->class}::\${$property} is a collection: continue from its entities with a second closure, include(fn(...) => ...->{$property}, fn(...) => ...)");
+                        throw new LogicException("{$meta->class}::\${$property} is a collection: continue from its entities with a second closure, include(fn(...) => ...->{$property}, fn(...) => ...)");
                     }
                     $load = $loads[$key] ?? null;
                     $loads[$key] = ['kind' => 'many', 'parent' => $path, 'property' => $property, 'owner' => $meta->class, 'relation' => $relation, 'includes' => [
@@ -1182,7 +1186,7 @@ final class Query implements \IteratorAggregate
             $this->reach($artifact);
             $type = LambdaCompiler::valueType($artifact);
             if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {
-                throw new \LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
+                throw new LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
             }
             $this->db->renderer->render($artifact['parts'], $slots, $select, $params);
             $joins = array_fill_keys($artifact['joins'], true);

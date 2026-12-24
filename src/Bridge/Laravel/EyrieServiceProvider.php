@@ -18,6 +18,7 @@ use Eyrie\Bridge\Console\RunMigrationsCommand;
 use Eyrie\Bridge\Laravel\Console\ClearCommand;
 use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Database;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Schema\Migrations;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
@@ -102,7 +103,7 @@ final class EyrieServiceProvider extends ServiceProvider
         }
         $driver = $connection['driver'] ?? null;
         if (!\in_array($driver, ['pgsql', 'mysql', 'mariadb', 'sqlite'], true)) {
-            throw new \InvalidArgumentException('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite: set eyrie.url, or eyrie.connection to a pgsql, mysql, mariadb or sqlite connection');
+            throw new InvalidArgumentException('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite: set eyrie.url, or eyrie.connection to a pgsql, mysql, mariadb or sqlite connection');
         }
 
         return ConnectionFactory::fromParameters([
@@ -127,6 +128,6 @@ final class EyrieServiceProvider extends ServiceProvider
     {
         $value = $config->get($key);
 
-        return \is_string($value) ? $value : throw new \InvalidArgumentException("The configuration $key must be a string");
+        return \is_string($value) ? $value : throw new InvalidArgumentException("The configuration $key must be a string");
     }
 }

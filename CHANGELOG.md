@@ -6,12 +6,17 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
-- `Eyrie\Exception\EyrieException`, implemented by the exceptions of Eyrie: `catch (EyrieException $e)` catches all of them (ADR 0014).
+- `Eyrie\Exception\EyrieException`, implemented by every exception that Eyrie throws: `catch (EyrieException $e)` catches all of them, apart from the errors of PDO and of the database. The misuses throw `Eyrie\Exception\LogicException` or `InvalidArgumentException`, which extend the classes of PHP that they replace, and a deadlock that cancels a transaction on MySQL throws `TransactionCancelledException`, a `\PDOException` (ADR 0014).
 
 ### Changed
 
 - `new Database()` throws when its `driver` differs from the one of a connection given as is: it was ignored. With a closure, the driver is still `pgsql` by default.
 - The constructors of `Query` and `Tracker` are internal: `$db->from()` and `$db->track()` create them.
+- `insert()`, `update()`, `delete()`, `softDelete()` and `restore()` of several entities, and `Tracker::save()`, run in a transaction: all the entities are written or none. On PostgreSQL and MySQL, several statements could leave a part of them written (ADR 0010).
+
+### Fixed
+
+- `wherePath()` with an unknown operator throws an `InvalidArgumentException` instead of an `\UnhandledMatchError`.
 
 ## [0.12.2] - 2026-12-24
 

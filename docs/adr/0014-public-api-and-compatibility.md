@@ -44,7 +44,8 @@ The public classes were reviewed on 24 December 2026, before the API is frozen:
 - The constructors of `Query` and `Tracker` take internal classes, and `Database::from()` and `Database::track()` create them: they are `@internal`, as the one of `Groups`.
 - The table above lists what was added since 0.1.0.
 - `new Database()` refuses a `driver` that differs from the one of a connection given as is, instead of ignoring it. Without a driver, a closure still opens a PostgreSQL connection.
-- The exceptions of Eyrie implement `Eyrie\Exception\EyrieException`. The errors of usage, such as a query without its tenant, stay `\LogicException`.
+- Every exception that Eyrie throws implements `Eyrie\Exception\EyrieException`. The misuses, such as a query without its tenant, throw `Eyrie\Exception\LogicException` or `InvalidArgumentException`, which extend the classes of PHP that they replace: code that catches `\LogicException` still works. The errors of PDO and of the database stay `\PDOException`.
+- `fetchAll()`, `iterate()`, `execute()` and `$pdo` stay public: they are the way to raw SQL, documented as such.
 - Kept as they are: the internal methods of `Database` and `Query`, marked `@internal` rather than moved, the public constructor of `Page` for the tests of applications, and `orderByDescending()` next to `orderBy()`.
 
 ## Consequences

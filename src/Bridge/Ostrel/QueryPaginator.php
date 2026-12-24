@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Ostrel;
 
 use Eyrie\Exception\InvalidCursorException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
 use Ostrel\Pagination\CursorPage;
@@ -114,8 +115,8 @@ final readonly class QueryPaginator
      */
     private function map(array $items, string $map): array
     {
-        $mapper = $this->objectMapper ?? throw new \LogicException('Mapping the items needs the ObjectMapper of Symfony');
+        $mapper = $this->objectMapper ?? throw new LogicException('Mapping the items needs the ObjectMapper of Symfony');
 
-        return array_map(static fn (mixed $item) => \is_object($item) ? $mapper->map($item, $map) : throw new \LogicException('Only objects can be mapped'), $items);
+        return array_map(static fn (mixed $item) => \is_object($item) ? $mapper->map($item, $map) : throw new LogicException('Only objects can be mapped'), $items);
     }
 }

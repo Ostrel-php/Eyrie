@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge\Ostrel;
 
+use Eyrie\Exception\LogicException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\ValueObject;
 use Eyrie\Query;
@@ -68,7 +69,7 @@ final readonly class QueryFilter
             // shortcut: the range checks of the Doctrine bridge (ColumnLimits) are not done, a number too large for an INTEGER column is an error of the database; add them when a filter needs it
             $query = match (true) {
                 \is_array($value) && FilterOperator::Equal === $filterBy->operator => $query->wherePath($path, 'in', array_values($value)),
-                \is_array($value) => throw new \LogicException(\sprintf('The filter property %s::$%s is a list, which the operator %s does not support', $filter::class, $property->name, $filterBy->operator->name)),
+                \is_array($value) => throw new LogicException(\sprintf('The filter property %s::$%s is a list, which the operator %s does not support', $filter::class, $property->name, $filterBy->operator->name)),
                 default => $query->wherePath($path, match ($filterBy->operator) {
                     FilterOperator::Equal => '=',
                     FilterOperator::GreaterThan => '>',

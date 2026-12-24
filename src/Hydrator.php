@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -55,24 +57,24 @@ final class Hydrator
     public static function reference(string $class, int|string|object|array $id): object
     {
         $meta = Metadata::for($class);
-        $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new \LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
+        $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
         foreach ($meta->keys as $property) {
             $value = \is_array($id) ? $id[$property] ?? null : $id;
             if (!\is_int($value) && !\is_string($value) && !\is_object($value) && !\is_array($value)) {
-                throw new \InvalidArgumentException("The primary key of $class needs a value for \$$property");
+                throw new InvalidArgumentException("The primary key of $class needs a value for \$$property");
             }
             if (isset($meta->relations[$property])) {
                 $target = $meta->relations[$property]['target'];
                 $value = $value instanceof $target ? $value : self::reference($target, $value);
             } elseif (\is_array($value)) {
-                throw new \InvalidArgumentException("The primary key of $class needs a single value for \$$property");
+                throw new InvalidArgumentException("The primary key of $class needs a single value for \$$property");
             } elseif (!\is_object($value)) {
                 $value = Converter::fromDb($value, $meta->fields[$property]['type']);
             }
             new \ReflectionProperty($class, $property)->setRawValueWithoutLazyInitialization($reference, $value);
         }
         if (!\is_array($id) && 1 < \count($meta->keys)) {
-            throw new \InvalidArgumentException("The primary key of $class is composite: give its values by property");
+            throw new InvalidArgumentException("The primary key of $class is composite: give its values by property");
         }
 
         return $reference;
@@ -188,7 +190,7 @@ final class Hydrator
                 $values[$key] = null === $arg[2] ? $value : Converter::fromDb($value, $arg[2]);
             }
             $out[] = match ($plan['shape']) {
-                'new' => new ($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))(...$values),
+                'new' => new ($plan['class'] ?? throw new LogicException('A projection into an object has no class'))(...$values),
                 'array' => $values,
                 default => $values[0],
             };

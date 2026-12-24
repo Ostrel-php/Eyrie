@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -70,14 +72,14 @@ final readonly class Persister
         $meta = Metadata::for($entities[0]::class);
         foreach ($entities as $entity) {
             if ($entity::class !== $meta->class) {
-                throw new \InvalidArgumentException(\sprintf('Expected entities of %s, %s given', $meta->class, $entity::class));
+                throw new InvalidArgumentException(\sprintf('Expected entities of %s, %s given', $meta->class, $entity::class));
             }
         }
         if (null !== $meta->version) {
-            throw new \LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
+            throw new LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
         }
         if (null !== $meta->softDelete) {
-            throw new \LogicException("{$meta->class} has a #[SoftDelete]: an upsert would match a deleted row, which no query returns. Use insert() and update(), or restore()");
+            throw new LogicException("{$meta->class} has a #[SoftDelete]: an upsert would match a deleted row, which no query returns. Use insert() and update(), or restore()");
         }
         $unique = $this->uniqueKey($meta, $paths, $entities);
         $seen = [];
@@ -88,7 +90,7 @@ final readonly class Persister
                 $row = $this->row($entity, $meta);
                 $key = self::uniqueValue($row, $unique['columns'], $meta);
                 if (isset($seen[$key])) {
-                    throw new \InvalidArgumentException(\sprintf('Two entities of %s have the same key %s: give each row once', $meta->class, $key));
+                    throw new InvalidArgumentException(\sprintf('Two entities of %s have the same key %s: give each row once', $meta->class, $key));
                 }
                 $seen[$key] = true;
                 if ([] !== $batch && (array_keys($row) !== $columns || \count($batch) >= $this->db->dialect->insertedRows(\count($row)))) {
@@ -114,7 +116,7 @@ final readonly class Persister
     {
         $columns = [];
         foreach ($paths as $path) {
-            $columns = [...$columns, ...array_values(1 === \count($path) ? $meta->columns($path[0]) : throw new \LogicException('The key of an upsert is made of properties of the entity, such as fn(Product $p) => $p->sku'))];
+            $columns = [...$columns, ...array_values(1 === \count($path) ? $meta->columns($path[0]) : throw new LogicException('The key of an upsert is made of properties of the entity, such as fn(Product $p) => $p->sku'))];
         }
         $keys = $meta->uniqueKeys();
         $sorted = static function (array $columns): array {
@@ -124,16 +126,16 @@ final readonly class Persister
         };
         $tenant = $meta->tenantColumn();
         if (null !== $tenant && !\in_array($tenant, $columns, true)) {
-            throw new \LogicException("The key of an upsert of {$meta->class} must contain its #[Tenant], so that the row of another tenant is never updated");
+            throw new LogicException("The key of an upsert of {$meta->class} must contain its #[Tenant], so that the row of another tenant is never updated");
         }
         $unique = array_find($keys, static fn (array $key) => $sorted($key['columns']) === $sorted($columns))
-            ?? throw new \LogicException(\sprintf('%s is neither the primary key nor a #[Unique] of %s: the database could not find the row by it', implode(', ', array_map(static fn (array $path) => '$'.implode('->', $path), $paths)), $meta->class));
+            ?? throw new LogicException(\sprintf('%s is neither the primary key nor a #[Unique] of %s: the database could not find the row by it', implode(', ', array_map(static fn (array $path) => '$'.implode('->', $path), $paths)), $meta->class));
         if ($this->db->dialect instanceof Mysql) {
             // without a key given, the primary key that the database generates cannot conflict
             $given = array_any($entities, static fn (object $entity) => [] !== array_intersect($meta->keys, array_keys(Hydrator::values($entity))));
             $others = array_filter($keys, static fn (array $key, int $i) => $key !== $unique && ($given || 0 !== $i), \ARRAY_FILTER_USE_BOTH);
             if ([] !== $others) {
-                throw new \LogicException(\sprintf('%s has another unique key (%s): MySQL and MariaDB would update the row that has the same value for any of them', $meta->class, implode(', ', array_merge(...array_column($others, 'columns')))));
+                throw new LogicException(\sprintf('%s has another unique key (%s): MySQL and MariaDB would update the row that has the same value for any of them', $meta->class, implode(', ', array_merge(...array_column($others, 'columns')))));
             }
         }
 
@@ -151,7 +153,7 @@ final readonly class Persister
         $values = [];
         foreach ($columns as $column) {
             $value = $row[$column] ?? null;
-            $values[] = \is_int($value) || \is_string($value) ? (string) $value : throw new \LogicException(\sprintf('The column "%s" of %s has no value, or one that is not an integer nor a text: an upsert finds the row by it', $column, $meta->class));
+            $values[] = \is_int($value) || \is_string($value) ? (string) $value : throw new LogicException(\sprintf('The column "%s" of %s has no value, or one that is not an integer nor a text: an upsert finds the row by it', $column, $meta->class));
         }
 
         return json_encode($values, \JSON_THROW_ON_ERROR);
@@ -208,7 +210,7 @@ final readonly class Persister
             }
         }
         foreach ($batch as $key => [$entity]) {
-            $row = $found[$key] ?? throw new \LogicException("The row of {$meta->class} with the key $key was not found after the upsert: the collation of the database may compare its key in another way");
+            $row = $found[$key] ?? throw new LogicException("The row of {$meta->class} with the key $key was not found after the upsert: the collation of the database may compare its key in another way");
             foreach ($keys as $k => $property) {
                 Hydrator::assign($entity, $property, $this->fromDb($row[$k], $meta, $property));
             }
@@ -341,7 +343,7 @@ final readonly class Persister
         try {
             self::key($related, $this->db->dialect);
         } catch (\LogicException $e) {
-            throw new \LogicException(\sprintf('%s and %s refer to each other: insert one of them without the other, then update it', $entity::class, $related::class), previous: $e);
+            throw new LogicException(\sprintf('%s and %s refer to each other: insert one of them without the other, then update it', $entity::class, $related::class), previous: $e);
         }
     }
 
@@ -374,7 +376,7 @@ final readonly class Persister
         // in the order of the values: see Dialect::insertedRows()
         $rows = $this->db->fetchAll($sql.' RETURNING '.self::returning($returned, $meta), $params);
         foreach ($batch as $i => [$entity]) {
-            $row = $rows[$i] ?? throw new \LogicException("INSERT INTO {$meta->table} returned no primary key");
+            $row = $rows[$i] ?? throw new LogicException("INSERT INTO {$meta->table} returned no primary key");
             $this->assign($entity, $meta, \array_slice($row, \count($keys)));
             foreach ($keys as $k => $property) {
                 if (!\array_key_exists($property, Hydrator::values($entity))) {
@@ -532,7 +534,7 @@ final readonly class Persister
     /** @param ManyToManyRelation $relation */
     private function target(object $entity, array $relation): int|string
     {
-        return $entity instanceof $relation['target'] ? $this->id($entity) : throw new \InvalidArgumentException(\sprintf('Expected a %s, %s given', $relation['target'], $entity::class));
+        return $entity instanceof $relation['target'] ? $this->id($entity) : throw new InvalidArgumentException(\sprintf('Expected a %s, %s given', $relation['target'], $entity::class));
     }
 
     /**
@@ -550,7 +552,7 @@ final readonly class Persister
         return [
             'property' => $meta->version,
             'column' => $meta->fields[$meta->version]['column'],
-            'value' => \is_int($value) ? $value : throw new \LogicException("{$meta->class} has no version: load or insert it first"),
+            'value' => \is_int($value) ? $value : throw new LogicException("{$meta->class} has no version: load or insert it first"),
         ];
     }
 
@@ -567,7 +569,7 @@ final readonly class Persister
         $key = self::key($entity, $this->db->dialect);
         if ($this->tenanted($meta)) {
             $where .= \sprintf(' AND "%s" = ?', $meta->tenantColumn());
-            $key[] = $this->db->tenant($meta->class)['value'] ?? throw new \LogicException('A tenant has a value');
+            $key[] = $this->db->tenant($meta->class)['value'] ?? throw new LogicException('A tenant has a value');
         }
 
         return null === $version ? [$where, $key] : [$where.\sprintf(' AND "%s" = ?', $version['column']), [...$key, $version['value']]];
@@ -585,7 +587,7 @@ final readonly class Persister
                 continue;
             }
             $value = $dialect->value($value, $meta->fields[$property]['sqlType'] ?? null);
-            $key[] = \is_int($value) || \is_string($value) ? $value : throw new \LogicException("{$meta->class} has no primary key value: insert it first");
+            $key[] = \is_int($value) || \is_string($value) ? $value : throw new LogicException("{$meta->class} has no primary key value: insert it first");
         }
 
         return $key;
@@ -612,7 +614,7 @@ final readonly class Persister
         }
         [$where, $params] = $this->identity($entity, $meta, null);
         if (($reference || !\array_key_exists((string) $meta->tenant, Hydrator::values($entity))) && !$this->exists($meta, $where, $params)) {
-            throw new \LogicException(\sprintf('%s %s belongs to another tenant than the one of the database, or does not exist', $meta->class, implode(', ', self::key($entity, $this->db->dialect))));
+            throw new LogicException(\sprintf('%s %s belongs to another tenant than the one of the database, or does not exist', $meta->class, implode(', ', self::key($entity, $this->db->dialect))));
         }
     }
 
@@ -655,7 +657,7 @@ final readonly class Persister
         $current = Hydrator::read($entity, $property);
         $current = \is_object($current) && null !== $relation ? self::key($current, $this->db->dialect)[0] : $this->db->dialect->value($current, $meta->fields[$property]['sqlType'] ?? null);
         if (!\is_scalar($current) || (string) $current !== (string) $value) {
-            throw new \LogicException(\sprintf('%s belongs to another tenant than the one of the database (%s)', $meta->class, $value));
+            throw new LogicException(\sprintf('%s belongs to another tenant than the one of the database (%s)', $meta->class, $value));
         }
     }
 
@@ -689,7 +691,7 @@ final readonly class Persister
             foreach ($columns as $i => $column) {
                 // a column shared with another property: only one of them may give its value
                 if (isset($row[$column]) && null !== $key[$i] && (string) $row[$column] !== (string) $key[$i]) { // @phpstan-ignore cast.string (a key is an int or a string)
-                    throw new \LogicException(\sprintf('%s::$%s gives %s to the column "%s", and another property %s', $meta->class, $property, $key[$i], $column, $row[$column])); // @phpstan-ignore argument.type
+                    throw new LogicException(\sprintf('%s::$%s gives %s to the column "%s", and another property %s', $meta->class, $property, $key[$i], $column, $row[$column])); // @phpstan-ignore argument.type
                 }
                 $row[$column] ??= $key[$i];
             }
