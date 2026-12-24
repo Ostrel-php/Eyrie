@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie filtern, sortieren, paginieren und projizieren.
-source_blob: 59dd1da90b6d
+source_blob: 722604c5b0e8
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -238,8 +238,9 @@ $db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
 Die Bedingungen werden zu den Abfragen der Entität hinzugefügt, zu ihren Aggregaten, Seiten und Gruppen, zu den mengenbasierten `update()` und `delete()` und zu den von `include()` geladenen Collections. Sie werden nicht hinzugefügt zu:
 
 - `insert()`, `update()`, `delete()` und `upsert()` von Entitäten, die die übergebenen Objekte schreiben;
-- einer über eine Many-to-One-Relation geladenen Entität, per `include()` oder in einer Bedingung, und den Unterabfragen von `array_any()`: Die Zeile der abgefragten Entität wird gefiltert, nicht die Zeilen, auf die sie verweist;
 - `reference()`, `call()` und rohem SQL.
+
+Eine Abfrage, die eine gefilterte Entität über eine Relation zu einer Entität liest, in einer Bedingung, einer Projektion, einer Sortierung oder `include()`, oder über `array_any()` auf einer Collection, wirft eine Exception: Die Bedingung kann dort noch nicht hinzugefügt werden, und die Abfrage würde Zeilen liefern, die der Filter verbirgt. Frage die gefilterte Entität selbst ab, oder entferne den Filter mit `unfiltered()`.
 
 Unter PostgreSQL prüft [Row-Level Security][rls] eine Bedingung in der Datenbank selbst, auch für rohes SQL und die anderen Clients.
 

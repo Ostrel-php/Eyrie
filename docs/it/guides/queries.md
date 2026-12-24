@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: 59dd1da90b6d
+source_blob: 722604c5b0e8
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -238,8 +238,9 @@ $db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
 Le condizioni vengono aggiunte alle query dell'entità, ai loro aggregati, pagine e gruppi, agli `update()` e `delete()` su insiemi, e alle collezioni caricate da `include()`. Non vengono aggiunte a:
 
 - `insert()`, `update()`, `delete()` e `upsert()` di entità, che scrivono gli oggetti forniti;
-- un'entità caricata da una relazione many-to-one, tramite `include()` o in una condizione, né alle subquery di `array_any()`: viene filtrata la riga dell'entità interrogata, non le righe a cui fa riferimento;
 - `reference()`, `call()` e l'SQL grezzo.
+
+Una query che legge un'entità filtrata tramite una relazione verso un'entità, in una condizione, una proiezione, un ordinamento o `include()`, oppure tramite `array_any()` su una collezione, lancia un'eccezione: la condizione non può ancora essere aggiunta lì, e la query restituirebbe righe che il filtro nasconde. Interroga direttamente l'entità filtrata, oppure rimuovi il filtro con `unfiltered()`.
 
 Su PostgreSQL, la [row-level security][rls] verifica una condizione nel database stesso, anche per l'SQL grezzo e per gli altri client.
 

@@ -13,8 +13,10 @@ namespace Eyrie\Tests;
 use App\Order;
 use App\User;
 use Eyrie\Database;
+use Eyrie\Filter;
 use Eyrie\Tests\Fixtures\Filters\LargeOrders;
 use Eyrie\Tests\Fixtures\Filters\UsersOf;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /** The conditions of Database::filtered(). */
 final class FilterIntegrationTest extends TestCase
@@ -101,6 +103,39 @@ final class FilterIntegrationTest extends TestCase
             $this->database->transaction(static fn () => $british->from(User::class)->count()); // a savepoint, in the same transaction
         });
         self::assertFalse($this->database->pdo->inTransaction());
+    }
+
+    /** @return iterable<string, array{\Closure(Database): mixed, Filter, class-string}> */
+    public static function unreachable(): iterable
+    {
+        $british = new UsersOf('GB');
+        yield 'include of a relation to one entity' => [static fn (Database $db) => $db->from(Order::class)->include(static fn (Order $o) => $o->user)->toList(), $british, User::class];
+        yield 'condition through a relation' => [static fn (Database $db) => $db->from(Order::class)->where(static fn (Order $o) => $o->user->age > 30)->count(), $british, User::class];
+        yield 'projection through a relation' => [static fn (Database $db) => $db->from(Order::class)->select(static fn (Order $o) => $o->user->firstName)->toList(), $british, User::class];
+        yield 'sort through a relation' => [static fn (Database $db) => $db->from(Order::class)->orderBy(static fn (Order $o) => $o->user->age)->toList(), $british, User::class];
+        yield 'subquery on a collection' => [static fn (Database $db) => $db->from(User::class)->where(static fn (User $u) => array_any($u->orders, static fn (Order $o) => $o->amount < 50))->toList(), new LargeOrders(100), Order::class];
+    }
+
+    /**
+     * @param \Closure(Database): mixed $query
+     * @param class-string              $reached
+     */
+    #[DataProvider('unreachable')]
+    public function testFilteredEntitiesCannotBeReachedThroughARelation(\Closure $query, Filter $filter, string $reached): void
+    {
+        $filtered = $this->database->filtered($filter);
+        self::assertNotEmpty($query($filtered->unfiltered($filter::class)), 'the same query runs without the filter');
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage("reads $reached through a relation or a subquery");
+        $query($filtered);
+    }
+
+    public function testAFilterOnAnotherEntityDoesNotPreventTheJoin(): void
+    {
+        $orders = $this->database->filtered(new LargeOrders(100))->from(Order::class)->include(static fn (Order $o) => $o->user)->orderBy(static fn (Order $o) => $o->user->firstName)->toList();
+
+        self::assertSame([[120, 'Ada'], [300, 'Alan']], array_map(static fn (Order $o) => [$o->amount, $o->user->firstName], $orders));
     }
 
     public function testTheConditionIsInTheSql(): void

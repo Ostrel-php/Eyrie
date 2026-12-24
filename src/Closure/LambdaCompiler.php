@@ -35,15 +35,15 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>}>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 20;
+    private const int FORMAT = 21;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
@@ -224,7 +224,7 @@ final class LambdaCompiler
         }
         if ('include' === $purpose) {
             // the relations are resolved by Query, which also loads them
-            $paths = $filters = [];
+            $paths = $filters = $reached = [];
             foreach ($lambda->body instanceof ArrayLiteral ? array_values($lambda->body->items) : [] as $i => $item) {
                 [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
                 $path = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
@@ -232,10 +232,11 @@ final class LambdaCompiler
                 if ($filter instanceof Lambda) {
                     $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
                     $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins()];
+                    $reached = [...$reached, ...$translator->reached()];
                 }
             }
 
-            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters]];
+            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters, 'entities' => array_values(array_unique($reached))]];
         }
         $translator = $this->dialect->translator($results ?? Metadata::for($class));
         $sql = match ($purpose) {
@@ -246,7 +247,7 @@ final class LambdaCompiler
             default => ['parts' => $translator->expression($lambda->body), 'nullable' => $translator->nullable($lambda->body)],
         };
 
-        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins()]];
+        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached()]];
     }
 
     /**

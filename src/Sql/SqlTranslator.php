@@ -72,6 +72,8 @@ class SqlTranslator
 
     /** @var list<Scope> */
     private array $scopes;
+    /** @var array<class-string, true> the entities read through a join or a subquery */
+    private array $reached = [];
 
     /** @param Metadata|array<int|string, array{sql: string, type: ?string}> $root the entity received by the closure, or the results() of groupBy() */
     public function __construct(Metadata|array $root)
@@ -113,6 +115,12 @@ class SqlTranslator
         }
 
         return $columns;
+    }
+
+    /** @return list<class-string> the entities read through a join or a subquery, which filters cannot reach yet */
+    public function reached(): array
+    {
+        return array_keys($this->reached);
     }
 
     /** @return list<string> the LEFT JOINs needed by the translated closures, to add to the query */
@@ -586,6 +594,7 @@ class SqlTranslator
             }
             [$alias, $sql] = self::join($alias, $meta, $property, $relation);
             $scope->joins[$alias] ??= $sql;
+            $this->reached[$relation['target']] = true;
             $meta = Metadata::for($relation['target']);
         }
 
@@ -631,6 +640,7 @@ class SqlTranslator
         if ('one-to-one' === $relation['kind']) {
             [$joined, $sql] = self::join($alias, $meta, $property, $relation);
             $this->scopes[$n->scope]->joins[$joined] ??= $sql;
+            $this->reached[$relation['target']] = true;
             $alias = $joined;
             $columns = Metadata::for($relation['target'])->keyColumns();
         } elseif (null === $columns) {
@@ -739,6 +749,7 @@ class SqlTranslator
         if ('one-to-one' === $kind) {
             [$alias, $sql] = self::join($alias, $meta, $property, $this->toOne($meta, $property));
             $scope->joins[$alias] ??= $sql;
+            $this->reached[$meta->relation($property)['target']] = true;
             $columns = Metadata::for($meta->relation($property)['target'])->keyColumns();
         } elseif ('field' !== $kind && 'many-to-one' !== $kind) {
             throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
@@ -776,6 +787,7 @@ class SqlTranslator
             throw new UntranslatableExpression("{$meta->class}::\${$property} is not a collection");
         }
         $target = Metadata::for($relation['target']);
+        $this->reached[$target->class] = true;
 
         $alias = 's'.\count($this->scopes);
         $link = 'many-to-many' === $relation['kind'] ? $relation : null;
@@ -805,6 +817,7 @@ class SqlTranslator
     private function subquery(E\Subquery $n): array
     {
         $scope = $this->scopes[] = new Scope(Metadata::for($n->entity), 's'.\count($this->scopes));
+        $this->reached[$scope->meta()->class] = true;
         $where = [];
         foreach ($n->conditions as $condition) {
             $where = self::merge($where, [] === $where ? ' WHERE ' : ' AND ', $this->predicate($condition->body));
