@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 2e9eee488ed0
+source_blob: 05f675740eff
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée.
@@ -59,8 +59,9 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - Une propriété non initialisée conserve la valeur de la ligne existante. Sa colonne doit avoir une valeur par défaut ou accepter `null` : la base de données vérifie la ligne qu'elle insérerait, même quand elle en met à jour une autre.
 - Deux entités avec la même clé dans un même appel lèvent une exception, avant que quoi que ce soit ne soit envoyé.
 - Une entité avec un `#[Version]` lève une exception : la version de la ligne existante ne peut pas être vérifiée. Utilisez `insert()` et `update()`.
+- Une entité avec un `#[SoftDelete]` lève une exception : une ligne supprimée aurait la clé, et aucune requête ne la retournerait. Utilisez `insert()` et `update()`, ou `restore()`.
 - La clé d'une entité avec un [`#[Tenant]`](queries.md#soft-delete-et-tenants) doit le contenir.
-- MySQL et MariaDB mettent à jour la ligne qui a la même valeur pour n'importe quelle clé unique de la table, pas seulement celle donnée. Quand l'entité a une autre clé unique, ou donne sa clé primaire, `upsert()` lève une exception à la place. MySQL ne retourne aucune clé : une seconde requête les lit, dans la même transaction.
+- MySQL et MariaDB mettent à jour la ligne qui a la même valeur pour n'importe quelle clé unique de la table, pas seulement celle donnée. Quand l'entité a une autre clé unique, ou donne sa clé primaire, `upsert()` lève une exception à la place. MySQL ne retourne aucune clé : une seconde requête les lit. Toutes les entités d'un appel sont écrites dans une seule transaction.
 
 Une ligne supprimée peut aussi être conservée et masquée des requêtes : voir [soft delete](queries.md#soft-delete-et-tenants).
 

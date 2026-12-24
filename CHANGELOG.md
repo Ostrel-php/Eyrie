@@ -2,6 +2,18 @@
 
 The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
 
+## [Unreleased]
+
+### Fixed
+
+- **Tenants:** the joins of `orderByPath()`, `wherePath()`, filters and filtered `include()` have the condition of the tenant, and `orderByPath()` or `wherePath()` through a filtered entity throws, as a closure does. `link()` and `unlink()` refuse an entity or a target of another tenant. `forTenant()` accepts a value object or an enum, such as a `Uuid`.
+- **MySQL and MariaDB:** `update()` of an unchanged entity with a `#[Tenant]` no longer throws a `StaleEntityException` on a connection opened without `ATTR_FOUND_ROWS`.
+- **Upsert:** `upsert()` and `insertMissing()` refuse an entity with a `#[SoftDelete]`, whose deleted row would match the key. A call with one entity runs in a transaction too, so that nothing is written when reading its key fails (ADR 0026, ADR 0028).
+
+### Changed
+
+- The translated closures are compiled again after the update: clear and warm up the cache on deployment, as usual.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added

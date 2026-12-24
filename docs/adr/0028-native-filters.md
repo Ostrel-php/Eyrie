@@ -65,9 +65,9 @@ Option B.
 6. `#[Tenant]` on one property: a column, or a many-to-one relation. All the entities with one share the same tenant type.
 7. **The tenant of the request:** `$db->forTenant($tenant)` returns a copy, like `filtered()`. `$db->allTenants()` returns a copy without it, for administration and commands.
 8. **Fail-safe:** a query, or a write, on an entity with a `#[Tenant]` throws when the database has neither `forTenant()` nor `allTenants()`. A forgotten tenant is an error, never all the rows.
-9. **Reads:** the condition is added to every query of the entity, its collections and subqueries, and to the joins of a relation to one entity, in their `ON` clause: when the data is consistent, the related row has the same tenant and nothing changes.
-10. **Writes:** `insert()` gives the tenant to an entity whose property is not initialized, and refuses another one. `update()`, `delete()`, `softDelete()` and the set-based writes add the condition: a row of another tenant is not changed, and the write throws as for a stale entity.
-11. **`upsert()`:** its key must contain the tenant property, so that a row of another tenant is never updated.
+9. **Reads:** the condition is added to every query of the entity, its collections and subqueries, and to the joins of a relation to one entity, in their `ON` clause: when the data is consistent, the related row has the same tenant and nothing changes. This covers the joins of paths given at run time, such as `orderByPath()`, since 0.12.1.
+10. **Writes:** `insert()` gives the tenant to an entity whose property is not initialized, and refuses another one. `update()`, `delete()`, `softDelete()` and the set-based writes add the condition: a row of another tenant is not changed, and the write throws as for a stale entity. Since 0.12.1, `link()` and `unlink()` refuse an entity or a target of another tenant, read from the database when the entity is a reference.
+11. **`upsert()`:** its key must contain the tenant property, so that a row of another tenant is never updated. Since 0.12.1, `upsert()` and `insertMissing()` refuse an entity with a `#[SoftDelete]`: a deleted row would match the key, and the entity would get a row that no query returns. Restoring the row on conflict may come later.
 
 ### Both
 

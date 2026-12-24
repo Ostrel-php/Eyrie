@@ -15,6 +15,7 @@ use Eyrie\Closure\Warmer;
 use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Mapping\Converter;
+use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\EntitySchema;
 use Eyrie\Schema\History;
@@ -152,14 +153,18 @@ final class Database
 
     /**
      * A copy whose queries and writes of the entities with a #[Tenant] only see the rows of this tenant: an entity, or the
-     * value of the column. It shares the connection and its transaction; this one is unchanged.
+     * value of the column, such as an id, a Uuid or a BackedEnum. It shares the connection and its transaction; this one is unchanged.
      */
     public function forTenant(int|string|object $tenant): self
     {
         $db = $this->copy();
-        $db->tenant = \is_object($tenant)
-            ? ['value' => Persister::key($tenant, $this->dialect)[0], 'entity' => $tenant]
-            : ['value' => $tenant, 'entity' => null];
+        if (\is_object($tenant) && [] !== new \ReflectionClass($tenant)->getAttributes(Entity::class)) {
+            $db->tenant = ['value' => Persister::key($tenant, $this->dialect)[0], 'entity' => $tenant];
+
+            return $db;
+        }
+        $value = $this->dialect->value($tenant);
+        $db->tenant = ['value' => \is_int($value) || \is_string($value) ? $value : throw new \InvalidArgumentException(\sprintf('A tenant is an entity, or a value stored as an integer or a text: %s given', get_debug_type($tenant))), 'entity' => null];
 
         return $db;
     }
@@ -318,10 +323,8 @@ final class Database
             return;
         }
         $paths = $this->compiler->compile($key, 'include', $entities[0]::class)[0]['paths'] ?? [];
-        // several statements, or MySQL which reads the keys after writing: all of them are written or none
-        1 < \count($entities) || !$this->dialect->returns('INSERT')
-            ? $this->transaction(fn () => $this->persister->upsert($entities, $paths, $update))
-            : $this->persister->upsert($entities, $paths, $update);
+        // the keys are read after the write, which may throw: all the entities are written or none
+        $this->transaction(fn () => $this->persister->upsert($entities, $paths, $update));
     }
 
     /**

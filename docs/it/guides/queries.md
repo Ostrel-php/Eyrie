@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare e proiettare con Eyrie.
-source_blob: 366727701d08
+source_blob: ce2cac4bc5fe
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query: una query può essere conservata e riutilizzata come base.
@@ -240,14 +240,15 @@ $db->from(Invoice::class)->onlyDeleted()->toList();
 **Tenant.** Una query o una scrittura su un'entità con un `#[Tenant]` ha bisogno del tenant della richiesta, e senza di esso lancia un'eccezione:
 
 ```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
 $db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
 $db->allTenants();                   // every tenant: administration, commands
 ```
 
-- La condizione viene aggiunta alle query dell'entità, alle sue collezioni e sottoquery, e ai join che la raggiungono.
+- La condizione viene aggiunta alle query dell'entità, alle sue collezioni e sottoquery, e ai join che la raggiungono, anche quelli di `orderByPath()` e `wherePath()`.
 - `insert()` assegna il tenant a un'entità la cui proprietà non è inizializzata, e rifiuta un'entità di un altro tenant.
 - `update()`, `delete()` e `softDelete()` di un'entità modificano solo una riga del tenant: altrimenti lanciano una `StaleEntityException`.
+- `link()` e `unlink()` rifiutano un'entità o una destinazione di un altro tenant.
 - La chiave di `upsert()` deve contenere la proprietà del tenant.
 - `forTenant()` restituisce una copia del database, come `filtered()`: creala per ogni richiesta.
 

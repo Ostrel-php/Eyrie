@@ -1,7 +1,7 @@
 ---
 title: Scrivere dati
 description: Inserisci, aggiorna ed elimina entità, modifica molte righe in una volta, traccia le modifiche e usa le transazioni.
-source_blob: 2e9eee488ed0
+source_blob: 05f675740eff
 ---
 
 Eyrie scrive solo ciò che chiedi, quando lo chiedi: non esiste una unit of work che esegue il flush di ogni entità caricata.
@@ -59,8 +59,9 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - Una proprietà non inizializzata mantiene il valore della riga esistente. La sua colonna deve avere un valore predefinito o accettare `null`: il database verifica la riga che inserirebbe, anche quando ne aggiorna un'altra.
 - Due entità con la stessa chiave in una chiamata lanciano un'eccezione, prima che venga inviato qualsiasi cosa.
 - Un'entità con un `#[Version]` lancia un'eccezione: la versione della riga esistente non può essere verificata. Usa `insert()` e `update()`.
+- Un'entità con un `#[SoftDelete]` lancia un'eccezione: una riga eliminata avrebbe la chiave, e nessuna query la restituirebbe. Usa `insert()` e `update()`, oppure `restore()`.
 - La chiave di un'entità con un [`#[Tenant]`](queries.md#soft-delete-e-tenant) deve contenerlo.
-- MySQL e MariaDB aggiornano la riga che ha lo stesso valore per qualsiasi chiave univoca della tabella, non solo per quella indicata. Quando l'entità ha un'altra chiave univoca, o fornisce la sua chiave primaria, `upsert()` lancia invece un'eccezione. MySQL non restituisce chiavi: una seconda query le legge, nella stessa transazione.
+- MySQL e MariaDB aggiornano la riga che ha lo stesso valore per qualsiasi chiave univoca della tabella, non solo per quella indicata. Quando l'entità ha un'altra chiave univoca, o fornisce la sua chiave primaria, `upsert()` lancia invece un'eccezione. MySQL non restituisce chiavi: una seconda query le legge. Tutte le entità di una chiamata vengono scritte in un'unica transazione.
 
 Una riga eliminata può anche essere conservata e nascosta dalle query: vedi [soft delete](queries.md#soft-delete-e-tenant).
 

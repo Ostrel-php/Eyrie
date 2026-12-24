@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 2e9eee488ed0
+source_blob: 05f675740eff
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas.
@@ -59,8 +59,9 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - Una propiedad sin inicializar conserva el valor de la fila existente. Su columna debe tener un valor por defecto o aceptar `null`: la base de datos comprueba la fila que insertaría, incluso cuando actualiza otra.
 - Dos entidades con la misma clave en una llamada lanzan una excepción, antes de enviar nada.
 - Una entidad con un `#[Version]` lanza una excepción: no se puede comprobar la versión de la fila existente. Usa `insert()` y `update()`.
+- Una entidad con un `#[SoftDelete]` lanza una excepción: una fila eliminada tendría la clave, y ninguna consulta la devolvería. Usa `insert()` y `update()`, o `restore()`.
 - La clave de una entidad con un [`#[Tenant]`](queries.md#soft-delete-y-tenants) debe contenerlo.
-- MySQL y MariaDB actualizan la fila que tiene el mismo valor para cualquier clave única de la tabla, no solo la indicada. Cuando la entidad tiene otra clave única, o da su clave primaria, `upsert()` lanza una excepción en su lugar. MySQL no devuelve claves: una segunda consulta las lee, en la misma transacción.
+- MySQL y MariaDB actualizan la fila que tiene el mismo valor para cualquier clave única de la tabla, no solo la indicada. Cuando la entidad tiene otra clave única, o da su clave primaria, `upsert()` lanza una excepción en su lugar. MySQL no devuelve claves: una segunda consulta las lee. Todas las entidades de una llamada se escriben en una sola transacción.
 
 Una fila eliminada también se puede conservar y ocultar de las consultas: consulta [soft delete](queries.md#soft-delete-y-tenants).
 

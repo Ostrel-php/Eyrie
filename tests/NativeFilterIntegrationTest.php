@@ -14,6 +14,7 @@ use Eyrie\Database;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Tests\Fixtures\Native\Article;
 use Eyrie\Tests\Fixtures\Native\Comment;
+use Eyrie\Tests\Fixtures\Native\Label;
 use Eyrie\Tests\Fixtures\Native\Shop;
 
 /** #[SoftDelete] and #[Tenant] (ADR 0028). Each test runs in a transaction rolled back afterwards. */
@@ -35,6 +36,7 @@ final class NativeFilterIntegrationTest extends TestCase
             $db = $all->forTenant($shop);
             $db->insert($news = new Article('news', "News of {$shop->name}"), $old = new Article('old'));
             $db->insert(new Comment($news, 'First'), new Comment($news, 'Second'), new Comment($old, 'Third'));
+            $db->insert(new Label('hot'));
         }
         $this->shopA = $this->database->forTenant($this->a);
     }
@@ -118,13 +120,73 @@ final class NativeFilterIntegrationTest extends TestCase
 
     public function testTheKeyOfAnUpsertContainsTheTenant(): void
     {
-        $this->shopA->upsert(static fn (Article $a) => [$a->shop, $a->slug], $news = new Article('news', 'Updated'));
-        self::assertSame('Updated', $this->shopA->from(Article::class)->where(static fn (Article $a) => $a->id === $news->id)->first()?->title);
-        self::assertSame(['News of B'], array_column($this->database->forTenant($this->b)->from(Article::class)->where(static fn (Article $a) => 'news' === $a->slug)->toList(), 'title'));
+        $this->shopA->upsert(static fn (Label $l) => [$l->shop, $l->name], $hot = new Label('hot', 'red'));
+        self::assertSame('red', $this->shopA->from(Label::class)->where(static fn (Label $l) => $l->id === $hot->id)->first()?->color);
+        self::assertSame([''], array_column($this->database->forTenant($this->b)->from(Label::class)->toList(), 'color'));
 
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('must contain its #[Tenant]');
-        $this->shopA->upsert(static fn (Article $a) => $a->id, $news);
+        $this->shopA->upsert(static fn (Label $l) => $l->id, $hot);
+    }
+
+    public function testAnUpsertOfASoftDeletedEntityIsRefused(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage(Article::class.' has a #[SoftDelete]: an upsert would match a deleted row');
+        $this->shopA->insertMissing(static fn (Article $a) => [$a->shop, $a->slug], new Article('old'));
+    }
+
+    public function testPathsHaveTheConditionOfTheTenant(): void
+    {
+        [$sql, $params] = $this->shopA->from(Comment::class)->orderByPath('article.title')->toSql();
+        self::assertStringContainsString('"t0.article"."shop_id" = ?', $sql);
+        self::assertContains($this->a->id, $params);
+        self::assertSame(2, $this->shopA->from(Comment::class)->wherePath('article.slug', '=', 'news')->count());
+    }
+
+    public function testLinksStayInTheTenant(): void
+    {
+        $news = $this->shopA->from(Article::class)->where(static fn (Article $a) => 'news' === $a->slug)->first() ?? self::fail();
+        $ours = $this->shopA->from(Label::class)->first() ?? self::fail();
+        $theirs = $this->database->forTenant($this->b)->from(Label::class)->first() ?? self::fail();
+        self::assertSame(1, $this->shopA->link($news, static fn (Article $a) => $a->labels, $ours));
+
+        foreach ([$theirs, $this->database->reference(Label::class, $theirs->id)] as $target) {
+            try {
+                $this->shopA->link($news, static fn (Article $a) => $a->labels, $target);
+                self::fail('the label belongs to shop B');
+            } catch (\LogicException $e) {
+                self::assertStringContainsString('belongs to another tenant', $e->getMessage());
+            }
+        }
+        $this->expectException(\LogicException::class);
+        $this->shopA->unlink($this->database->reference(Article::class, $news->id + 2), static fn (Article $a) => $a->labels, $ours);
+    }
+
+    public function testAnUnchangedRowIsNotStaleOnMysql(): void
+    {
+        self::isMysql() || self::markTestSkipped('MySQL and MariaDB count the changed rows only, without ATTR_FOUND_ROWS');
+        $raw = new Database(\PDO::connect((string) getenv('DB_DSN'), getenv('DB_USER') ?: null, getenv('DB_PASSWORD') ?: null), static::cacheDir());
+        $raw->pdo->beginTransaction();
+        try {
+            $raw->allTenants()->insert($shop = new Shop('C'));
+            $db = $raw->forTenant($shop);
+            $db->insert($label = new Label('cold'));
+            $db->update($label);
+            self::assertSame('cold', $db->from(Label::class)->first()?->name);
+        } finally {
+            $raw->pdo->rollBack();
+        }
+    }
+
+    public function testATenantCanBeAValue(): void
+    {
+        [, $params] = $this->database->forTenant(\App\UserStatus::Active)->from(Comment::class)->toSql();
+        self::assertContains('active', $params);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('A tenant is an entity, or a value stored as an integer or a text: stdClass given');
+        $this->database->forTenant(new \stdClass());
     }
 
     public function testSoftDeletedRowsAreLeftOut(): void

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo dados
 description: Insira, atualize e exclua entidades, altere muitas linhas de uma vez, rastreie alterações e use transações.
-source_blob: 2e9eee488ed0
+source_blob: 05f675740eff
 ---
 
 O Eyrie grava apenas o que você pede, quando você pede: não há nenhuma unit of work fazendo o flush de todas as entidades carregadas.
@@ -59,8 +59,9 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - Uma propriedade não inicializada mantém o valor da linha existente. A coluna dela deve ter um valor padrão ou aceitar `null`: o banco de dados verifica a linha que inseriria, mesmo quando atualiza outra.
 - Duas entidades com a mesma chave em uma chamada lançam uma exceção, antes que qualquer coisa seja enviada.
 - Uma entidade com um `#[Version]` lança uma exceção: a versão da linha existente não pode ser verificada. Use `insert()` e `update()`.
+- Uma entidade com um `#[SoftDelete]` lança uma exceção: uma linha excluída teria a chave, e nenhuma consulta a retornaria. Use `insert()` e `update()`, ou `restore()`.
 - A chave de uma entidade com um [`#[Tenant]`](queries.md#soft-delete-e-tenants) deve contê-lo.
-- O MySQL e o MariaDB atualizam a linha que tem o mesmo valor para qualquer chave única da tabela, não apenas a informada. Quando a entidade tem outra chave única, ou informa sua chave primária, `upsert()` lança uma exceção em vez disso. O MySQL não retorna chaves: uma segunda consulta as lê, na mesma transação.
+- O MySQL e o MariaDB atualizam a linha que tem o mesmo valor para qualquer chave única da tabela, não apenas a informada. Quando a entidade tem outra chave única, ou informa sua chave primária, `upsert()` lança uma exceção em vez disso. O MySQL não retorna chaves: uma segunda consulta as lê. Todas as entidades de uma chamada são gravadas em uma única transação.
 
 Uma linha excluída também pode ser mantida e ocultada das consultas: veja [soft delete](queries.md#soft-delete-e-tenants).
 
