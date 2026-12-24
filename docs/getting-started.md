@@ -237,6 +237,7 @@ Guides:
 - [MySQL and MariaDB](guides/mysql.md) and [SQLite](guides/sqlite.md): the differences of these databases.
 - [Code quality tools](guides/code-tools.md): PHPStan, PHP-CS-Fixer and Rector.
 - [Coming from Doctrine](guides/doctrine.md): convert the entities of Doctrine.
+- [Eyrie vs Doctrine](guides/eyrie-vs-doctrine.md): the two ORMs compared, feature by feature, with measures.
 - [Errors and troubleshooting](guides/errors.md): the exceptions of Eyrie, and how to solve them.
 - [Configuration reference](guides/configuration.md): every option, with and without a framework.
 - [Upgrading](guides/upgrading.md): the changes to make between two versions.

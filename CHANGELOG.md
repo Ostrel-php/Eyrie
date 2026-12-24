@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
+- Raw SQL converts its parameters as the queries do: `fetchAll()`, `iterate()` and `execute()` accept dates, enums and value objects, which they refused.
 - `Eyrie\Exception\EyrieException`, implemented by every exception that Eyrie throws: `catch (EyrieException $e)` catches all of them, apart from the errors of PDO and of the database. The misuses throw `Eyrie\Exception\LogicException` or `InvalidArgumentException`, which extend the classes of PHP that they replace, and a deadlock that cancels a transaction on MySQL throws `TransactionCancelledException`, a `\PDOException` (ADR 0014).
 
 ### Changed

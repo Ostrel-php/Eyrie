@@ -3,6 +3,8 @@ title: Coming from Doctrine
 description: "Convert the entities of Doctrine to the ones of Eyrie with Rector, on the same tables."
 ---
 
+To compare the two ORMs before choosing, read [Eyrie vs Doctrine](eyrie-vs-doctrine.md).
+
 Eyrie works on the tables that Doctrine created. A rule for [Rector][rector], 2.9.3 or later, converts the entities mapped with attributes:
 
 ```php

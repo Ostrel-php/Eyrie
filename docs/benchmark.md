@@ -4,35 +4,35 @@ Eyrie and Doctrine ORM run the same scenarios on the same PostgreSQL tables. Rep
 
 ## Results
 
-Median time of one run, and peak memory of one run, on 10,000 users and 50,000 orders:
+Median time of one run, and peak memory of one run, on 10,000 users and 50,000 orders, measured on 25 December 2026:
 
 | Scenario | Eyrie | Doctrine | Ratio | Eyrie memory | Doctrine memory |
 |---|---:|---:|---:|---:|---:|
-| Build a query (no database) | 0.005 ms | 0.010 ms | 2.1x | 3.9 KB | 3.9 KB |
-| Read 1,000 entities | 2.2 ms | 7.6 ms | 3.4x | 1.1 MB | 2.4 MB |
-| Read 1,000 DTOs | 0.9 ms | 1.6 ms | 1.7x | 214 KB | 219 KB |
-| Read 200 users with their orders | 2.4 ms | 10.1 ms | 4.2x | 1.0 MB | 2.2 MB |
-| Read 1,000 orders with user and country | 5.8 ms | 14.9 ms | 2.6x | 1.7 MB | 3.5 MB |
-| Filter on a collection (users with an order > 900) | 6.1 ms | 10.9 ms | 1.8x | 1.1 MB | 2.4 MB |
-| Insert 1,000 entities | 6.0 ms | 134 ms | 22x | 1.8 MB | 2.2 MB |
-| Update 1,000 rows: Eyrie set-based, Doctrine load and flush | 3.9 ms | 12.2 ms | 3.1x | 3.8 KB | 2.4 MB |
-| Update 1,000 rows: both set-based | 2.4 ms | 2.6 ms | 1.1x | 3.8 KB | 2.8 KB |
-| Change 10 of 1,000 loaded entities, then save | 2.5 ms | 11.7 ms | 4.7x | 1.1 MB | 2.4 MB |
+| Build a query (no database) | 0.008 ms | 0.010 ms | 1.3x | 4.8 KB | 3.9 KB |
+| Read 1,000 entities | 2.0 ms | 5.7 ms | 2.9x | 1.1 MB | 2.4 MB |
+| Read 1,000 DTOs | 0.7 ms | 1.3 ms | 1.7x | 215 KB | 219 KB |
+| Read 200 users with their orders | 2.4 ms | 7.1 ms | 3.0x | 1.2 MB | 2.2 MB |
+| Read 1,000 orders with user and country | 4.8 ms | 10.5 ms | 2.2x | 1.7 MB | 3.5 MB |
+| Filter on a collection (users with an order > 900) | 5.0 ms | 7.9 ms | 1.6x | 1.1 MB | 2.4 MB |
+| Insert 1,000 entities | 4.7 ms | 107 ms | 23x | 1.9 MB | 2.2 MB |
+| Update 1,000 rows: Eyrie set-based, Doctrine load and flush | 2.8 ms | 8.7 ms | 3.2x | 4.2 KB | 2.4 MB |
+| Update 1,000 rows: both set-based | 1.9 ms | 1.8 ms | 1.0x | 4.2 KB | 2.8 KB |
+| Change 10 of 1,000 loaded entities, then save | 2.3 ms | 8.7 ms | 3.8x | 1.1 MB | 2.4 MB |
 
 ## Reading the results
 
-- **Reads are 2 to 4 times faster, with half the memory.** Eyrie hydrates rows one by one without an identity map or change tracking ([ADR 0001](adr/0001-positioning.md)), and sends each query in one round trip ([ADR 0011](adr/0011-statement-execution.md)).
+- **Reads are 1.6 to 3 times faster, with half the memory.** Eyrie hydrates rows one by one without an identity map or change tracking ([ADR 0001](adr/0001-positioning.md)), and sends each query in one round trip ([ADR 0011](adr/0011-statement-execution.md)).
 - **Collections load with two queries** ([ADR 0009](adr/0009-relations.md)), where a Doctrine fetch join returns one row per order and deduplicates the users.
-- **Writing a few changes is 3 to 5 times faster:** Doctrine's `flush()` compares every loaded entity, Eyrie only the tracked ones ([ADR 0010](adr/0010-writes.md)).
+- **Writing a few changes is 3 to 4 times faster:** Doctrine's `flush()` compares every loaded entity, Eyrie only the tracked ones ([ADR 0010](adr/0010-writes.md)).
 - **Inserts are 20 times faster:** Eyrie sends one statement for 1,000 entities of the same class, Doctrine one for each, as it reads each generated key ([ADR 0010](adr/0010-writes.md)).
-- **The same statement costs the same:** both set-based updates run nearly identical SQL. Eyrie adds no overhead around it.
+- **The same statement costs the same:** both set-based updates run nearly identical SQL, in the same time.
 - **DTO projections are closest:** both ORMs read only the needed columns there.
 
 ## Method
 
 - Doctrine ORM 3.8 and DBAL 4.6, with the configuration recommended for production: metadata and query caches, attribute mapping, native lazy objects.
 - Eyrie with `autoReload` off, as in production ([ADR 0004](adr/0004-query-cache.md)).
-- PHP 8.4.28 CLI with opcache, PostgreSQL 18, both in Docker on the same machine (WSL2).
+- PHP 8.4.29 CLI with opcache, PostgreSQL 18, both in Docker on the same machine (WSL2).
 - Before measuring, each scenario checks that both ORMs return the same number of results, or change the same number of rows.
 - `EntityManager::clear()` runs after each Doctrine run, as a new HTTP request would start with an empty identity map.
 - Eyrie and Doctrine runs alternate at every iteration: a side measured after the other would inherit its effects on the database, such as dead row versions after updates.

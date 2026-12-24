@@ -660,15 +660,15 @@ final class Database
      * list of its column values, in the order of the SELECT, as PDO returns them. Filters and tenants are not applied.
      *
      * @param string      $sql    the statement, with `?` for each parameter
-     * @param list<mixed> $params the values of the parameters: int, float, bool, string, null or a Stringable object.
-     *                            A date or an enum is refused: convert it first, such as `$date->format(...)` or `$status->value`
+     * @param list<mixed> $params the values of the parameters: scalars and null, and objects converted as in the queries:
+     *                            a date, an enum, a value object
      *
      * @return list<list<int|float|string|bool|null>>
      */
     public function fetchAll(string $sql, array $params): array
     {
         /** @var list<list<int|float|string|bool|null>> PDO only returns scalars and null */
-        $rows = $this->run($sql, $params)->fetchAll(\PDO::FETCH_NUM);
+        $rows = $this->run($sql, $this->values($params))->fetchAll(\PDO::FETCH_NUM);
 
         return $rows;
     }
@@ -678,13 +678,13 @@ final class Database
      * sends the whole result to PDO before the first row: a foreach on a query reads large results by batches instead.
      *
      * @param string      $sql    the statement, with `?` for each parameter
-     * @param list<mixed> $params the values of the parameters
+     * @param list<mixed> $params the values of the parameters, converted as for fetchAll()
      *
      * @return \Generator<int, list<int|float|string|bool|null>>
      */
     public function iterate(string $sql, array $params): \Generator
     {
-        $statement = $this->run($sql, $params);
+        $statement = $this->run($sql, $this->values($params));
         while (false !== $row = $statement->fetch(\PDO::FETCH_NUM)) {
             /** @var list<int|float|string|bool|null> $values PDO only returns scalars and null */
             $values = $row;
@@ -744,14 +744,14 @@ final class Database
      * Runs a raw statement that returns no rows: `execute('UPDATE users SET active = ? WHERE id = ?', [false, 7])`.
      *
      * @param string      $sql    the statement, with `?` for each parameter
-     * @param list<mixed> $params the values of the parameters
+     * @param list<mixed> $params the values of the parameters, converted as for fetchAll()
      *
      * @return int number of affected rows; MySQL and MariaDB count the changed rows only, unless the connection was opened
      *             with ATTR_FOUND_ROWS, as the bridges do
      */
     public function execute(string $sql, array $params): int
     {
-        $statement = $this->run($sql, $params);
+        $statement = $this->run($sql, $this->values($params));
         $count = $statement->rowCount();
         if ($this->dialect instanceof Mysql) {
             while ($statement->nextRowset()) { // a procedure may fail after its first result
@@ -759,6 +759,18 @@ final class Database
         }
 
         return $count;
+    }
+
+    /**
+     * The objects of raw SQL parameters converted as in the queries: dates, enums and value objects.
+     *
+     * @param list<mixed> $params
+     *
+     * @return list<mixed>
+     */
+    private function values(array $params): array
+    {
+        return array_map(fn (mixed $value) => \is_object($value) ? $this->dialect->value($value) : $value, $params);
     }
 
     /** @param list<mixed> $params */
