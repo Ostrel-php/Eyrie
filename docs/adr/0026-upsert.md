@@ -56,7 +56,7 @@ $db->from(Product::class)->upsert(fn (Product $p) => $p->sku, $rows);
 Option A.
 
 1. **Key:** the closure names the properties of the primary key or of a `#[Unique]` of the entity, else `upsert()` throws. A partial `#[Unique(where: ...)]` repeats its condition in `ON CONFLICT`, on PostgreSQL and SQLite.
-2. **Updated columns:** every column that `insert()` would write, except the key and the primary key. An uninitialized property keeps its value in the existing row.
+2. **Updated columns:** every column that `insert()` would write, except the key and the primary key. An uninitialized property keeps its value in the existing row, when its column has a default or accepts `null`: PostgreSQL checks `NOT NULL` on the row it would insert before it looks for a conflict.
 3. **Statements:** grouped and split as `insert()` does ([ADR 0010](0010-writes.md)), entities sorted by their relations ([ADR 0021](0021-properties-of-several-columns.md)). Two entities with the same key in one call throw before anything is sent, so that the four databases behave the same.
 4. **Keys and generated values:** read from `RETURNING` on PostgreSQL, SQLite and MariaDB. On MySQL, a `SELECT` by the unique key follows, in the same transaction.
 5. **MySQL and MariaDB:** they update on any unique key. When the table declares another unique key than the one given, apart from a primary key that the database generates, `upsert()` throws instead of updating a row that the closure did not name.

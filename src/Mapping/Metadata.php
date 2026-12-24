@@ -47,6 +47,8 @@ final class Metadata
     private bool $resolving = false;
     /** @var list<string>|null */
     private ?array $selected = null;
+    /** @var non-empty-list<array{columns: non-empty-list<string>, where: ?string}>|null */
+    private ?array $uniqueKeys = null;
 
     /**
      * @param class-string                $class
@@ -149,6 +151,37 @@ final class Metadata
     public function keyColumns(): array
     {
         return array_map(static fn (array $field) => $field['column'], $this->keyFields());
+    }
+
+    /**
+     * The keys that identify a row: the primary key, then the #[Unique] on columns, with the condition of a partial one.
+     *
+     * @return non-empty-list<array{columns: non-empty-list<string>, where: ?string}>
+     */
+    public function uniqueKeys(): array
+    {
+        if (null !== $this->uniqueKeys) {
+            return $this->uniqueKeys;
+        }
+        $keys = [['columns' => array_values($this->keyColumns()), 'where' => null]];
+        $class = new \ReflectionClass($this->class);
+        foreach ($class->getProperties() as $property) {
+            foreach ($property->getAttributes(Unique::class) as $attribute) {
+                $unique = $attribute->newInstance();
+                if (null === $unique->expression) {
+                    $keys[] = ['columns' => array_values($this->columns($property->name)), 'where' => $unique->where];
+                }
+            }
+        }
+        foreach ($class->getAttributes(Unique::class) as $attribute) {
+            $unique = $attribute->newInstance();
+            $columns = array_merge(...array_map(fn (string $property) => array_values($this->columns($property)), $unique->properties));
+            if (null === $unique->expression && [] !== $columns) {
+                $keys[] = ['columns' => $columns, 'where' => $unique->where];
+            }
+        }
+
+        return $this->uniqueKeys = $keys;
     }
 
     /** @return list<string> the columns read by a query: the ones of the fields, then of the relations of the primary key */

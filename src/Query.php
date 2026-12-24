@@ -30,8 +30,8 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type OneToManyRelation from Metadata
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
- * @phpstan-type Filter array{parts: Parts, joins: list<string>, values: list<mixed>}
- * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<Filter>}
+ * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, values: list<mixed>}
+ * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<CollectionFilter>}
  * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|Collection
  *
  * @implements \IteratorAggregate<int, R>
@@ -765,6 +765,12 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
+        foreach ($this->db->conditions($this->class) as $condition) {
+            $where .= '' === $where ? ' WHERE ' : ' AND ';
+            [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
+            $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
+            $joins += array_fill_keys($artifact['joins'], true);
+        }
         if (null !== $this->after) {
             $where .= ('' === $where ? ' WHERE ' : ' AND ').$this->after[0];
             array_push($whereParams, ...$this->after[1]);
@@ -964,7 +970,7 @@ final class Query implements \IteratorAggregate
      *
      * @param OneToManyRelation|ManyToManyRelation $relation
      * @param list<non-empty-list<int|string>>     $keys
-     * @param list<Filter>                         $filters
+     * @param list<CollectionFilter>               $filters
      *
      * @return array<int|string, non-empty-list<object>>
      */
@@ -988,6 +994,12 @@ final class Query implements \IteratorAggregate
             $joins += array_fill_keys($needed, true);
             $where .= ' AND ';
             $this->db->renderer->render($parts, $values, $where, $params);
+        }
+        foreach ($this->db->conditions($this->class) as $condition) {
+            [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
+            $joins += array_fill_keys($artifact['joins'], true);
+            $where .= ' AND ';
+            $this->db->renderer->render($artifact['parts'], $values, $where, $params);
         }
         $sql = \sprintf(
             'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',

@@ -124,6 +124,16 @@ interface Dialect
     /** What follows INSERT INTO for a row of default values. */
     public function defaults(): string;
 
+    /**
+     * What follows the values of an INSERT, for a row whose key exists: the columns given take the new values, and the
+     * row is left unchanged when there are none.
+     *
+     * @param non-empty-list<string> $key     the columns of a unique key
+     * @param string|null            $where   the condition of a partial unique index
+     * @param list<string>           $updated
+     */
+    public function conflict(array $key, ?string $where, array $updated): string;
+
     /** The statement that adds the links that do not exist, with two parameters for each. */
     public function link(string $table, string $column, string $targetColumn, int $count): string;
 

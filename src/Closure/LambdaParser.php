@@ -85,7 +85,7 @@ final class LambdaParser
     private const array COLLECTION_FUNCTIONS = ['array_any' => 'any', 'array_all' => 'all', 'count' => 'count'];
 
     /** Query operator => lambda purpose, to tell apart several lambdas on the same line. */
-    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'update' => 'update',
+    private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'upsert' => 'include', 'insertMissing' => 'include', 'update' => 'update',
         'any' => 'where', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select'];
 
     private Parser $parser;

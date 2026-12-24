@@ -204,6 +204,60 @@ $query = $db->from(User::class)
 
 The path is checked against the mapping, and can follow many-to-one relations. The value is always sent as a parameter. Operators: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` and `contains`.
 
+## Filters for every query
+
+A condition that every query of an entity must have, such as the tenant of an application shared by several customers, is written once in a filter:
+
+```php
+use Eyrie\Filter;
+
+final readonly class TenantFilter implements Filter
+{
+    public function __construct(private Tenant $tenant)
+    {
+    }
+
+    public function condition(string $class): ?\Closure
+    {
+        return match ($class) {
+            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
+            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            default => null,
+        };
+    }
+}
+
+$db = $db->filtered(new TenantFilter($tenant));
+$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
+$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+```
+
+`filtered()` returns a copy of the database: the one given is unchanged, and the copy shares its connection and its transaction. Create it for each request, from the current user: a filter kept in a shared service would pass to the next request in worker mode. The [Symfony](symfony.md#filtering-by-the-current-user) and [Laravel](laravel.md#filtering-by-the-current-user) guides show where.
+
+The conditions are added to the queries of the entity, their aggregates, pages and groups, the set-based `update()` and `delete()`, and the collections loaded by `include()`. They are not added to:
+
+- `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the objects given;
+- an entity loaded by a many-to-one relation, through `include()` or in a condition, and the subqueries of `array_any()`: the row of the entity queried is filtered, not the rows it refers to;
+- `reference()`, `call()` and raw SQL.
+
+On PostgreSQL, [row-level security][rls] checks a condition in the database itself, for raw SQL and the other clients too.
+
+A filter also hides the rows marked as deleted. `delete()` still deletes them: write the date of deletion yourself, with `update()`.
+
+A condition that is not a matter of security can also be written once and given to `where()`:
+
+```php
+final class Invoices
+{
+    public static function unpaid(): \Closure
+    {
+        return static fn(Invoice $i) => null === $i->paidAt;
+    }
+}
+
+$db->from(Invoice::class)->where(Invoices::unpaid())->toList();
+```
+
 ## Running a query
 
 | Method | Returns |
@@ -233,3 +287,5 @@ $db->transaction(function (Database $db) {
     // ...
 });
 ```
+
+[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html

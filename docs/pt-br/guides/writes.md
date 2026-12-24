@@ -1,7 +1,7 @@
 ---
 title: Escrevendo dados
 description: Insira, atualize e exclua entidades, altere muitas linhas de uma vez, rastreie alterações e use transações.
-source_blob: 5dc7af229862
+source_blob: 0ad552002cd3
 ---
 
 O Eyrie grava apenas o que você pede, quando você pede: não há nenhuma unit of work fazendo o flush de todas as entidades carregadas.
@@ -40,6 +40,26 @@ final class Country
     }
 }
 ```
+
+## Inserindo ou atualizando por uma chave única
+
+`upsert()` insere as entidades cuja chave não está na tabela, e atualiza as linhas que a têm, com uma única instrução:
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` recebe os mesmos argumentos e deixa inalteradas as linhas que existem.
+
+- A chave é a chave primária, ou um `#[Unique]` da entidade: o banco de dados encontra a linha pelo seu índice único. Um `#[Unique(where: ...)]` parcial funciona no PostgreSQL e no SQLite.
+- Toda coluna que `insert()` gravaria é atualizada, exceto a chave e a chave primária. Após a chamada, cada entidade tem a chave primária e os valores calculados da sua linha, tenha ela sido inserida ou atualizada.
+- Uma propriedade não inicializada mantém o valor da linha existente. A coluna dela deve ter um valor padrão ou aceitar `null`: o banco de dados verifica a linha que inseriria, mesmo quando atualiza outra.
+- Duas entidades com a mesma chave em uma chamada lançam uma exceção, antes que qualquer coisa seja enviada.
+- Uma entidade com um `#[Version]` lança uma exceção: a versão da linha existente não pode ser verificada. Use `insert()` e `update()`.
+- O MySQL e o MariaDB atualizam a linha que tem o mesmo valor para qualquer chave única da tabela, não apenas a informada. Quando a entidade tem outra chave única, ou informa sua chave primária, `upsert()` lança uma exceção em vez disso. O MySQL não retorna chaves: uma segunda consulta as lê, na mesma transação.
 
 ## Referenciando uma entidade sem carregá-la
 

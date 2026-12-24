@@ -1,7 +1,7 @@
 ---
 title: Scrivere dati
 description: Inserisci, aggiorna ed elimina entità, modifica molte righe in una volta, traccia le modifiche e usa le transazioni.
-source_blob: 5dc7af229862
+source_blob: 0ad552002cd3
 ---
 
 Eyrie scrive solo ciò che chiedi, quando lo chiedi: non esiste una unit of work che esegue il flush di ogni entità caricata.
@@ -40,6 +40,26 @@ final class Country
     }
 }
 ```
+
+## Inserire o aggiornare tramite una chiave univoca
+
+`upsert()` inserisce le entità la cui chiave non è nella tabella, e aggiorna le righe che la hanno, con una sola istruzione:
+
+```php
+$db->upsert(fn(Product $p) => $p->sku, ...$products);
+// INSERT INTO "products" (...) VALUES (...), (...) ON CONFLICT ("sku") DO UPDATE SET "name" = EXCLUDED."name", ...
+
+$db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key of several properties
+```
+
+`insertMissing()` riceve gli stessi argomenti, e lascia invariate le righe che esistono.
+
+- La chiave è la chiave primaria, o un `#[Unique]` dell'entità: il database trova la riga tramite il suo indice univoco. Un `#[Unique(where: ...)]` parziale funziona su PostgreSQL e SQLite.
+- Ogni colonna che `insert()` scriverebbe viene aggiornata, tranne la chiave e la chiave primaria. Dopo la chiamata, ogni entità ha la chiave primaria e i valori calcolati della sua riga, sia che sia stata inserita sia che sia stata aggiornata.
+- Una proprietà non inizializzata mantiene il valore della riga esistente. La sua colonna deve avere un valore predefinito o accettare `null`: il database verifica la riga che inserirebbe, anche quando ne aggiorna un'altra.
+- Due entità con la stessa chiave in una chiamata lanciano un'eccezione, prima che venga inviato qualsiasi cosa.
+- Un'entità con un `#[Version]` lancia un'eccezione: la versione della riga esistente non può essere verificata. Usa `insert()` e `update()`.
+- MySQL e MariaDB aggiornano la riga che ha lo stesso valore per qualsiasi chiave univoca della tabella, non solo per quella indicata. Quando l'entità ha un'altra chiave univoca, o fornisce la sua chiave primaria, `upsert()` lancia invece un'eccezione. MySQL non restituisce chiavi: una seconda query le legge, nella stessa transazione.
 
 ## Fare riferimento a un'entità senza caricarla
 

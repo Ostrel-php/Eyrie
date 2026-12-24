@@ -87,21 +87,22 @@ The database checks a [policy][pg-rls] on each row, from a setting of the connec
 
 Option C, with option A documented for the conditions that are not a matter of security, and option D documented for PostgreSQL.
 
-1. **Where the condition applies:** every query of `from()`, its aggregates, `page()`, `groupBy()`, the set-based `update()` and `delete()`, the rows loaded by `include()`, and the subqueries of the closures (`array_any()` on a collection).
-2. **Where it does not:** `insert()`, `update()` and `delete()` of entities, which write the given objects by primary key; `reference()`; `call()` and raw SQL. The guide says so next to the example.
+1. **Where the condition applies:** every query of `from()`, its aggregates, `page()`, `groupBy()`, the set-based `update()` and `delete()`, and the collections loaded by `include()`, which are queries of their own.
+2. **Where it does not:** `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the given objects; `reference()`; `call()` and raw SQL. The guide says so next to the example.
 3. **Cache:** the closure of a filter has its own key and is added to the conditions of the query, as a second `where()` would be. The SQL of a query without filters does not change.
 4. **Several filters:** combined with `AND`. `unfiltered()` takes the class of the filters to remove, and returns another copy.
 5. **Soft delete:** a filter hides the deleted rows. `delete()` still runs `DELETE`: turning it into an `UPDATE` would be a hidden write ([ADR 0010](0010-writes.md)). The application writes `deleted_at` itself.
 
 ### Not in this version
 
+- The entities joined by a many-to-one relation, through `include()` or in a condition, and the subqueries of `array_any()`. Their SQL is translated once and cached with the closure that contains them, while the conditions of filters change with each request: they would need a translation of their own in the alias of the join or of the subquery. The row of the entity queried is filtered.
 - Filters declared with an attribute on the entity: a closure in an attribute needs [PHP 8.5][closures-const], and Eyrie supports 8.4 ([ADR 0002](0002-php-version-strategy.md)).
 - Helping to write the policies of option D in migrations.
 
 ## Consequences
 
 - A filtered `Database` is an object per request: cheap, since it shares the connection, the compiler and the cache.
-- The connection state moves out of `Database`: an internal change, without effect on the public API.
+- The connection state moves out of `Database`, into the internal `ConnectionState`: without effect on the public API.
 - The Symfony and Laravel guides show how to build the filtered `Database` from the current user.
 
 [doctrine-filters]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/filters.html

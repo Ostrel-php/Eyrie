@@ -5,9 +5,9 @@ Notes de travail, au 17 décembre 2026. Ce dossier n'est ni dans le paquet Compo
 ## Où en est le projet
 
 - **0.11.0** (MySQL, MariaDB) est publiée : GitHub, Packagist, site, recette Flex.
-- **0.12.0** (décidé le 24 décembre 2026) : `Query::page()` (fait), l'upsert ([ADR 0026](../docs/adr/0026-upsert.md)), les filtres ([ADR 0027](../docs/adr/0027-query-filters.md)), le contrôle de compatibilité rendu bloquant, la relecture de l'API publique, et l'interface de `LambdaCompiler` dont l'ODM aura besoin. Les deux ADR sont acceptés ; aucun code n'est commencé.
+- **0.12.0** (décidé le 24 décembre 2026) : `Query::page()`, l'upsert ([ADR 0026](../docs/adr/0026-upsert.md)), les filtres ([ADR 0027](../docs/adr/0027-query-filters.md)), le contrôle de compatibilité qui lit les règles Rector et PHPStan, et `Database::$compiler` marqué interne. Reste : la relecture de l'API publique.
 - **1.0.0** : un essai dans un projet réel, qui n'existe pas encore ([feuille de route](../docs/roadmap.md)).
-- **1.1.0** : l'ODM pour MongoDB, expérimental. [L'ADR 0025](../docs/adr/0025-document-mapper.md) reste au statut « Proposed ». Il passe après la 1.0 pour ne pas retarder le gel de l'API ; seule l'interface du compilateur est faite avant, pour que l'ODM n'oblige pas à casser l'API.
+- **1.1.0** : l'ODM pour MongoDB, expérimental. [L'ADR 0025](../docs/adr/0025-document-mapper.md) reste au statut « Proposed ». Il passe après la 1.0 pour ne pas retarder le gel de l'API. `LambdaCompiler` et `Database::$compiler` sont internes : l'ODM peut les changer sans casser l'API.
 
 ## Décisions à confirmer avant de coder
 
@@ -22,7 +22,7 @@ L'ADR propose une réponse à chacune :
 ## Étapes de l'ODM (1.1.0), une fois l'ADR validé
 
 1. Passer l'ADR à « Accepted » ; la section 1.1.0 de la feuille de route existe déjà.
-2. `LambdaCompiler` : demander une interface au lieu d'un `Dialect` SQL (prévu dans la 0.12.0). Le parseur distingue `strtolower()` et `mb_strtolower()`. Augmenter `LambdaCompiler::FORMAT` (20 aujourd'hui) quand le résultat compilé change.
+2. `LambdaCompiler` : demander une interface au lieu d'un `Dialect` SQL (la classe et `Database::$compiler` sont internes). Le parseur distingue `strtolower()` et `mb_strtolower()`. Augmenter `LambdaCompiler::FORMAT` (20 aujourd'hui) quand le résultat compilé change.
 3. Attributs et métadonnées des documents, puis le traducteur : partir de la classe `Mql` de [odm/trials/lib.php](odm/trials/lib.php).
 4. Lecture, écriture, `include()`, transactions, index.
 5. `Warmer`, règle PHPStan, Symfony, Laravel, recette Flex.

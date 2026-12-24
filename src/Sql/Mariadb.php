@@ -74,6 +74,14 @@ final class Mariadb extends Mysql
         return 'INSERT' === $statement;
     }
 
+    /** MariaDB has no alias of the inserted row. */
+    public function conflict(array $key, ?string $where, array $updated): string
+    {
+        return [] === $updated
+            ? parent::conflict($key, $where, $updated)
+            : 'ON DUPLICATE KEY UPDATE '.implode(', ', array_map(static fn (string $column) => "\"$column\" = VALUE(\"$column\")", $updated));
+    }
+
     protected function rows(int $count): string
     {
         return 'WITH v (a, b) AS (VALUES '.implode(', ', array_fill(0, $count, '(?, ?)')).') SELECT * FROM v';

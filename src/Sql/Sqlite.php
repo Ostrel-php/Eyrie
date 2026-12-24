@@ -262,6 +262,16 @@ final class Sqlite implements Dialect
         return 'DEFAULT VALUES';
     }
 
+    public function conflict(array $key, ?string $where, array $updated): string
+    {
+        return \sprintf(
+            'ON CONFLICT ("%s")%s DO %s',
+            implode('", "', $key),
+            null === $where ? '' : " WHERE $where",
+            [] === $updated ? 'NOTHING' : 'UPDATE SET '.implode(', ', array_map(static fn (string $column) => "\"$column\" = EXCLUDED.\"$column\"", $updated)),
+        );
+    }
+
     public function link(string $table, string $column, string $targetColumn, int $count): string
     {
         return \sprintf('INSERT INTO "%s" ("%s", "%s") VALUES %s ON CONFLICT DO NOTHING', $table, $column, $targetColumn, implode(', ', array_fill(0, $count, '(?, ?)')));

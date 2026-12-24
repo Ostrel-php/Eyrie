@@ -38,7 +38,7 @@ final readonly class Warmer
     public const array OPERATORS = [
         'where' => 'where', 'any' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order',
         'select' => 'select', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select',
-        'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'update' => 'update', 'groupBy' => 'select',
+        'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'upsert' => 'include', 'insertMissing' => 'include', 'update' => 'update', 'groupBy' => 'select',
     ];
 
     public function __construct(private LambdaCompiler $compiler)
