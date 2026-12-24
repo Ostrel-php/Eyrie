@@ -35,6 +35,9 @@ final class CheckSchemaCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
+        foreach ($this->migrations->warnings() as $warning) {
+            $io->warning($warning);
+        }
         $missing = $this->migrations->check((bool) $input->getOption('detect-removed-entities'));
         if ([] !== $missing) {
             $io->writeln($missing);

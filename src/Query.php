@@ -60,6 +60,10 @@ final class Query implements \IteratorAggregate
     private bool $locked = false;
     /** @var array{string, list<mixed>}|null condition of window() on the order, with its parameters */
     private ?array $after = null;
+    /** Rows of a #[SoftDelete]: false for the ones not deleted, true for the deleted ones, null for both. */
+    private ?bool $deleted = false;
+    /** @var array<string, class-string> the entity of each join, by its SQL: the tenant is added to it */
+    private array $joinClasses = [];
 
     /**
      * @param class-string<E> $class
@@ -191,6 +195,38 @@ final class Query implements \IteratorAggregate
     {
         $q = clone $this;
         $q->offset = $count;
+
+        return $q;
+    }
+
+    /**
+     * Reads the rows of an entity with a #[SoftDelete] that were deleted too.
+     *
+     * @return self<E, R>
+     */
+    public function withDeleted(): self
+    {
+        return $this->deleted(null);
+    }
+
+    /**
+     * Reads only the rows of an entity with a #[SoftDelete] that were deleted.
+     *
+     * @return self<E, R>
+     */
+    public function onlyDeleted(): self
+    {
+        return $this->deleted(true);
+    }
+
+    /** @return self<E, R> */
+    private function deleted(?bool $deleted): self
+    {
+        if (null === Metadata::for($this->class)->softDelete) {
+            throw new \LogicException("{$this->class} has no #[SoftDelete]: its rows cannot be deleted softly");
+        }
+        $q = clone $this;
+        $q->deleted = $deleted;
 
         return $q;
     }
@@ -430,12 +466,28 @@ final class Query implements \IteratorAggregate
     }
 
     /**
+     * Marks the matching rows of an entity with a #[SoftDelete] as deleted now, in one statement.
+     *
+     * @return int number of deleted rows
+     */
+    public function softDelete(): int
+    {
+        $meta = Metadata::for($this->class);
+        $property = $meta->softDelete ?? throw new \LogicException("{$this->class} has no #[SoftDelete]: delete() deletes its rows");
+        [$table, $where, $params] = $this->target();
+        $now = $this->db->dialect->value(new \DateTimeImmutable(), $meta->fields[$property]['sqlType']);
+
+        return $this->db->execute(\sprintf('UPDATE %s SET "%s" = ?%s', $table, $meta->fields[$property]['column'], $where), [$now, ...$params]);
+    }
+
+    /**
      * Refuses a join or a subquery on a filtered entity: the conditions of filters are only added to the entity queried.
      *
-     * @param array{entities?: list<class-string>, ...} $artifact
+     * @param array{entities?: list<class-string>, joined?: array<string, class-string>, ...} $artifact
      */
     private function reach(array $artifact): void
     {
+        $this->joinClasses += $artifact['joined'] ?? [];
         foreach ($artifact['entities'] ?? [] as $class) {
             if ([] !== $this->db->conditions($class)) {
                 throw new \LogicException(\sprintf('This query on %s reads %s through a relation or a subquery, where its filter cannot be added: query %2$s itself, or remove the filter with unfiltered()', $this->class, $class));
@@ -771,7 +823,7 @@ final class Query implements \IteratorAggregate
      *
      * @param array<string, true> $joins joins already needed, kept first
      *
-     * @return array{joins: array<string, true>, where: string, order: string, params: list<mixed>}
+     * @return array{joins: array<string, true>, from: string, where: string, order: string, params: list<mixed>}
      */
     private function clauses(array $joins = []): array
     {
@@ -790,6 +842,11 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
+        $native = SqlTranslator::hidden(Metadata::for($this->class), 't0', $this->deleted);
+        if ([] !== $native) {
+            $where .= '' === $where ? ' WHERE ' : ' AND ';
+            $this->db->renderer->render($native, [], $where, $whereParams);
+        }
         if (null !== $this->after) {
             $where .= ('' === $where ? ' WHERE ' : ' AND ').$this->after[0];
             array_push($whereParams, ...$this->after[1]);
@@ -804,7 +861,10 @@ final class Query implements \IteratorAggregate
             $joins += array_fill_keys($artifact['joins'], true);
         }
 
-        return ['joins' => $joins, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$whereParams, ...$orderParams]];
+        $joinParams = [];
+        $from = $this->joins($joins, $joinParams);
+
+        return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$joinParams, ...$whereParams, ...$orderParams]];
     }
 
     /**
@@ -835,18 +895,35 @@ final class Query implements \IteratorAggregate
     }
 
     /**
+     * The joins, with the condition of the tenant of the entities that have one.
+     *
+     * @param array<string, true> $joins
+     * @param list<mixed>         $params receives the parameters of the conditions
+     */
+    private function joins(array $joins, array &$params): string
+    {
+        $sql = '';
+        foreach (array_keys($joins) as $join) {
+            $sql .= ' '.$join;
+            $class = $this->joinClasses[$join] ?? null;
+            $column = null === $class ? null : Metadata::for($class)->tenantColumn();
+            if (null !== $class && null !== $column && 1 === preg_match('/^LEFT JOIN "[^"]+" ("[^"]+") ON /', $join, $alias)) {
+                $sql .= ' AND ';
+                $this->db->renderer->render([['tenant', "{$alias[1]}.\"$column\"", $class]], [], $sql, $params);
+            }
+        }
+
+        return $sql;
+    }
+
+    /**
      * Joins, filter, order and paging, after the FROM clause.
      *
-     * @param array{joins: array<string, true>, where: string, order: string, params: list<mixed>} $c
+     * @param array{joins: array<string, true>, from: string, where: string, order: string, params: list<mixed>} $c
      */
     private function tail(array $c): string
     {
-        $sql = '';
-        foreach (array_keys($c['joins']) as $join) {
-            $sql .= ' '.$join;
-        }
-
-        return $sql.$c['where'].$c['order'].$this->db->dialect->page($this->limit, $this->offset);
+        return $c['from'].$c['where'].$c['order'].$this->db->dialect->page($this->limit, $this->offset);
     }
 
     /**
@@ -907,6 +984,7 @@ final class Query implements \IteratorAggregate
                 $this->reach(['entities' => [$relation['target']]]);
                 [$alias, $join] = SqlTranslator::join($alias, $meta, $property, $relation);
                 $joins[$join] = true;
+                $this->joinClasses[$join] = $relation['target'];
                 $meta = Metadata::for($relation['target']);
                 if (!isset($loads[$key])) {
                     $select .= ', '.self::columns($alias, $meta);
@@ -1025,9 +1103,17 @@ final class Query implements \IteratorAggregate
             $where .= ' AND ';
             $this->db->renderer->render($artifact['parts'], $values, $where, $params);
         }
+        $native = SqlTranslator::hidden($meta, 't0');
+        if ([] !== $native) {
+            $where .= ' AND ';
+            $this->db->renderer->render($native, [], $where, $params);
+        }
+        $joinParams = [];
+        $from = $this->joins($joins, $joinParams);
+        $params = [...$joinParams, ...$params];
         $sql = \sprintf(
             'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',
-            $select, implode(', ', $columns), $meta->table, $link.implode('', array_map(static fn (string $join) => ' '.$join, array_keys($joins))),
+            $select, implode(', ', $columns), $meta->table, $link.$from,
             $owned, $where, implode(', ', SqlTranslator::names('t0', $meta->keyColumns())),
         );
         // the last columns are the owner: kept apart while the rows are streamed to the hydration

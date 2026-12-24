@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Eyrie in einer Laravel-Anwendung verwenden, einschließlich Octane, mit dem Aufwärmen des Caches in php artisan optimize.
-source_blob: 692b0dced2b9
+source_blob: 88591249c855
 ---
 
 Eyrie liefert einen Service Provider für Laravel 13. Laravel erkennt ihn automatisch, sobald das Paket installiert ist.
@@ -52,7 +52,7 @@ final class UserController
 
 ## Nach dem aktuellen Benutzer filtern
 
-Ein [Filter](queries.md#filter-für-jede-abfrage) hängt von der Anfrage ab: Erstelle die gefilterte Datenbank, wenn sie gebraucht wird, ausgehend vom aktuellen Benutzer, statt sie in einem Singleton zu speichern.
+Der [Mandant](queries.md#soft-delete-und-mandanten) und die [Filter](queries.md#filter-für-jede-abfrage) hängen von der Anfrage ab: Erstelle die Datenbank der Anfrage, wenn sie gebraucht wird, ausgehend vom aktuellen Benutzer, statt sie in einem Singleton zu speichern.
 
 ```php
 use Eyrie\Database;
@@ -68,7 +68,7 @@ final readonly class TenantDatabase
     {
         $user = Auth::user() ?? throw new \LogicException('No user is logged in');
 
-        return $this->db->filtered(new TenantFilter($user->tenant));
+        return $this->db->forTenant($user->tenant);
     }
 }
 ```

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: 722604c5b0e8
+source_blob: f14f8f168834
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -205,32 +205,80 @@ $query = $db->from(User::class)
 
 O caminho é verificado em relação ao mapeamento e pode seguir relações many-to-one. O valor é sempre enviado como parâmetro. Operadores: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` e `contains`.
 
+## Soft delete e tenants
+
+Dois atributos ocultam linhas de todas as consultas de uma entidade, também nos joins e nas subconsultas, e verificam as gravações.
+
+```php
+use Eyrie\Mapping\SoftDelete;
+use Eyrie\Mapping\Tenant;
+
+#[Entity(table: 'invoices')]
+final class Invoice
+{
+    #[Tenant]
+    public Customer $tenant;                         // or a column: public int $tenantId
+
+    #[SoftDelete]
+    public ?\DateTimeImmutable $deletedAt = null;
+    // ...
+}
+```
+
+**Soft delete.** As linhas cuja data de exclusão está preenchida ficam de fora das consultas da entidade, das coleções carregadas por `include()`, e de `array_any()`, `array_all()` e `count()` em uma coleção. Uma entidade alcançada por uma relação many-to-one continua sendo lida quando está excluída: a fatura de um cliente excluído mantém seu cliente.
+
+```php
+$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
+$db->restore($invoice);
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
+$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
+$db->from(Invoice::class)->onlyDeleted()->toList();
+```
+
+`delete()` continua excluindo a linha.
+
+**Tenants.** Uma consulta ou uma gravação em uma entidade com um `#[Tenant]` precisa do tenant da requisição, e lança uma exceção sem ele:
+
+```php
+$db = $db->forTenant($customer);     // an entity, or the value of the column
+$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
+$db->allTenants();                   // every tenant: administration, commands
+```
+
+- A condição é adicionada às consultas da entidade, às suas coleções e subconsultas, e aos joins que chegam a ela.
+- `insert()` atribui o tenant a uma entidade cuja propriedade não está inicializada, e recusa uma entidade de outro tenant.
+- `update()`, `delete()` e `softDelete()` de uma entidade só alteram uma linha do tenant: caso contrário, lançam uma `StaleEntityException`.
+- A chave de `upsert()` deve conter a propriedade do tenant.
+- `forTenant()` retorna uma cópia do banco de dados, como `filtered()`: crie-a para cada requisição.
+
+Um `#[Unique]` da entidade deveria conter o tenant: `eyrie:schema:check` avisa sobre um que não o contém, já que dois tenants não poderiam ter o mesmo valor.
+
 ## Filtros para todas as consultas
 
-Uma condição que todas as consultas de uma entidade devem ter, como o tenant de uma aplicação compartilhada por vários clientes, é escrita uma única vez em um filtro:
+Para outras condições que todas as consultas de uma entidade devem ter, escreva um filtro:
 
 ```php
 use Eyrie\Filter;
 
-final readonly class TenantFilter implements Filter
+final readonly class RegionFilter implements Filter
 {
-    public function __construct(private Tenant $tenant)
+    public function __construct(private Region $region)
     {
     }
 
     public function condition(string $class): ?\Closure
     {
         return match ($class) {
-            Invoice::class => fn(Invoice $i) => $i->tenant === $this->tenant,
-            Customer::class => fn(Customer $c) => $c->tenant === $this->tenant,
+            Invoice::class => fn(Invoice $i) => $i->region === $this->region,
+            Customer::class => fn(Customer $c) => $c->region === $this->region,
             default => null,
         };
     }
 }
 
-$db = $db->filtered(new TenantFilter($tenant));
-$db->from(Invoice::class)->toList();                         // WHERE t0."tenant_id" = ?
-$db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->toList();                         // WHERE t0."region_id" = ?
+$db->unfiltered(RegionFilter::class)->from(Invoice::class);  // without it
 ```
 
 `filtered()` retorna uma cópia do banco de dados: o original não muda, e a cópia compartilha a conexão e a transação dele. Crie-a para cada requisição, a partir do usuário atual: um filtro guardado em um serviço compartilhado passaria para a próxima requisição no modo worker. Os guias do [Symfony](symfony.md#filtrando-pelo-usuário-atual) e do [Laravel](laravel.md#filtrando-pelo-usuário-atual) mostram onde.
@@ -240,11 +288,9 @@ As condições são adicionadas às consultas da entidade, aos seus agregados, p
 - `insert()`, `update()`, `delete()` e `upsert()` de entidades, que gravam os objetos informados;
 - `reference()`, `call()` e SQL bruto.
 
-Uma consulta que lê uma entidade filtrada por uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou por `array_any()` em uma coleção, lança uma exceção: a condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`.
+Uma consulta que lê uma entidade filtrada por uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou por `array_any()` em uma coleção, lança uma exceção: a condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`. Os atributos de [soft delete e tenants](#soft-delete-e-tenants) não têm essa limitação.
 
 No PostgreSQL, a [row-level security][rls] verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
-
-Um filtro também oculta as linhas marcadas como excluídas. `delete()` continua excluindo-as: grave você mesmo a data de exclusão, com `update()`.
 
 Uma condição que não é uma questão de segurança também pode ser escrita uma única vez e passada para `where()`:
 

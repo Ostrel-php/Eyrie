@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 0ad552002cd3
+source_blob: 2e9eee488ed0
 ---
 
 Eyrie schreibt nur, was du anforderst, und erst dann, wenn du es anforderst: Es gibt keine Unit of Work, die per Flush jede geladene Entität schreibt.
@@ -59,7 +59,10 @@ $db->upsert(fn(Price $p) => [$p->product, $p->currency], ...$prices);   // a key
 - Eine nicht initialisierte Eigenschaft behält den Wert der vorhandenen Zeile. Ihre Spalte muss einen Standardwert haben oder `null` akzeptieren: Die Datenbank prüft die Zeile, die sie einfügen würde, auch wenn sie eine andere aktualisiert.
 - Zwei Entitäten mit demselben Schlüssel in einem Aufruf lösen eine Exception aus, bevor etwas gesendet wird.
 - Eine Entität mit einem `#[Version]` löst eine Exception aus: Die Version der vorhandenen Zeile kann nicht geprüft werden. Verwende `insert()` und `update()`.
+- Der Schlüssel einer Entität mit einem [`#[Tenant]`](queries.md#soft-delete-und-mandanten) muss ihn enthalten.
 - MySQL und MariaDB aktualisieren die Zeile, die für irgendeinen eindeutigen Schlüssel der Tabelle denselben Wert hat, nicht nur für den angegebenen. Wenn die Entität einen weiteren eindeutigen Schlüssel hat oder ihren Primärschlüssel angibt, löst `upsert()` stattdessen eine Exception aus. MySQL gibt keine Schlüssel zurück: Eine zweite Abfrage liest sie, in derselben Transaktion.
+
+Eine gelöschte Zeile kann auch behalten und vor den Abfragen verborgen werden: siehe [Soft Delete](queries.md#soft-delete-und-mandanten).
 
 ## Auf eine Entität verweisen, ohne sie zu laden
 

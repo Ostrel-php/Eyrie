@@ -52,12 +52,14 @@ final class Metadata
 
     /**
      * @param class-string                $class
-     * @param array<string, Field>        $fields    by path, in declaration order
-     * @param array<string, ValueObjects> $objects   value objects of several columns, by path: their properties, and the paths of the fields that are never null in them
+     * @param array<string, Field>        $fields     by path, in declaration order
+     * @param array<string, ValueObjects> $objects    value objects of several columns, by path: their properties, and the paths of the fields that are never null in them
      * @param array<string, Relation>     $relations
-     * @param non-empty-list<string>      $keys      properties of the primary key: fields or many-to-one relations
-     * @param string|null                 $version   property of the version, checked on write
-     * @param list<string>                $generated properties computed by the database
+     * @param non-empty-list<string>      $keys       properties of the primary key: fields or many-to-one relations
+     * @param string|null                 $version    property of the version, checked on write
+     * @param list<string>                $generated  properties computed by the database
+     * @param string|null                 $softDelete property of the date of deletion: see #[SoftDelete]
+     * @param string|null                 $tenant     property of the tenant: see #[Tenant]
      */
     private function __construct(
         public readonly string $class,
@@ -68,6 +70,8 @@ final class Metadata
         public readonly array $keys,
         public readonly ?string $version,
         public readonly array $generated,
+        public readonly ?string $softDelete = null,
+        public readonly ?string $tenant = null,
     ) {
     }
 
@@ -145,6 +149,18 @@ final class Metadata
         $this->resolving = false;
 
         return $this->keyFields = $fields;
+    }
+
+    /** The column of the date of deletion, null without #[SoftDelete]. */
+    public function softDeleteColumn(): ?string
+    {
+        return null === $this->softDelete ? null : $this->fields[$this->softDelete]['column'];
+    }
+
+    /** The column of the tenant, null without #[Tenant]. */
+    public function tenantColumn(): ?string
+    {
+        return null === $this->tenant ? null : array_values($this->columns($this->tenant))[0];
     }
 
     /** @return non-empty-array<string, string> the columns of the primary key by path */
@@ -283,7 +299,7 @@ final class Metadata
 
         $fields = $objects = $relations = $generated = [];
         $keys = [];
-        $version = null;
+        $version = $softDelete = $tenant = null;
         foreach ($r->getProperties() as $p) {
             if (self::isIgnored($p)) {
                 continue;
@@ -327,6 +343,16 @@ final class Metadata
                     $version = 'int' === $typeName && !$type->allowsNull() ? $p->name : throw new MappingException("{$class}::\${$p->name} must be an int to hold a version");
                 }
             }
+            if ([] !== $p->getAttributes(SoftDelete::class)) {
+                $softDelete = null === $softDelete && isset($fields[$p->name]) && \DateTimeImmutable::class === $typeName && $type->allowsNull()
+                    ? $p->name
+                    : throw new MappingException("{$class}::\${$p->name} must be a ?DateTimeImmutable to hold the date of deletion, and the only #[SoftDelete] of the entity");
+            }
+            if ([] !== $p->getAttributes(Tenant::class)) {
+                $tenant = null === $tenant && (isset($fields[$p->name]) || 'many-to-one' === ($relations[$p->name]['kind'] ?? null))
+                    ? $p->name
+                    : throw new MappingException("{$class}::\${$p->name} must be a column or a many-to-one relation to hold the tenant, and the only #[Tenant] of the entity");
+            }
             if ([] !== $p->getAttributes(PrimaryKey::class)) {
                 if ($type->allowsNull() || isset($objects[$p->name]) || 'many-to-one' !== ($relations[$p->name]['kind'] ?? 'many-to-one')) {
                     throw new MappingException("{$class}::\${$p->name} cannot be in a primary key: it can be null, or is not a column");
@@ -345,7 +371,12 @@ final class Metadata
             $keys = isset($fields['id']) ? ['id'] : throw new MappingException("$class has no primary key: add an \$id property or mark one with #[PrimaryKey]");
         }
 
-        return new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $objects, $relations, $keys, $version, $generated);
+        $meta = new self($class, $entity->table ?? self::snake($r->getShortName()), $fields, $objects, $relations, $keys, $version, $generated, $softDelete, $tenant);
+        if (null !== $tenant && 1 !== \count($meta->columns($tenant))) {
+            throw new MappingException("{$class}::\${$tenant} has several columns: a tenant is one column");
+        }
+
+        return $meta;
     }
 
     /**
@@ -395,7 +426,7 @@ final class Metadata
             if (self::isIgnored($property)) {
                 continue;
             }
-            foreach ([PrimaryKey::class, Version::class, Generated::class, Index::class, Unique::class, ForeignKey::class, ReferencedBy::class, LinkedBy::class] as $attribute) {
+            foreach ([PrimaryKey::class, Version::class, Generated::class, Index::class, Unique::class, ForeignKey::class, ReferencedBy::class, LinkedBy::class, SoftDelete::class, Tenant::class] as $attribute) {
                 if ([] !== $property->getAttributes($attribute)) {
                     throw new MappingException(\sprintf('%s::$%s: #[%s] is for the property of an entity, not of a value object', $typeName, $property->name, new \ReflectionClass($attribute)->getShortName()));
                 }

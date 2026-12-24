@@ -21,8 +21,11 @@ use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Mapping\PrimaryKey;
 use Eyrie\Mapping\ReferencedBy;
+use Eyrie\Mapping\SoftDelete;
+use Eyrie\Mapping\Tenant;
 use Eyrie\Mapping\ValueObject;
 use Eyrie\Mapping\Version;
+use Eyrie\Schema\EntitySchema;
 use Eyrie\Sql\Postgres;
 use Eyrie\Tests\Fixtures\Category;
 use Eyrie\Tests\Fixtures\Email;
@@ -62,6 +65,24 @@ final class MetadataTest extends TestCase
     /** @return iterable<string, array{object, string}> */
     public static function invalidMappings(): iterable
     {
+        yield 'soft delete that is not a date' => [new #[Entity] class {
+            public int $id;
+            #[SoftDelete]
+            public bool $deleted = false;
+        }, 'must be a ?DateTimeImmutable to hold the date of deletion'];
+        yield 'two tenants' => [new #[Entity] class {
+            public int $id;
+            #[Tenant]
+            public int $shop;
+            #[Tenant]
+            public int $company;
+        }, 'the only #[Tenant] of the entity'];
+        yield 'tenant in a collection' => [new #[Entity] class {
+            public int $id;
+            /** @var list<Category> */
+            #[Tenant, LinkedBy(Category::class, table: 'links')]
+            public array $categories;
+        }, 'must be a column or a many-to-one relation to hold the tenant'];
         yield 'one-to-one that cannot be null' => [new #[Entity] class {
             public int $id;
             #[ReferencedBy(Category::class, 'parent')]
@@ -188,6 +209,15 @@ final class MetadataTest extends TestCase
         $this->expectException(MappingException::class);
         $this->expectExceptionMessage('The primary key of Eyrie\Tests\Fixtures\Objects\OwnKey refers to itself');
         Metadata::for(Fixtures\Objects\OwnKey::class)->keyColumns();
+    }
+
+    public function testTheTenantIsIndexedAndExpectedInTheUniqueKeys(): void
+    {
+        $tables = EntitySchema::fromPaths([__DIR__.'/Fixtures/NativeSchema', __DIR__.'/Fixtures/Native']);
+
+        self::assertContains(['columns' => ['shop_id'], 'unique' => false], $tables['badges']->indexes);
+        self::assertSame(['The unique key (code) of '.Fixtures\NativeSchema\Badge::class.' does not contain its #[Tenant]: two tenants cannot have the same value'], $tables['badges']->warnings);
+        self::assertSame([], $tables['native_articles']->warnings);
     }
 
     #[DataProvider('invalidMappings')]

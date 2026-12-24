@@ -167,6 +167,15 @@ final class EntitySchema
         foreach ($table->foreignKeys as $key) {
             $table->addIndex(array_keys($key['columns']), false); // PostgreSQL does not index the foreign keys by itself
         }
+        $tenant = $meta->tenantColumn();
+        if (null !== $tenant) {
+            $table->addIndex([$tenant], false); // every query of the entity reads it
+            foreach (\array_slice($meta->uniqueKeys(), 1) as $unique) {
+                if (!\in_array($tenant, $unique['columns'], true)) {
+                    $table->warnings[] = \sprintf('The unique key (%s) of %s does not contain its #[Tenant]: two tenants cannot have the same value', implode(', ', $unique['columns']), $meta->class);
+                }
+            }
+        }
 
         return $table;
     }

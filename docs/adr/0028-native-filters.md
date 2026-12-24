@@ -1,6 +1,6 @@
 # ADR 0028: Native filters for soft delete and tenants
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Version:** 0.12.0
 
@@ -48,7 +48,7 @@ final class Invoice
 - **For:** one concept.
 - **Against:** the most expensive work of the three, and still no protection of the writes.
 
-## Proposed decision
+## Decision
 
 Option B.
 
@@ -77,6 +77,7 @@ Option B.
 
 ### Not in this version
 
+- The tenant in the `ON` clause of a join made inside a subquery, such as `array_any($a->comments, fn(Comment $c) => $c->author->name === ...)`: the subquery has the condition of its own entity, and the related row has the same tenant when the data is consistent.
 - A soft delete stored as a boolean, or a status.
 - Several tenant properties on one entity, or tenants of different types.
 - Purging the rows deleted for a given time.

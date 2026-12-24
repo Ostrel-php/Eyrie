@@ -185,10 +185,10 @@ See [ADR 0027](adr/0027-query-filters.md):
 - [x] Guides: conditions written once, filters in Symfony and Laravel, row-level security of PostgreSQL
 - [x] A query that reads a filtered entity through a join or a subquery throws
 
-See [ADR 0028](adr/0028-native-filters.md), proposed:
+See [ADR 0028](adr/0028-native-filters.md):
 
-- [ ] `#[SoftDelete]`: deleted rows hidden from queries, collections and subqueries; `withDeleted()`, `onlyDeleted()`, `softDelete()` and `restore()`
-- [ ] `#[Tenant]`: `forTenant()` and `allTenants()`, queries and joins filtered, writes checked
+- [x] `#[SoftDelete]`: deleted rows hidden from queries, collections and subqueries; `withDeleted()`, `onlyDeleted()`, `softDelete()` and `restore()`
+- [x] `#[Tenant]`: `forTenant()` and `allTenants()`, queries and joins filtered, writes checked
 
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 

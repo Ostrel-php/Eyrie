@@ -25,7 +25,8 @@ use Eyrie\Query;
  */
 final readonly class Renderer
 {
-    public function __construct(private Dialect $dialect)
+    /** @param \Closure(class-string): (int|string|null) $tenant the tenant of an entity with a #[Tenant], null for all of them */
+    public function __construct(private Dialect $dialect, private ?\Closure $tenant = null)
     {
     }
 
@@ -53,6 +54,16 @@ final readonly class Renderer
                     default => $condition,
                 };
                 array_push($params, ...$values);
+                continue;
+            }
+            if ('tenant' === $part[0]) {
+                $value = null === $this->tenant ? throw new \LogicException('This renderer has no tenant') : ($this->tenant)($part[2]);
+                if (null === $value) {
+                    $sql .= '1 = 1';
+                } else {
+                    $sql .= $part[1].' = ?';
+                    $params[] = $value;
+                }
                 continue;
             }
             if ('choose' === $part[0]) {

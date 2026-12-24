@@ -5,7 +5,7 @@ Notes de travail, au 17 décembre 2026. Ce dossier n'est ni dans le paquet Compo
 ## Où en est le projet
 
 - **0.11.0** (MySQL, MariaDB) est publiée : GitHub, Packagist, site, recette Flex.
-- **0.12.0** (décidé le 24 décembre 2026) : `Query::page()`, l'upsert ([ADR 0026](../docs/adr/0026-upsert.md)), les filtres ([ADR 0027](../docs/adr/0027-query-filters.md)), le contrôle de compatibilité qui lit les règles Rector et PHPStan, et `Database::$compiler` marqué interne. Les filtres refusent une jointure ou une sous-requête sur une entité filtrée. Reste : les filtres natifs `#[SoftDelete]` et `#[Tenant]` ([ADR 0028](../docs/adr/0028-native-filters.md), « Proposed », à valider avant le code), et la relecture de l'API publique.
+- **0.12.0** (décidé le 24 décembre 2026) : `Query::page()`, l'upsert ([ADR 0026](../docs/adr/0026-upsert.md)), les filtres ([ADR 0027](../docs/adr/0027-query-filters.md)), le contrôle de compatibilité qui lit les règles Rector et PHPStan, et `Database::$compiler` marqué interne. Les filtres refusent une jointure ou une sous-requête sur une entité filtrée. Les filtres natifs `#[SoftDelete]` et `#[Tenant]` sont faits ([ADR 0028](../docs/adr/0028-native-filters.md)). Reste : la relecture de l'API publique.
 - **1.0.0** : un essai dans un projet réel, qui n'existe pas encore ([feuille de route](../docs/roadmap.md)).
 - **1.1.0** : l'ODM pour MongoDB, expérimental. [L'ADR 0025](../docs/adr/0025-document-mapper.md) reste au statut « Proposed ». Il passe après la 1.0 pour ne pas retarder le gel de l'API. `LambdaCompiler` et `Database::$compiler` sont internes : l'ODM peut les changer sans casser l'API.
 

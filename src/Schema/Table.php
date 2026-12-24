@@ -33,6 +33,8 @@ final class Table
     public array $computed = [];
     /** @var array<string, Trigger> by name */
     public array $triggers = [];
+    /** @var list<string> mapping choices to review, reported by eyrie:schema:check */
+    public array $warnings = [];
 
     public function __construct(public readonly string $name)
     {
