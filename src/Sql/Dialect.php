@@ -113,7 +113,10 @@ interface Dialect
     public function page(?int $limit, int $offset): string;
 
     /** The clause that locks the rows of a SELECT. */
-    public function lock(bool $skipLocked): string;
+    public function lock(bool $share, bool $skipLocked, bool $noWait): string;
+
+    /** Whether the error tells that a row could not be locked at once, by a SELECT ending with NOWAIT. */
+    public function lockNotAvailable(\PDOException $e, string $sql): bool;
 
     /** The number of rows inserted at once by a statement that gives their keys. */
     public function insertedRows(int $columns): int;

@@ -190,6 +190,10 @@ See [ADR 0028](adr/0028-native-filters.md):
 - [x] `#[SoftDelete]`: deleted rows hidden from queries, collections and subqueries; `withDeleted()`, `onlyDeleted()`, `softDelete()` and `restore()`
 - [x] `#[Tenant]`: `forTenant()` and `allTenants()`, queries and joins filtered, writes checked
 
+See [ADR 0029](adr/0029-shared-locks-and-nowait.md):
+
+- [x] `forShare()`, and `noWait: true` with `LockNotAvailableException`, on the four databases
+
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 
 - [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped

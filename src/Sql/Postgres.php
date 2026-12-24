@@ -118,9 +118,14 @@ final class Postgres implements Dialect
         return (null === $limit ? '' : ' LIMIT '.$limit).(0 < $offset ? ' OFFSET '.$offset : '');
     }
 
-    public function lock(bool $skipLocked): string
+    public function lock(bool $share, bool $skipLocked, bool $noWait): string
     {
-        return ' FOR UPDATE OF t0'.($skipLocked ? ' SKIP LOCKED' : '');
+        return ($share ? ' FOR SHARE' : ' FOR UPDATE').' OF t0'.($skipLocked ? ' SKIP LOCKED' : '').($noWait ? ' NOWAIT' : '');
+    }
+
+    public function lockNotAvailable(\PDOException $e, string $sql): bool
+    {
+        return '55P03' === $e->getCode();
     }
 
     /** The rows of RETURNING are in the order of the ones of VALUES. */

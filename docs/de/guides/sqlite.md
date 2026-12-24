@@ -1,7 +1,7 @@
 ---
 title: SQLite
 description: "Eyrie auf SQLite verwenden, für eine kleine Anwendung oder für Tests ohne Server."
-source_blob: 4487195fc0a0
+source_blob: 5381bbdbff54
 ---
 
 Eyrie läuft auf SQLite 3.40 oder neuer, mit der Erweiterung `pdo_sqlite`. Die Entitäten und die Closures sind dieselben wie auf PostgreSQL und bedeuten dasselbe:
@@ -55,7 +55,7 @@ Diese Tests sind ein schneller erster Schritt. Behalte einige auf der Datenbank 
 - **Längen** werden nicht geprüft: Ein `VARCHAR(50)` nimmt einen längeren Text an.
 - **Die Sortierung von Texten** folgt den Codes der Zeichen, wie in PHP, und nicht dem Alphabet einer Sprache.
 - **Eine Division durch null** ergibt `null`, während PostgreSQL einen Fehler wirft.
-- **`forUpdate()`** hat keine Wirkung: Nur eine Verbindung schreibt gleichzeitig, und eine Transaktion, die einen inzwischen geänderten Wert gelesen hat, kann nicht schreiben. `forUpdate(skipLocked: true)` wirft eine Ausnahme.
+- **`forUpdate()` und `forShare()`** haben keine Wirkung: Nur eine Verbindung schreibt gleichzeitig, und eine Transaktion, die einen inzwischen geänderten Wert gelesen hat, kann nicht schreiben. `skipLocked: true` und `noWait: true` werfen eine Ausnahme.
 - **`insert()`** führt für jede Entität eine Anweisung aus, in einer Transaktion: etwa 50 ms für 1.000 Entitäten.
 
 SQLite hat keinen gespeicherten Code. Die [Trigger](database.md), die Prozeduren, die Funktionen, die Zeilen zurückgeben, `#[Generated]` ohne Ausdruck und die Option `using` eines Index werden abgelehnt.

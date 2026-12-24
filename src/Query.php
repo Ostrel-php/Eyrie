@@ -57,7 +57,8 @@ final class Query implements \IteratorAggregate
     private bool $distinct = false;
     /** `FOR UPDATE` clause, empty when the database has none */
     private string $lock = '';
-    private bool $locked = false;
+    /** forUpdate or forShare, for the messages. */
+    private ?string $locked = null;
     /** @var array{string, list<mixed>}|null condition of window() on the order, with its parameters */
     private ?array $after = null;
     /** Rows of a #[SoftDelete]: false for the ones not deleted, true for the deleted ones, null for both. */
@@ -249,14 +250,41 @@ final class Query implements \IteratorAggregate
      * included relations are not locked.
      *
      * @param bool $skipLocked leaves out the rows that another transaction locked, instead of waiting: for a queue of jobs
+     * @param bool $noWait     throws LockNotAvailableException instead of waiting. PostgreSQL then aborts the transaction:
+     *                         run the query in a nested transaction() to go on after the exception
      *
      * @return self<E, R>
      */
-    public function forUpdate(bool $skipLocked = false): self
+    public function forUpdate(bool $skipLocked = false, bool $noWait = false): self
     {
+        return $this->lock(false, $skipLocked, $noWait);
+    }
+
+    /**
+     * Locks the rows until the end of the transaction, sharing the lock with the other readers: another transaction can
+     * read and share-lock them, but waits before it changes them or locks them with forUpdate(). On MariaDB, the rows of
+     * the joined tables are locked too. The rows of the included collections are not locked.
+     *
+     * @param bool $skipLocked leaves out the rows that another transaction locked for update, instead of waiting
+     * @param bool $noWait     throws LockNotAvailableException instead of waiting: see forUpdate()
+     *
+     * @return self<E, R>
+     */
+    public function forShare(bool $skipLocked = false, bool $noWait = false): self
+    {
+        return $this->lock(true, $skipLocked, $noWait);
+    }
+
+    /** @return self<E, R> */
+    private function lock(bool $share, bool $skipLocked, bool $noWait): self
+    {
+        $method = $share ? 'forShare' : 'forUpdate';
+        if ($skipLocked && $noWait) {
+            throw new \LogicException("$method() takes skipLocked or noWait, not both");
+        }
         $q = clone $this;
-        $q->lock = $this->db->dialect->lock($skipLocked);
-        $q->locked = true;
+        $q->lock = $this->db->dialect->lock($share, $skipLocked, $noWait);
+        $q->locked = $method;
 
         return $q;
     }
@@ -300,8 +328,8 @@ final class Query implements \IteratorAggregate
         if ([] !== $this->orders || null !== $this->limit || 0 !== $this->offset) {
             throw new \LogicException('orderBy(), take() and skip() go after groupBy(): they apply to the groups');
         }
-        if ($this->distinct || $this->locked) {
-            throw new \LogicException('distinct() and forUpdate() cannot be used with groupBy()');
+        if ($this->distinct || null !== $this->locked) {
+            throw new \LogicException('distinct(), forUpdate() and forShare() cannot be used with groupBy()');
         }
         /** @var Groups<S> $groups */
         $groups = new Groups($this->db, $this->class, fn () => $this->grouped($key, $result));
@@ -497,8 +525,8 @@ final class Query implements \IteratorAggregate
 
     private function checkLock(): void
     {
-        if ($this->locked && !$this->db->pdo->inTransaction()) {
-            throw new \LogicException('forUpdate() needs a transaction: the rows would be unlocked at once');
+        if (null !== $this->locked && !$this->db->pdo->inTransaction()) {
+            throw new \LogicException("{$this->locked}() needs a transaction: the rows would be unlocked at once");
         }
     }
 

@@ -1,7 +1,7 @@
 ---
 title: MySQL e MariaDB
 description: "Usare Eyrie su MySQL 8.4 o MariaDB 10.11, o successivi: connessione, testi, date, migrazioni, trigger e procedure."
-source_blob: d18c93c8d754
+source_blob: e384e419b5e4
 ---
 
 Eyrie funziona su MySQL 8.4 o successivo, e su MariaDB 10.11 o successivo, con l'estensione `pdo_mysql`. Le entità e le closure sono le stesse che su PostgreSQL, e hanno lo stesso significato:
@@ -83,7 +83,7 @@ public static function text(array $json, string $key): ?string
 
 - **I valori calcolati:** le chiavi e i valori di `#[Generated]` vengono restituiti da `insert()` stesso, anche per una chiave come `(UUID())`.
 - **Gli indici:** un indice su un'espressione non esiste. Dai l'espressione a una proprietà, `#[Generated('lower(email)')]`, e indicizza questa proprietà.
-- **`forUpdate()`** blocca anche le righe lette con `include()` o attraverso una relazione.
+- **`forUpdate()` e `forShare()`** bloccano anche le righe lette con `include()` o attraverso una relazione. `forShare()` si scrive `LOCK IN SHARE MODE`.
 - **Il JSON** è conservato come un testo, con l'ordine delle sue chiavi. Due valori vengono comunque confrontati senza quest'ordine.
 
 ## Modificare le tabelle

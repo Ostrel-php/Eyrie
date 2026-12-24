@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: f14f8f168834
+source_blob: 366727701d08
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -333,6 +333,21 @@ foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) 
 $db->transaction(function (Database $db) {
     $jobs = $db->from(Job::class)->where(fn(Job $j) => !$j->done)->take(10)->forUpdate(skipLocked: true)->toList();
     // ...
+});
+```
+
+`forShare()` verrouille aussi les lignes, mais partage le verrou avec les autres lecteurs : ils peuvent encore lire les lignes et les verrouiller en partage, et seuls une modification ou `forUpdate()` attendent. Les lignes restent inchangées tant que la transaction s'appuie dessus, comme le stock des produits d'une commande.
+
+Avec `noWait: true`, une ligne verrouillée par une autre transaction lève tout de suite une `LockNotAvailableException`, au lieu d'attendre. PostgreSQL annule alors la transaction, MySQL et MariaDB non : exécutez la requête dans une transaction imbriquée, dont le savepoint est annulé, pour continuer de la même façon sur toutes les bases :
+
+```php
+$db->transaction(function (Database $db) use ($id) {
+    try {
+        $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
+    } catch (LockNotAvailableException) {
+        // un autre utilisateur modifie ce compte
+    }
+    // la transaction continue
 });
 ```
 

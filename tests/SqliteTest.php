@@ -150,6 +150,7 @@ final class SqliteTest extends TestCase
         $places = $this->database->from(Place::class);
         self::assertSame([], $this->database->transaction(static fn () => $places->forUpdate()->toList()));
         self::assertStringNotContainsString('FOR UPDATE', $places->forUpdate()->toSql()[0]);
+        self::assertSame($places->toSql(), $places->forShare()->toSql());
 
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('forUpdate() needs a transaction');
@@ -161,7 +162,8 @@ final class SqliteTest extends TestCase
     {
         yield 'procedure' => [static fn (Database $db) => $db->call('close_month'), 'call() needs PostgreSQL: SQLite has no stored code'];
         yield 'function returning rows' => [static fn (Database $db) => $db->from(Place::class, function: 'near'), 'from(function: ...) needs PostgreSQL'];
-        yield 'skipped locks' => [static fn (Database $db) => $db->from(Place::class)->forUpdate(skipLocked: true), 'forUpdate(skipLocked: true) needs PostgreSQL'];
+        yield 'skipped locks' => [static fn (Database $db) => $db->from(Place::class)->forUpdate(skipLocked: true), 'forUpdate(skipLocked: true) needs PostgreSQL, MySQL or MariaDB'];
+        yield 'no wait' => [static fn (Database $db) => $db->from(Place::class)->forShare(noWait: true), 'forShare(noWait: true) needs PostgreSQL, MySQL or MariaDB'];
         yield 'function without attribute' => [static fn (Database $db) => $db->fetchAll("SELECT eyrie_call('system', 'ls')", []), 'system has no #[SqlFunction]'];
         yield 'method without attribute' => [static fn (Database $db) => $db->fetchAll("SELECT eyrie_call('".self::class."::refused')", []), '::refused has no #[SqlFunction]'];
     }

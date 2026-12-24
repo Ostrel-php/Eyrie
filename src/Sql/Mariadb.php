@@ -63,10 +63,16 @@ final class Mariadb extends Mysql
         return new Sqlite()->subquery($select, $alias, $columns);
     }
 
-    /** The rows of the joined tables are locked too: MariaDB has no OF. */
-    public function lock(bool $skipLocked): string
+    /** The rows of the joined tables are locked too: MariaDB has no OF, nor FOR SHARE. */
+    public function lock(bool $share, bool $skipLocked, bool $noWait): string
     {
-        return ' FOR UPDATE'.($skipLocked ? ' SKIP LOCKED' : '');
+        return ($share ? ' LOCK IN SHARE MODE' : ' FOR UPDATE').($skipLocked ? ' SKIP LOCKED' : '').($noWait ? ' NOWAIT' : '');
+    }
+
+    /** NOWAIT gives the error of a lock timeout, which is left as it is without NOWAIT. */
+    public function lockNotAvailable(\PDOException $e, string $sql): bool
+    {
+        return 1205 === ($e->errorInfo[1] ?? null) && str_ends_with($sql, ' NOWAIT');
     }
 
     public function returns(string $statement): bool
