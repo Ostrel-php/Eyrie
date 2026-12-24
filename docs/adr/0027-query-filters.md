@@ -1,7 +1,8 @@
 # ADR 0027: Conditions applied to every query (tenants, soft delete)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
+- **Version:** 0.12.0
 
 ## Context
 
@@ -82,7 +83,7 @@ The database checks a [policy][pg-rls] on each row, from a setting of the connec
 - **For:** the strongest guarantee: it also covers raw SQL and the other clients of the database.
 - **Against:** PostgreSQL only: MySQL, MariaDB and SQLite have no equivalent. The setting must be reset between requests in worker mode.
 
-## Proposed decision
+## Decision
 
 Option C, with option A documented for the conditions that are not a matter of security, and option D documented for PostgreSQL.
 

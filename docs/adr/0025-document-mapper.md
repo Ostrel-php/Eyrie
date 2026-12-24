@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-16
-- **Version:** 0.12.0
+- **Version:** 1.1.0
 
 ## Context
 
