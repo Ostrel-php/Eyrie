@@ -422,10 +422,25 @@ final class Query implements \IteratorAggregate
         $sql = '';
         $params = [];
         [$artifact, $slots] = $this->db->compiler->compile($values, 'update', $this->class);
+        $this->reach($artifact);
         $this->db->renderer->render($artifact['parts'], $slots, $sql, $params);
         [$table, $where, $whereParams] = $this->target();
 
         return $this->db->execute('UPDATE '.$table.$sql.$where, [...$params, ...$whereParams]);
+    }
+
+    /**
+     * Refuses a join or a subquery on a filtered entity: the conditions of filters are only added to the entity queried.
+     *
+     * @param array{entities?: list<class-string>, ...} $artifact
+     */
+    private function reach(array $artifact): void
+    {
+        foreach ($artifact['entities'] ?? [] as $class) {
+            if ([] !== $this->db->conditions($class)) {
+                throw new \LogicException(\sprintf('This query on %s reads %s through a relation or a subquery, where its filter cannot be added: query %2$s itself, or remove the filter with unfiltered()', $this->class, $class));
+            }
+        }
     }
 
     private function checkLock(): void
@@ -697,6 +712,7 @@ final class Query implements \IteratorAggregate
 
         if (null !== $this->projection) {
             [$artifact, $slots] = $this->db->compiler->compile($this->projection, 'select', $this->class);
+            $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $slots, $select, $selectParams);
             $plan = $artifact['plan'] ?? null;
             $joins = array_fill_keys($artifact['joins'], true);
@@ -723,10 +739,12 @@ final class Query implements \IteratorAggregate
         $select = '';
         $params = [];
         [$artifact, $values] = $this->db->compiler->compile($key, 'select', $this->class);
+        $this->reach($artifact);
         $this->db->renderer->render($artifact['parts'], $values, $select, $params);
         $keyType = LambdaCompiler::valueType($artifact);
         $joins = array_fill_keys($artifact['joins'], true);
         [$artifact, $slots] = $this->db->compiler->compile($result, 'group', $this->class);
+        $this->reach($artifact);
         if ([] !== $artifact['parts']) {
             $select .= ', ';
             $this->db->renderer->render($artifact['parts'], $slots, $select, $params);
@@ -762,6 +780,7 @@ final class Query implements \IteratorAggregate
         foreach ($this->wheres as $i => $condition) {
             $where .= 0 === $i ? ' WHERE ' : ' AND ';
             [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class, siblings: $this->wheres);
+            $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins += array_fill_keys($artifact['joins'], true);
         }
@@ -809,7 +828,10 @@ final class Query implements \IteratorAggregate
     {
         $key = $this->orders[$i][0];
 
-        return $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
+        $compiled = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
+        $this->reach($compiled[0]);
+
+        return $compiled;
     }
 
     /**
@@ -856,6 +878,7 @@ final class Query implements \IteratorAggregate
     {
         $then = \array_slice($include, 1);
         [$artifact, $values] = $this->db->compiler->compile($include[0], 'include', $meta->class, siblings: $this->navigations);
+        $this->reach($artifact);
         $paths = $artifact['paths'] ?? [];
         if ([] !== $then && 1 !== \count($paths)) {
             throw new \LogicException('include() can only continue from a single path: call it once for each path');
@@ -881,6 +904,7 @@ final class Query implements \IteratorAggregate
                     ]];
                     continue 2;
                 }
+                $this->reach(['entities' => [$relation['target']]]);
                 [$alias, $join] = SqlTranslator::join($alias, $meta, $property, $relation);
                 $joins[$join] = true;
                 $meta = Metadata::for($relation['target']);
@@ -1034,6 +1058,7 @@ final class Query implements \IteratorAggregate
         if (null !== $selector) {
             $select = '';
             [$artifact, $slots] = $this->db->compiler->compile($selector, 'select', $this->class);
+            $this->reach($artifact);
             $type = LambdaCompiler::valueType($artifact);
             if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {
                 throw new \LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');

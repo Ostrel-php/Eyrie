@@ -88,14 +88,15 @@ The database checks a [policy][pg-rls] on each row, from a setting of the connec
 Option C, with option A documented for the conditions that are not a matter of security, and option D documented for PostgreSQL.
 
 1. **Where the condition applies:** every query of `from()`, its aggregates, `page()`, `groupBy()`, the set-based `update()` and `delete()`, and the collections loaded by `include()`, which are queries of their own.
-2. **Where it does not:** `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the given objects; `reference()`; `call()` and raw SQL. The guide says so next to the example.
-3. **Cache:** the closure of a filter has its own key and is added to the conditions of the query, as a second `where()` would be. The SQL of a query without filters does not change.
-4. **Several filters:** combined with `AND`. `unfiltered()` takes the class of the filters to remove, and returns another copy.
-5. **Soft delete:** a filter hides the deleted rows. `delete()` still runs `DELETE`: turning it into an `UPDATE` would be a hidden write ([ADR 0010](0010-writes.md)). The application writes `deleted_at` itself.
+2. **Joins and subqueries:** a query that reads a filtered entity through a relation to one entity (in a condition, a projection, a sort or `include()`), or through a subquery (`array_any()` on a collection), throws a `LogicException` that names the entity, rather than return rows that the filter should hide. The SQL of those is translated once and cached with the closure that contains them, while the conditions of filters change with each request. Throwing now lets a later version add the condition there without breaking anything: only the queries that throw today change.
+3. **Where it does not apply:** `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the given objects; `reference()`; `call()` and raw SQL. The guide says so next to the example.
+4. **Cache:** the closure of a filter has its own key and is added to the conditions of the query, as a second `where()` would be. The SQL of a query without filters does not change.
+5. **Several filters:** combined with `AND`. `unfiltered()` takes the class of the filters to remove, and returns another copy.
+6. **Soft delete:** a filter hides the deleted rows. `delete()` still runs `DELETE`: turning it into an `UPDATE` would be a hidden write ([ADR 0010](0010-writes.md)). The application writes `deleted_at` itself.
 
 ### Not in this version
 
-- The entities joined by a many-to-one relation, through `include()` or in a condition, and the subqueries of `array_any()`. Their SQL is translated once and cached with the closure that contains them, while the conditions of filters change with each request: they would need a translation of their own in the alias of the join or of the subquery. The row of the entity queried is filtered.
+- The condition of a filter in a join or a subquery, instead of the exception: it needs a translation of the closure of the filter in the alias of the join or of the subquery. The native filters of [ADR 0028](0028-native-filters.md) do it for soft delete and tenants, whose condition is a column known from the mapping.
 - Filters declared with an attribute on the entity: a closure in an attribute needs [PHP 8.5][closures-const], and Eyrie supports 8.4 ([ADR 0002](0002-php-version-strategy.md)).
 - Helping to write the policies of option D in migrations.
 

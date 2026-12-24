@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer et projeter avec Eyrie.
-source_blob: 59dd1da90b6d
+source_blob: 722604c5b0e8
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête : une requête peut être conservée et réutilisée comme base.
@@ -238,8 +238,9 @@ $db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
 Les conditions sont ajoutées aux requêtes de l'entité, à leurs agrégats, pages et groupes, aux `update()` et `delete()` ensemblistes, et aux collections chargées par `include()`. Elles ne sont pas ajoutées :
 
 - aux `insert()`, `update()`, `delete()` et `upsert()` d'entités, qui écrivent les objets donnés ;
-- à une entité chargée par une relation many-to-one, via `include()` ou dans une condition, ni aux sous-requêtes de `array_any()` : la ligne de l'entité interrogée est filtrée, pas les lignes auxquelles elle fait référence ;
 - à `reference()`, `call()` et au SQL brut.
+
+Une requête qui lit une entité filtrée par une relation vers une entité, dans une condition, une projection, un tri ou `include()`, ou par `array_any()` sur une collection, lève une exception : la condition ne peut pas encore y être ajoutée, et la requête renverrait des lignes que le filtre cache. Interrogez l'entité filtrée elle-même, ou retirez le filtre avec `unfiltered()`.
 
 Sur PostgreSQL, la [row-level security][rls] vérifie une condition dans la base de données elle-même, pour le SQL brut et les autres clients aussi.
 

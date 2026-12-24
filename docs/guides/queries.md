@@ -237,8 +237,9 @@ $db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
 The conditions are added to the queries of the entity, their aggregates, pages and groups, the set-based `update()` and `delete()`, and the collections loaded by `include()`. They are not added to:
 
 - `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the objects given;
-- an entity loaded by a many-to-one relation, through `include()` or in a condition, and the subqueries of `array_any()`: the row of the entity queried is filtered, not the rows it refers to;
 - `reference()`, `call()` and raw SQL.
+
+A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws: the condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`.
 
 On PostgreSQL, [row-level security][rls] checks a condition in the database itself, for raw SQL and the other clients too.
 

@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: 59dd1da90b6d
+source_blob: 722604c5b0e8
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
@@ -238,8 +238,9 @@ $db->unfiltered(TenantFilter::class)->from(Invoice::class);  // without it
 As condições são adicionadas às consultas da entidade, aos seus agregados, páginas e grupos, aos `update()` e `delete()` em conjunto, e às coleções carregadas por `include()`. Elas não são adicionadas a:
 
 - `insert()`, `update()`, `delete()` e `upsert()` de entidades, que gravam os objetos informados;
-- uma entidade carregada por uma relação many-to-one, via `include()` ou em uma condição, nem às subconsultas de `array_any()`: a linha da entidade consultada é filtrada, não as linhas às quais ela faz referência;
 - `reference()`, `call()` e SQL bruto.
+
+Uma consulta que lê uma entidade filtrada por uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou por `array_any()` em uma coleção, lança uma exceção: a condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`.
 
 No PostgreSQL, a [row-level security][rls] verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
 
