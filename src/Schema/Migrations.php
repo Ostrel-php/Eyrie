@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Schema;
 
 use Eyrie\Database;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\MigrationException;
 use Eyrie\Sql\Mysql;
 
@@ -44,7 +45,7 @@ final readonly class Migrations
         private array $ignoredFunctions = [],
     ) {
         foreach ($ignoredColumns as $column) {
-            str_contains($column, '.') || throw new \InvalidArgumentException("An ignored column is written table.column, \"$column\" given");
+            str_contains($column, '.') || throw new InvalidArgumentException("An ignored column is written table.column, \"$column\" given");
         }
     }
 

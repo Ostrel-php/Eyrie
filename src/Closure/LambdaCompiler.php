@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace Eyrie\Closure;
 
 use Eyrie\Database;
+use Eyrie\Exception\LogicException;
+use Eyrie\Exception\RuntimeException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\ArrayLiteral;
 use Eyrie\Expression\Call;
@@ -85,13 +87,13 @@ final class LambdaCompiler
             ? \Closure::bind($artifact['extract'], $r->getClosureThis(), $r->getClosureScopeClass()->name ?? 'static')
             : $artifact['extract'];
         /** @var list<mixed> $values the generated extractor returns one value per slot */
-        $values = ($extract ?? throw new \LogicException('The value extractor cannot be bound to the closure scope'))($used);
+        $values = ($extract ?? throw new LogicException('The value extractor cannot be bound to the closure scope'))($used);
         if ($artifact['queries']) {
             array_walk_recursive($values, function (mixed &$value): void {
                 if ($value instanceof Query && $value->compiler() !== $this) {
                     $value = $value->toList(); // another database: its list is sent
                 } elseif ($value instanceof Database && $value->compiler !== $this) {
-                    throw new \LogicException('A query that depends on the entity must read the same database');
+                    throw new LogicException('A query that depends on the entity must read the same database');
                 }
             });
         }
@@ -143,7 +145,7 @@ final class LambdaCompiler
         $results = null;
         if (null !== $grouping) {
             $keyType = self::valueType($this->artifact($grouping[0], 'select', $class));
-            $results = SqlTranslator::results($this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new \LogicException('A projection has a plan'), $keyType);
+            $results = SqlTranslator::results($this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new LogicException('A projection has a plan'), $keyType);
         }
         $artifact = $this->artifact($source, $purpose, $class, $results);
         if ($single) {
@@ -227,7 +229,7 @@ final class LambdaCompiler
             $paths = $filters = $reached = [];
             foreach ($lambda->body instanceof ArrayLiteral ? array_values($lambda->body->items) : [] as $i => $item) {
                 [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
-                $path = $member instanceof Member ? $member->path : throw new \LogicException('include() is parsed into members');
+                $path = $member instanceof Member ? $member->path : throw new LogicException('include() is parsed into members');
                 $paths[] = $path;
                 if ($filter instanceof Lambda) {
                     $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
@@ -287,7 +289,7 @@ final class LambdaCompiler
             @mkdir($cacheDir, 0o775, true);
         }
         // atomic write: several FPM workers can compile the same lambda at the same time
-        $tmp = tempnam($cacheDir, 'tmp') ?: throw new \RuntimeException("Cannot write in the cache directory $cacheDir");
+        $tmp = tempnam($cacheDir, 'tmp') ?: throw new RuntimeException("Cannot write in the cache directory $cacheDir");
         file_put_contents($tmp, $code);
         chmod($tmp, 0o664);
         rename($tmp, $path);

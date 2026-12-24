@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Hydrator;
 use Eyrie\Persister;
@@ -177,9 +178,9 @@ final class Converter
     {
         return match (true) {
             $value instanceof $entity => Persister::key($value, $dialect),
-            \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new \InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
+            \is_object($value) && [] !== new \ReflectionClass($value)->getAttributes(Entity::class) => throw new InvalidArgumentException(\sprintf('A %s is compared with a %s', $entity, $value::class)),
             1 === \count($fields = array_values(Metadata::for($entity)->keyFields())) => [$dialect->value($value, self::hint($fields[0]['type'], $fields[0]['sqlType']))],
-            default => throw new \InvalidArgumentException(\sprintf('The primary key of %s has several columns: give an entity, or a reference(), instead of %s', $entity, get_debug_type($value))),
+            default => throw new InvalidArgumentException(\sprintf('The primary key of %s has several columns: give an entity, or a reference(), instead of %s', $entity, get_debug_type($value))),
         };
     }
 
@@ -194,7 +195,7 @@ final class Converter
     {
         $class = $meta->objects[$path]['class'];
         if (null !== $value && !$value instanceof $class) {
-            throw new \InvalidArgumentException(\sprintf('%s::$%s is a %s, %s given', $meta->class, $path, $class, get_debug_type($value)));
+            throw new InvalidArgumentException(\sprintf('%s::$%s is a %s, %s given', $meta->class, $path, $class, get_debug_type($value)));
         }
         $properties = null === $value ? [] : Hydrator::values($value);
         $values = [];
@@ -220,7 +221,7 @@ final class Converter
             \is_float($v) => var_export($v, true), // a cast to string would lose digits
             \is_bool($v) => $v ? 't' : 'f',
             \is_string($v), $v instanceof \Stringable => '"'.addcslashes((string) $v, '"\\').'"',
-            default => throw new \InvalidArgumentException(\sprintf('A list can only hold scalars, enums and dates, %s given', get_debug_type($v))),
+            default => throw new InvalidArgumentException(\sprintf('A list can only hold scalars, enums and dates, %s given', get_debug_type($v))),
         }, $values)).'}';
     }
 }

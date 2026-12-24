@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Sql;
 
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\ColumnType;
@@ -36,7 +38,7 @@ final class Sqlite implements Dialect
     {
         $version = $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
         if (!\is_string($version) || version_compare($version, self::VERSION, '<')) {
-            throw new \LogicException(\sprintf('Eyrie needs SQLite %s or later, this one is %s', self::VERSION, \is_string($version) ? $version : 'unknown'));
+            throw new LogicException(\sprintf('Eyrie needs SQLite %s or later, this one is %s', self::VERSION, \is_string($version) ? $version : 'unknown'));
         }
         $pdo->exec('PRAGMA foreign_keys = ON');
         /** @var array<string, \Closure(string, int|float|string|null...): (int|string|null)> $texts */
@@ -75,7 +77,7 @@ final class Sqlite implements Dialect
      */
     private static function call(string $name, int|float|string|null ...$arguments): int|float|string|null
     {
-        $function = self::$functions[$name] ??= SqliteTranslator::callable($name) ?? throw new \LogicException("$name has no #[SqlFunction]");
+        $function = self::$functions[$name] ??= SqliteTranslator::callable($name) ?? throw new LogicException("$name has no #[SqlFunction]");
         $values = [];
         foreach ($function->getParameters() as $i => $parameter) {
             $type = $parameter->getType();
@@ -88,7 +90,7 @@ final class Sqlite implements Dialect
         }
         $result = new self()->value($function instanceof \ReflectionMethod ? $function->invoke(null, ...$values) : ($function instanceof \ReflectionFunction ? $function->invoke(...$values) : null));
 
-        return \is_bool($result) ? (int) $result : (null === $result || \is_scalar($result) ? $result : throw new \LogicException("$name returned a ".get_debug_type($result).', which cannot be used in a query'));
+        return \is_bool($result) ? (int) $result : (null === $result || \is_scalar($result) ? $result : throw new LogicException("$name returned a ".get_debug_type($result).', which cannot be used in a query'));
     }
 
     public function translator(Metadata|array $root): SqlTranslator
@@ -195,7 +197,7 @@ final class Sqlite implements Dialect
             \is_int($value), \is_float($value), \is_string($value) => $value,
             \is_bool($value) => (int) $value,
             $value instanceof \Stringable => (string) $value,
-            default => throw new \InvalidArgumentException(\sprintf('A list can only hold scalars, enums and dates, %s given', get_debug_type($value))),
+            default => throw new InvalidArgumentException(\sprintf('A list can only hold scalars, enums and dates, %s given', get_debug_type($value))),
         }, array_values($values)), \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION);
     }
 
@@ -244,7 +246,7 @@ final class Sqlite implements Dialect
     public function lock(bool $share, bool $skipLocked, bool $noWait): string
     {
         if ($skipLocked || $noWait) {
-            throw new \LogicException(\sprintf('%s(%s: true) needs PostgreSQL, MySQL or MariaDB: SQLite locks the whole database', $share ? 'forShare' : 'forUpdate', $skipLocked ? 'skipLocked' : 'noWait'));
+            throw new LogicException(\sprintf('%s(%s: true) needs PostgreSQL, MySQL or MariaDB: SQLite locks the whole database', $share ? 'forShare' : 'forUpdate', $skipLocked ? 'skipLocked' : 'noWait'));
         }
 
         return '';
@@ -298,6 +300,6 @@ final class Sqlite implements Dialect
 
     public function needsStoredCode(string $feature): void
     {
-        throw new \LogicException("$feature needs PostgreSQL: SQLite has no stored code");
+        throw new LogicException("$feature needs PostgreSQL: SQLite has no stored code");
     }
 }

@@ -12,8 +12,11 @@ namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LockNotAvailableException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Exception\TransactionCancelledException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\Metadata;
@@ -74,7 +77,7 @@ final class Database
         ?string $driver = null,
     ) {
         if ($pdo instanceof \PDO && null !== $driver && $driver !== $actual = self::driver($pdo)) {
-            throw new \InvalidArgumentException(\sprintf('The connection uses the driver %s, not %s: the driver is only needed with a closure', \is_string($actual) ? $actual : '?', $driver));
+            throw new InvalidArgumentException(\sprintf('The connection uses the driver %s, not %s: the driver is only needed with a closure', \is_string($actual) ? $actual : '?', $driver));
         }
         $this->dialect = self::dialect($pdo instanceof \PDO ? self::driver($pdo) : $driver ?? 'pgsql');
         $this->state = new ConnectionState();
@@ -105,7 +108,7 @@ final class Database
             'sqlite' => new Sqlite(),
             'mysql' => new Mysql(),
             'mariadb' => new Mariadb(),
-            default => throw new \InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
+            default => throw new InvalidArgumentException(\sprintf('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite, not %s', \is_string($driver) ? $driver : 'this connection')),
         };
     }
 
@@ -121,7 +124,7 @@ final class Database
     public function from(string $class, ?string $function = null, array $arguments = []): Query
     {
         if (null !== $function && 'pgsql' !== $this->dialect->driver()) {
-            throw new \LogicException('from(function: ...) needs PostgreSQL: the other databases have no function that returns rows');
+            throw new LogicException('from(function: ...) needs PostgreSQL: the other databases have no function that returns rows');
         }
         /** @var Query<T, T> $query without select(), the results are the entities */
         $query = new Query($this, $class, $function, $arguments);
@@ -168,7 +171,7 @@ final class Database
             return $db;
         }
         $value = $this->dialect->value($tenant);
-        $db->tenant = ['value' => \is_int($value) || \is_string($value) ? $value : throw new \InvalidArgumentException(\sprintf('A tenant is an entity, or a value stored as an integer or a text: %s given', get_debug_type($tenant))), 'entity' => null];
+        $db->tenant = ['value' => \is_int($value) || \is_string($value) ? $value : throw new InvalidArgumentException(\sprintf('A tenant is an entity, or a value stored as an integer or a text: %s given', get_debug_type($tenant))), 'entity' => null];
 
         return $db;
     }
@@ -191,7 +194,7 @@ final class Database
      */
     public function tenant(string $class): array
     {
-        return $this->tenant ?? throw new \LogicException("$class has a #[Tenant]: choose it with forTenant(), or read every tenant with allTenants()");
+        return $this->tenant ?? throw new LogicException("$class has a #[Tenant]: choose it with forTenant(), or read every tenant with allTenants()");
     }
 
     /** @internal see Renderer */
@@ -254,19 +257,19 @@ final class Database
     {
         $tables = EntitySchema::fromPaths($paths);
         if ([] === $tables) {
-            throw new \LogicException('createTables() found no entity');
+            throw new LogicException('createTables() found no entity');
         }
         if ('sqlite' === $this->dialect->driver()) {
             $statements = array_merge(...array_map(SqliteSchema::create(...), array_values($tables)));
         } else {
             foreach ($tables as $table) {
-                [] === $table->triggers || throw new \LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
+                [] === $table->triggers || throw new LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
             }
             $statements = $this->dialect instanceof Mysql ? new MysqlSchema($this)->create($tables) : new SchemaDiff([], $tables, [], new History(''))->required();
         }
         if ($this->dialect instanceof Mysql) {
             if ($this->pdo->inTransaction()) {
-                throw new \LogicException("createTables() cannot run in a transaction: {$this->dialect->name()} commits it when a table is created");
+                throw new LogicException("createTables() cannot run in a transaction: {$this->dialect->name()} commits it when a table is created");
             }
             array_walk($statements, fn (string $sql) => $this->pdo->exec($sql));
 
@@ -284,10 +287,7 @@ final class Database
      */
     public function insert(object ...$entities): void
     {
-        // one statement for each entity: all of them are inserted or none, as with a single statement
-        1 < \count($entities) && 1 === $this->dialect->insertedRows(1)
-            ? $this->transaction(fn () => $this->persister->insert($entities))
-            : $this->persister->insert($entities);
+        $this->atomically($entities, fn () => $this->persister->insert($entities));
     }
 
     /**
@@ -319,6 +319,18 @@ final class Database
         $this->upsertAll($key, $entities, false);
     }
 
+    /**
+     * Runs the writes of several entities in a transaction, so that all of them are written or none. After a failure, the
+     * entities written before it may keep a key or a version that the database rolled back.
+     *
+     * @param array<object>    $entities
+     * @param \Closure(): void $work
+     */
+    private function atomically(array $entities, \Closure $work): void
+    {
+        1 < \count($entities) ? $this->transaction($work) : $work();
+    }
+
     /** @param array<object> $entities */
     private function upsertAll(\Closure $key, array $entities, bool $update): void
     {
@@ -338,9 +350,11 @@ final class Database
      */
     public function update(object ...$entities): void
     {
-        foreach ($entities as $entity) {
-            $this->persister->update($entity);
-        }
+        $this->atomically($entities, function () use ($entities): void {
+            foreach ($entities as $entity) {
+                $this->persister->update($entity);
+            }
+        });
     }
 
     /**
@@ -350,9 +364,11 @@ final class Database
      */
     public function delete(object ...$entities): void
     {
-        foreach (array_merge(...array_reverse($this->persister->sort($entities))) as $entity) {
-            $this->persister->delete($entity);
-        }
+        $this->atomically($entities, function () use ($entities): void {
+            foreach (array_merge(...array_reverse($this->persister->sort($entities))) as $entity) {
+                $this->persister->delete($entity);
+            }
+        });
     }
 
     /**
@@ -378,9 +394,15 @@ final class Database
     /** @param array<object> $entities */
     private function writeDeletion(array $entities, ?\DateTimeImmutable $at): void
     {
+        $this->atomically($entities, fn () => $this->writeDeletions($entities, $at));
+    }
+
+    /** @param array<object> $entities */
+    private function writeDeletions(array $entities, ?\DateTimeImmutable $at): void
+    {
         foreach ($entities as $entity) {
             $meta = Metadata::for($entity::class);
-            $property = $meta->softDelete ?? throw new \LogicException("{$meta->class} has no #[SoftDelete]: delete() deletes it");
+            $property = $meta->softDelete ?? throw new LogicException("{$meta->class} has no #[SoftDelete]: delete() deletes it");
             $previous = Hydrator::values($entity)[$property] ?? null;
             Hydrator::assign($entity, $property, $at);
             try {
@@ -430,7 +452,7 @@ final class Database
         $paths = $this->compiler->compile($navigation, 'include', $entity::class)[0]['paths'] ?? [];
         $relation = 1 === \count($paths) && 1 === \count($paths[0]) ? Metadata::for($entity::class)->relation($paths[0][0]) : null;
 
-        return 'many-to-many' === ($relation['kind'] ?? null) ? $relation : throw new \LogicException('Expected a many-to-many relation of the entity, such as fn(User $u) => $u->tags');
+        return 'many-to-many' === ($relation['kind'] ?? null) ? $relation : throw new LogicException('Expected a many-to-many relation of the entity, such as fn(User $u) => $u->tags');
     }
 
     /**
@@ -453,7 +475,7 @@ final class Database
     /** Takes a snapshot of the entities: save() on the result writes the columns changed since. */
     public function track(object ...$entities): Tracker
     {
-        $tracker = new Tracker($this->persister);
+        $tracker = new Tracker($this->persister, $this->transaction(...));
         $tracker->track(...$entities);
 
         return $tracker;
@@ -488,7 +510,7 @@ final class Database
      */
     public static function identifier(string $name): string
     {
-        return 1 === preg_match('/^[a-z_][\w$]*(\.[a-z_][\w$]*)?$/i', $name) ? $name : throw new \InvalidArgumentException("\"$name\" is not the name of a function or procedure");
+        return 1 === preg_match('/^[a-z_][\w$]*(\.[a-z_][\w$]*)?$/i', $name) ? $name : throw new InvalidArgumentException("\"$name\" is not the name of a function or procedure");
     }
 
     /**
@@ -528,7 +550,7 @@ final class Database
     private function checkTransaction(): void
     {
         if ($this->state->isCancelled) {
-            throw new \PDOException('The database cancelled the transaction after a deadlock: run it again from its beginning');
+            throw new TransactionCancelledException('The database cancelled the transaction after a deadlock: run it again from its beginning');
         }
     }
 
@@ -648,7 +670,7 @@ final class Database
                 null === $value => \PDO::PARAM_NULL,
                 \is_string($value), \is_float($value), $value instanceof \Stringable => \PDO::PARAM_STR,
                 // PDO would write the word "Array"
-                default => throw new \InvalidArgumentException(\sprintf('A value of type %s cannot be sent to the database', get_debug_type($value))),
+                default => throw new InvalidArgumentException(\sprintf('A value of type %s cannot be sent to the database', get_debug_type($value))),
             });
         }
         $start = hrtime(true);
@@ -666,11 +688,11 @@ final class Database
 
     private function open(): \PDO
     {
-        $connect = $this->connect ?? throw new \LogicException('The connection was given to the constructor');
+        $connect = $this->connect ?? throw new LogicException('The connection was given to the constructor');
         $pdo = $connect();
         $driver = self::driver($pdo);
         if ($this->dialect->driver() !== $driver) {
-            throw new \LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s')", \is_string($driver) ? $driver : '?'));
+            throw new LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s')", \is_string($driver) ? $driver : '?'));
         }
         try {
             $this->dialect->connect($pdo, opened: true);

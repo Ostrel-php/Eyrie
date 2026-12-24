@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
+use Eyrie\Exception\InvalidArgumentException;
+
 /**
  * A PHP function or static method that stands for a function of the database in queries: its signature gives the types.
  * A query never calls it: its body can do the same computation in PHP, or throw.
@@ -22,7 +24,7 @@ final readonly class SqlFunction
     public function __construct(public ?string $name = null, public ?string $expression = null)
     {
         if ((null === $name) === (null === $expression)) {
-            throw new \InvalidArgumentException('#[SqlFunction] needs the name of a function, or an expression');
+            throw new InvalidArgumentException('#[SqlFunction] needs the name of a function, or an expression');
         }
     }
 }

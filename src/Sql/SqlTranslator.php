@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Sql;
 
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression as E;
 use Eyrie\Expression\Op;
@@ -96,7 +97,7 @@ class SqlTranslator
         if ('new' === $plan['shape']) {
             // an argument is read back from the property that the constructor promotes
             $names = [];
-            foreach (new \ReflectionClass($plan['class'] ?? throw new \LogicException('A projection into an object has no class'))->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
+            foreach (new \ReflectionClass($plan['class'] ?? throw new LogicException('A projection into an object has no class'))->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
                 if ($parameter->isPromoted()) {
                     $names[$i] = $names[$parameter->name] = $parameter->name;
                 }
@@ -242,7 +243,7 @@ class SqlTranslator
             $n instanceof E\Call => $this->call($n),
             $n instanceof E\Subquery => $this->subquery($n),
             $n instanceof E\Each => [['each', $n->slot, $n->function, $this->predicate($n->condition)]],
-            default => throw new \LogicException('Not a condition: '.$n::class),
+            default => throw new LogicException('Not a condition: '.$n::class),
         };
     }
 

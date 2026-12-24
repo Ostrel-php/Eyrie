@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge;
 
+use Eyrie\Exception\InvalidArgumentException;
+
 /**
  * Creates the PDO connection of Eyrie, to PostgreSQL, MySQL, MariaDB or SQLite, from a URL, as DATABASE_URL in Symfony, or from the
  * parameters of a connection, as in the database configuration of Laravel.
@@ -44,7 +46,7 @@ final class ConnectionFactory
         }
         $parts = parse_url($url);
         if (false === $parts || !\in_array($parts['scheme'] ?? null, ['postgresql', 'postgres', 'pgsql', 'mysql', 'mariadb'], true)) {
-            throw new \InvalidArgumentException('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite: expected a postgresql://, mysql://, mariadb:// or sqlite:// URL');
+            throw new InvalidArgumentException('Eyrie supports PostgreSQL, MySQL, MariaDB and SQLite: expected a postgresql://, mysql://, mariadb:// or sqlite:// URL');
         }
 
         return self::fromParameters([

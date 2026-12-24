@@ -263,6 +263,49 @@ final class WriteIntegrationTest extends TestCase
         self::assertSame(2, $this->database->from(Profile::class)->count());
     }
 
+    public function testWritesOfSeveralEntitiesAreAtomic(): void
+    {
+        $this->database->insert($zz = new Country('ZZ', 'Nowhere'));
+        $gb = $this->countryNamed('GB') ?? self::fail();
+        $error = null;
+        try {
+            $this->database->delete($zz, $gb);
+        } catch (\Throwable $error) {
+        }
+        self::assertInstanceOf(\PDOException::class, $error, 'users refer to GB');
+        self::assertNotNull($this->countryNamed('ZZ'), 'deleted with GB or not at all');
+
+        $profile = new Profile($this->user('Ken'), 'Unix');
+        $this->database->insert($profile);
+        $stale = $this->profileOf('Ken');
+        $this->database->update($this->profileOf('Ken'));
+        $zz->name = 'Somewhere';
+        try {
+            $this->database->update($zz, $stale);
+            self::fail('the profile is stale');
+        } catch (StaleEntityException) {
+        }
+        self::assertSame('Nowhere', $this->countryNamed('ZZ')->name);
+    }
+
+    public function testTrackerSavesAllTheChangesOrNone(): void
+    {
+        $profile = new Profile($this->user('Ken'), 'Unix');
+        $this->database->insert($profile);
+        $zz = new Country('ZZ', 'Nowhere');
+        $this->database->insert($zz);
+        $changes = $this->database->track($zz, $stale = $this->profileOf('Ken'));
+        $this->database->update($this->profileOf('Ken'));
+        $zz->name = 'Somewhere';
+        $stale->bio = 'Go';
+        try {
+            $changes->save();
+            self::fail('the profile is stale');
+        } catch (StaleEntityException) {
+        }
+        self::assertSame('Nowhere', $this->countryNamed('ZZ')?->name);
+    }
+
     public function testTrackerFollowsTheVersion(): void
     {
         $profile = $this->profileOf('Ada');

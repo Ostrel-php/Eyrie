@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie\Sql;
 
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Expression\Duration;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
@@ -57,7 +59,7 @@ final readonly class Renderer
                 continue;
             }
             if ('tenant' === $part[0]) {
-                $value = null === $this->tenant ? throw new \LogicException('This renderer has no tenant') : ($this->tenant)($part[2]);
+                $value = null === $this->tenant ? throw new LogicException('This renderer has no tenant') : ($this->tenant)($part[2]);
                 if (null === $value) {
                     $sql .= '1 = 1';
                 } else {
@@ -73,7 +75,7 @@ final readonly class Renderer
             if ('zone' === $part[0]) {
                 $sql .= '?';
                 $zone = null === $part[1] ? Converter::zone() : $slots[$part[1]];
-                $params[] = $zone instanceof \DateTimeZone ? $this->dialect->zone($zone) : throw new \InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
+                $params[] = $zone instanceof \DateTimeZone ? $this->dialect->zone($zone) : throw new InvalidArgumentException(\sprintf('setTimezone() expects a DateTimeZone, %s given', get_debug_type($zone)));
                 continue;
             }
             if ('shift' === $part[0]) {
@@ -258,7 +260,7 @@ final readonly class Renderer
 
     private static function duration(mixed $text): Duration
     {
-        return (\is_string($text) ? Duration::parse($text) : null) ?? throw new \InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
+        return (\is_string($text) ? Duration::parse($text) : null) ?? throw new InvalidArgumentException(\sprintf("modify() only takes durations in a query, such as '+1 month' or '-2 days 6 hours', %s given", \is_string($text) ? "'$text'" : get_debug_type($text)));
     }
 
     /**
@@ -339,7 +341,7 @@ final readonly class Renderer
     {
         $value = null === $argument ? null : (null === $argument['slot'] ? $argument['literal'] : $slots[$argument['slot']]);
 
-        return null === $value || \is_int($value) ? $value : throw new \InvalidArgumentException(\sprintf('mb_substr() expects an int, %s given', get_debug_type($value)));
+        return null === $value || \is_int($value) ? $value : throw new InvalidArgumentException(\sprintf('mb_substr() expects an int, %s given', get_debug_type($value)));
     }
 
     /** The characters given to trim(), where `a..z` is a range. */
@@ -356,6 +358,6 @@ final readonly class Renderer
 
     private static function text(mixed $value): string
     {
-        return \is_string($value) || \is_int($value) || \is_float($value) ? (string) $value : throw new \InvalidArgumentException(\sprintf('A LIKE pattern must be a string, %s given', get_debug_type($value)));
+        return \is_string($value) || \is_int($value) || \is_float($value) ? (string) $value : throw new InvalidArgumentException(\sprintf('A LIKE pattern must be a string, %s given', get_debug_type($value)));
     }
 }

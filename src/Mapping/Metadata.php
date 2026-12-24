@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Mapping;
 
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 
 /**
@@ -112,7 +113,7 @@ final class Metadata
     {
         $columns = array_map(static fn (array $field) => $field['column'], self::under($property, $this->fields));
 
-        return [] !== $columns ? $columns : throw new \LogicException("{$this->class}::\$$property has no column");
+        return [] !== $columns ? $columns : throw new LogicException("{$this->class}::\$$property has no column");
     }
 
     /** The column that is null when a value object or a relation is: another property does not write it. */

@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Closure;
 
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression;
 use Eyrie\Expression\Op;
@@ -776,7 +777,7 @@ final class LambdaParser
         $args = $e->getRawArgs();
         $arg = 1 === \count($args) && $args[0] instanceof Node\Arg ? $args[0]->value : throw $this->untranslatable("Expected $name() with a single argument", $e);
         $rows = static fn (Expr $value, string $rows): bool => $value instanceof Expr\Variable && $value->name === $rows;
-        $group = $this->group ?? throw new \LogicException('Aggregates are parsed in a group');
+        $group = $this->group ?? throw new LogicException('Aggregates are parsed in a group');
         if ('count' === $name) {
             return $rows($arg, $group['rows']) ? new Expression\Aggregate('count') : throw $this->untranslatable('Expected count($rows) on the rows of the group', $e);
         }
@@ -849,7 +850,7 @@ final class LambdaParser
 
     private static function expression(Node $node): Expr
     {
-        return $node instanceof Expr ? $node : throw new \LogicException('A rewritten expression is no longer an expression');
+        return $node instanceof Expr ? $node : throw new LogicException('A rewritten expression is no longer an expression');
     }
 
     private function untranslatable(string $reason, Node $node): UntranslatableExpression

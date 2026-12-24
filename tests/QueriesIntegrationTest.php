@@ -15,6 +15,7 @@ use App\Order;
 use App\Tag;
 use App\User;
 use Eyrie\Database;
+use Eyrie\Exception\EyrieException;
 use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Query;
@@ -77,6 +78,23 @@ final class QueriesIntegrationTest extends TestCase
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('forUpdate() needs a transaction');
         $jobs($this->database)->forUpdate()->first();
+    }
+
+    public function testEveryErrorOfEyrieIsAnEyrieException(): void
+    {
+        try {
+            $this->database->from(User::class)->wherePath('age', 'between', 18); // @phpstan-ignore argument.type (as sent by a client)
+            self::fail('unknown operator');
+        } catch (EyrieException $e) {
+            self::assertInstanceOf(\InvalidArgumentException::class, $e);
+            self::assertSame("wherePath() takes =, <>, <, <=, >, >=, in, startsWith, endsWith or contains: 'between' given", $e->getMessage());
+        }
+        try {
+            $this->database->from(User::class)->forUpdate()->first();
+            self::fail('a lock needs a transaction');
+        } catch (EyrieException $e) {
+            self::assertInstanceOf(\LogicException::class, $e);
+        }
     }
 
     public function testSharedLocksAndNoWait(): void

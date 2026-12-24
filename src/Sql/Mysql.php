@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace Eyrie\Sql;
 
 use Eyrie\Database;
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\LogicException;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Schema\ColumnType;
@@ -78,7 +80,7 @@ class Mysql implements Dialect
         // MariaDB may give 5.5.5-10.11.20-MariaDB
         $version = \is_string($server) && 1 === preg_match('/(\d+\.\d+\.\d+)(?:-MariaDB|(?!.*MariaDB))/i', $server, $m) ? $m[1] : '0';
         if (version_compare($version, $this->oldest(), '<')) {
-            throw new \LogicException(\sprintf('Eyrie needs %s %s or later, this one is %s', $this->name(), $this->oldest(), $version));
+            throw new LogicException(\sprintf('Eyrie needs %s %s or later, this one is %s', $this->name(), $this->oldest(), $version));
         }
         $this->pdo = $pdo;
         $this->hasZones = null;
@@ -118,7 +120,7 @@ class Mysql implements Dialect
 
         return match (true) {
             'text' === $sqlType && (\is_int($value) || \is_float($value)) => (string) $value,
-            'number' === $sqlType && \is_string($value) => is_numeric($value) ? $value + 0 : throw new \InvalidArgumentException('A number is expected, '.json_encode($value, \JSON_INVALID_UTF8_SUBSTITUTE).' given'),
+            'number' === $sqlType && \is_string($value) => is_numeric($value) ? $value + 0 : throw new InvalidArgumentException('A number is expected, '.json_encode($value, \JSON_INVALID_UTF8_SUBSTITUTE).' given'),
             default => $value,
         };
     }
@@ -155,7 +157,7 @@ class Mysql implements Dialect
             $result = $this->pdo?->query("SELECT CONVERT_TZ('2000-01-01 00:00:00', '+00:00', 'Europe/Paris') IS NOT NULL");
             $this->hasZones = $result instanceof \PDOStatement && 1 === (int) $result->fetchColumn();
             if (!$this->hasZones) {
-                throw new \LogicException(\sprintf('%s does not know the time zones by their names: load them once with %s, or set the time zone of PHP to UTC', $this->name(), $this->zoneTool()));
+                throw new LogicException(\sprintf('%s does not know the time zones by their names: load them once with %s, or set the time zone of PHP to UTC', $this->name(), $this->zoneTool()));
             }
         }
 
@@ -319,7 +321,7 @@ class Mysql implements Dialect
             // the arguments without name are the IN and INOUT parameters, in their order
             $key = 'OUT' === $mode || \array_key_exists($parameter, $arguments) ? $parameter : $position++;
             if ('OUT' !== $mode && !\array_key_exists($key, $arguments)) {
-                throw new \InvalidArgumentException("The procedure $procedure needs a value for \"$parameter\"");
+                throw new InvalidArgumentException("The procedure $procedure needs a value for \"$parameter\"");
             }
             $value = $this->value($arguments[$key] ?? null);
             unset($arguments[$key]);
@@ -332,7 +334,7 @@ class Mysql implements Dialect
             $list[] = $variables[$parameter] = "@eyrie_$i";
         }
         if ([] !== $arguments) {
-            throw new \InvalidArgumentException(\sprintf('The procedure %s has no parameter for %s', $procedure, implode(', ', array_map(static fn (int|string $key) => \is_int($key) ? 'argument '.($key + 1) : "\"$key\"", array_keys($arguments)))));
+            throw new InvalidArgumentException(\sprintf('The procedure %s has no parameter for %s', $procedure, implode(', ', array_map(static fn (int|string $key) => \is_int($key) ? 'argument '.($key + 1) : "\"$key\"", array_keys($arguments)))));
         }
         $db->execute(\sprintf('CALL %s(%s)', $name, implode(', ', $list)), $params);
 
@@ -349,7 +351,7 @@ class Mysql implements Dialect
             [$schema, $procedure],
         );
         if ([] === $rows) {
-            throw new \InvalidArgumentException("The procedure $name does not exist");
+            throw new InvalidArgumentException("The procedure $name does not exist");
         }
 
         return array_values(array_map(static fn (array $row) => ['mode' => (string) $row[0], 'name' => (string) $row[1]], array_filter($rows, static fn (array $row) => null !== $row[0])));

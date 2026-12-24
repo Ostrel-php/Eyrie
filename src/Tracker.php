@@ -20,8 +20,12 @@ final class Tracker
     /** @var \WeakMap<object, array<string, mixed>> snapshot by entity: a forgotten entity is not kept alive */
     private \WeakMap $snapshots;
 
-    /** @internal created by Database::track() */
-    public function __construct(private readonly Persister $persister)
+    /**
+     * @param \Closure(\Closure): mixed $transaction see Database::transaction()
+     *
+     * @internal created by Database::track()
+     */
+    public function __construct(private readonly Persister $persister, private readonly \Closure $transaction)
     {
         $this->snapshots = new \WeakMap();
     }
@@ -37,13 +41,20 @@ final class Tracker
     public function save(): int
     {
         $updated = 0;
-        foreach ($this->snapshots as $entity => $snapshot) {
-            $row = $this->persister->row($entity, Metadata::for($entity::class));
-            $changed = array_keys(array_filter($row, static fn (mixed $value, string $column) => !\array_key_exists($column, $snapshot) || $snapshot[$column] !== $value, \ARRAY_FILTER_USE_BOTH));
-            if ([] !== $changed) {
-                $updated += $this->persister->update($entity, $changed);
-                $row = $this->persister->row($entity, Metadata::for($entity::class)); // with its new version
+        $rows = [];
+        // in a transaction: all the changes are written or none, and the snapshots change only after the commit
+        ($this->transaction)(function () use (&$updated, &$rows): void {
+            foreach ($this->snapshots as $entity => $snapshot) {
+                $row = $this->persister->row($entity, Metadata::for($entity::class));
+                $changed = array_keys(array_filter($row, static fn (mixed $value, string $column) => !\array_key_exists($column, $snapshot) || $snapshot[$column] !== $value, \ARRAY_FILTER_USE_BOTH));
+                if ([] !== $changed) {
+                    $updated += $this->persister->update($entity, $changed);
+                    $row = $this->persister->row($entity, Metadata::for($entity::class)); // with its new version
+                }
+                $rows[] = [$entity, $row];
             }
+        });
+        foreach ($rows as [$entity, $row]) {
             $this->snapshots[$entity] = $row;
         }
 

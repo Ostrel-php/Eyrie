@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Schema;
 
 use Eyrie\Database;
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
@@ -34,7 +35,7 @@ final readonly class MysqlSchema
 
     public function __construct(private Database $db)
     {
-        $this->dialect = $db->dialect instanceof Mysql ? $db->dialect : throw new \LogicException('The connection is not the one of MySQL or MariaDB');
+        $this->dialect = $db->dialect instanceof Mysql ? $db->dialect : throw new LogicException('The connection is not the one of MySQL or MariaDB');
     }
 
     private function options(): string
