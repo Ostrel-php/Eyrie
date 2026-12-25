@@ -214,7 +214,8 @@ Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibili
 - [x] `SECURITY.md`, `CONTRIBUTING.md` and `UPGRADE-1.0.md`
 - [x] Flex recipe for 1.0: the comments name the four databases, and the URL is resolved (published in `Ostrel-php/eyrie-recipes` with the tag)
 - [x] Code coverage measured on the four databases, and the benchmarks run on GitHub Actions
-- [ ] The backward compatibility check blocks the CI, against `v1.0.0` ([ADR 0014](adr/0014-public-api-and-compatibility.md)): in the first commit after the tag
+- [x] The backward compatibility check blocks the CI, against `v1.0.0` ([ADR 0014](adr/0014-public-api-and-compatibility.md))
+- [x] Release 1.0.0: tag, GitHub release, Packagist and the Flex recipe
 
 ## Known limits
 
