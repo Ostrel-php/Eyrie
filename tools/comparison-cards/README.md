@@ -11,4 +11,4 @@ chrome --headless --hide-scrollbars --force-device-scale-factor=2 --window-size=
 cwebp -q 90 card.png -o docs/assets/comparison/eyrie-vs-doctrine-1-writing-queries.webp
 ```
 
-The figures of cards 2 and 3 come from `make bench`, the ones of card 4 from `make shop-bench`: update them, and `docs/benchmark.md`, after a new measure.
+The figures of cards 2 and 3 come from `make bench`, the ones of card 4 from `make shop-bench`, or from the Benchmark workflow of GitHub Actions: update them, and `docs/benchmark.md`, after a new measure.
