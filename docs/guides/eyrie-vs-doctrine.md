@@ -104,8 +104,8 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | Lazy loading | **No**: A relation not loaded is uninitialized and throws when read | **Yes**: Lazy ghosts, `EXTRA_LAZY` collections |
 | Eager loading | **Yes**: `include()` per query, chained; collections in a second query | **Yes**: Fetch joins, `fetch: EAGER` in batches |
 | Cascade, orphan removal | **No**: `insert()` sorts related entities; the database keeps its `ON DELETE` | **Yes**: `persist`, `remove`, `refresh`, `detach`, `orphanRemoval` |
-| Ordered collections | **No**: Ordered by primary key | **Yes**: `#[OrderBy]` |
-| Indexed collections | **No** | **Yes**: `indexBy`, `INDEX BY` |
+| Ordered collections | **Yes**: `orderBy:` on `#[ReferencedBy]` and `#[LinkedBy]` | **Yes**: `#[OrderBy]` |
+| Indexed collections | **Yes**: `indexBy:` on `#[ReferencedBy]` and `#[LinkedBy]` | **Yes**: `indexBy`, `INDEX BY` |
 
 ### Writing
 

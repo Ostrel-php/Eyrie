@@ -18,10 +18,14 @@ namespace Eyrie\Mapping;
 final readonly class ReferencedBy
 {
     /**
-     * @param class-string $entity   the entity that holds the foreign key
-     * @param string       $property its property that refers to this entity
+     * @param class-string                  $entity   the entity that holds the foreign key
+     * @param string                        $property its property that refers to this entity
+     * @param array<string, \SortDirection> $orderBy  the order of a collection: properties of the entity, with their direction,
+     *                                                such as `['position' => \SortDirection::Ascending]`. The primary key follows
+     * @param string|null                   $indexBy  the property of the entity whose values are the keys of a collection: an int,
+     *                                                a string or a backed enum, which cannot be null
      */
-    public function __construct(public string $entity, public string $property)
+    public function __construct(public string $entity, public string $property, public array $orderBy = [], public ?string $indexBy = null)
     {
     }
 }

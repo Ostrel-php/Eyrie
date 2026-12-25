@@ -8,6 +8,7 @@ use Eyrie\Mapping\Unique;
 use Eyrie\Mapping\ValueObject;
 use Eyrie\Mapping\Index;
 use Eyrie\Mapping\ReferencedBy;
+use SortDirection;
 use Eyrie\Mapping\LinkedBy;
 use Eyrie\Mapping\NotMapped;
 use Eyrie\Mapping\PrimaryKey;
@@ -92,9 +93,8 @@ class User
      *
      * @var list<Article>
      */
-    #[ReferencedBy(Article::class, 'author')]
+    #[ReferencedBy(Article::class, 'author', orderBy: ['publishedAt' => SortDirection::Descending])]
     #[ORM\OneToMany(orphanRemoval: true)]
-    #[ORM\OrderBy(['publishedAt' => 'DESC'])]
     public private(set) array $articles;
 
     #[ReferencedBy(Profile::class, 'user')]
@@ -176,8 +176,8 @@ class Article extends Content
     #[Unique]
     public private(set) ?Invoice $invoice = null;
 
-    /** @var list<Tag> */
-    #[LinkedBy(Tag::class, table: 'article_tags', targetColumn: 'label_id')]
+    /** @var array<Tag> */
+    #[LinkedBy(Tag::class, table: 'article_tags', targetColumn: 'label_id', orderBy: ['name' => SortDirection::Ascending], indexBy: 'name')]
     #[ORM\ManyToMany(cascade: ['persist'])]
     public private(set) array $tags;
 

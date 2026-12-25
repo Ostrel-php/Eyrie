@@ -1194,12 +1194,30 @@ final class Query implements \IteratorAggregate
             $ids[$i] = implode("\0", $key);
             $keys[$ids[$i]] = $key;
         }
+        Metadata::for($load['owner'])->checkCollection($load['property']);
         $query = new self($this->db, $load['relation']['target']);
         $query->includes = $load['includes'];
         $query->navigations = $this->navigations;
         $children = $query->ownedBy($load['relation'], Metadata::for($load['owner']), array_values($keys), $load['filters']);
+        $index = $load['relation']['indexBy'];
         foreach ($parents as $i => $parent) {
-            Hydrator::assign($parent, $load['property'], $children[$ids[$i]] ?? []);
+            $collection = $children[$ids[$i]] ?? [];
+            if (null !== $index) {
+                $indexed = [];
+                foreach ($collection as $child) {
+                    $key = Hydrator::read($child, $index);
+                    $key = $key instanceof \BackedEnum ? $key->value : $key;
+                    if (!\is_int($key) && !\is_string($key)) {
+                        throw new LogicException("{$load['owner']}::\${$load['property']} is indexed by \${$index}, which holds no int or string");
+                    }
+                    if (isset($indexed[$key])) {
+                        throw new LogicException(\sprintf('%s::$%s is indexed by $%s, and two of its entities have the key %s: make it unique for each %s', $load['owner'], $load['property'], $index, var_export($key, true), $load['owner']));
+                    }
+                    $indexed[$key] = $child;
+                }
+                $collection = $indexed;
+            }
+            Hydrator::assign($parent, $load['property'], $collection);
         }
     }
 
@@ -1250,10 +1268,15 @@ final class Query implements \IteratorAggregate
         $joinParams = $joinsWhereParams = [];
         $from = $this->joins($joins, $joinParams, $where, $joinsWhereParams);
         $params = [...$joinParams, ...$params, ...$joinsWhereParams];
+        $order = [];
+        foreach ($relation['orderBy'] as $property => $descending) {
+            $field = $meta->fields[$property];
+            $order[] = $this->db->dialect->sort('t0."'.$field['column'].'"', [], $descending, $field['nullable'], $params);
+        }
         $sql = \sprintf(
             'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',
             $select, implode(', ', $columns), $meta->table, $link.$from,
-            $owned, $where, implode(', ', SqlTranslator::names('t0', $meta->keyColumns())),
+            $owned, $where, implode(', ', [...$order, ...SqlTranslator::names('t0', $meta->keyColumns())]),
         );
         // the last columns are the owner: kept apart while the rows are streamed to the hydration
         $rows = (function () use ($sql, $params, $columns, &$owners): \Generator {
