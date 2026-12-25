@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - The joins inside a subquery have the condition of the tenant of their entity, as the other joins do (ADR 0028).
 - `orderBy:` and `indexBy:` on `#[ReferencedBy]` and `#[LinkedBy]`: a collection loaded by `include()` follows the order of properties of its entity, and can have the values of one of them as keys, such as the translations of a product by locale (ADR 0031).
 - **Rector:** the rule converting the entities of Doctrine converts `#[ORM\OrderBy]` and `indexBy` into these arguments.
+- **Symfony:** a controller argument typed with an entity receives the one of the route, with `#[MapEntity]` to choose how; `#[UniqueEntity]` checks a value during the validation; the provider `eyrie` of `security.yaml` loads the users. The option `request_database` gives the first two the database of the request, such as the one of a tenant (ADR 0032).
+- **Laravel:** the driver `eyrie` of `config/auth.php` loads the users from an entity, and the rules `Unique` and `Exists` read a property of an entity (ADR 0032).
 
 ### Fixed
 

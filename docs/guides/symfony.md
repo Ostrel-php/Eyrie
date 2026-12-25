@@ -50,6 +50,7 @@ By default, Eyrie connects to the PostgreSQL, [MySQL](mysql.md), MariaDB or [SQL
 eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true: keeps the connection of each php-fpm process
+    request_database: Eyrie\Database             # the database of controller arguments and of UniqueEntity
     paths: ['%kernel.project_dir%/src']          # the entities, and the queries to warm up and lint
     migrations: '%kernel.project_dir%/migrations' # directory of the SQL migrations
     ignored_tables: ['messenger_*']              # default: []
@@ -115,6 +116,113 @@ final readonly class TenantDatabase
 
 `forTenant()` throws `Eyrie\Exception\InvalidArgumentException` when the object is neither an entity nor a value stored as an integer or a text, such as a `Uuid` or a backed enum. Each call returns a new copy, which shares the connection: nothing passes from one request to the next in worker mode.
 
+## Entities in controllers
+
+A controller argument typed with an entity receives the one named by the route. Its primary key is the attribute of the route with the name of the argument, or `id`:
+
+```php
+use App\Entity\Post;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/posts/{id}')]
+public function show(Post $post): Response
+```
+
+`#[MapEntity]` of Eyrie names another attribute, or other properties:
+
+```php
+use Eyrie\Bridge\Symfony\Attribute\MapEntity;
+
+#[Route('/posts/{post_id}/comments/{id}')]
+public function comment(#[MapEntity(id: 'post_id')] Post $post, Comment $comment): Response
+
+#[Route('/blog/{address}')]
+public function read(#[MapEntity(mapping: ['address' => 'slug'])] Post $post): Response
+```
+
+- An entity that is not found gives a 404, whose text in development is the `message:` of `#[MapEntity]`. An argument that can be null, `?Post $post`, receives `null`.
+- The comment above is read by its own primary key: nothing checks that it belongs to the post. Compare them in the controller when it matters.
+- An entity whose primary key has several columns needs a `mapping:`.
+- The relations are not loaded. Query the entity in the controller when it needs [`include()`](relations.md#loading-relations).
+- `#[MapEntity(disabled: true)]` leaves the argument to the other resolvers. A class that is not an entity of Eyrie is always left to them, such as an entity still mapped by Doctrine.
+
+## Unique values
+
+`#[UniqueEntity]` checks, during the [validation][validation], that no other entity has the same value. It needs `symfony/validator`:
+
+```php
+use Eyrie\Bridge\Symfony\Validator\UniqueEntity;
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Unique;
+
+#[Entity(table: 'users')]
+#[UniqueEntity(['email'], message: 'The address {{ value }} is already used.')]
+final class User
+{
+    public private(set) int $id;
+
+    #[Unique]
+    public string $email;
+}
+```
+
+Several properties are unique together: `#[UniqueEntity(['shop', 'slug'], errorPath: 'slug')]`. An entity with a `null` in one of them is valid, unless `ignoreNull: false`. An entity read from the database may keep its own value.
+
+Keep the [`#[Unique]`](migrations.md#describing-the-tables) of the database: two requests can run the check at the same time, before either writes.
+
+## Authentication
+
+The provider `eyrie` loads the users from an entity that implements `UserInterface`, and `PasswordAuthenticatedUserInterface` when it has a password. It needs `symfony/security-bundle`:
+
+```yaml
+# config/packages/security.yaml
+security:
+    password_hashers:
+        App\Entity\User: auto
+    providers:
+        users:
+            eyrie:
+                class: App\Entity\User
+                property: email               # what getUserIdentifier() returns
+                password_property: password   # optional
+```
+
+- With a session, the user is read again on each request, by primary key.
+- `password_property` names the property holding the hash. When the algorithm or its cost changes, Symfony hashes the password again at the next login, and Eyrie writes this column alone. Without it, the previous hash is kept.
+- The provider reads the users of **every tenant**, as the tenant usually comes from the user. `property` must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`. When an address can be used by several tenants, write a [provider of your own][user-provider], which finds the tenant first, such as from the host.
+
+## The database of a request
+
+`#[MapEntity]` and `#[UniqueEntity]` read the `Eyrie\Database` service. An entity with a [`#[Tenant]`](soft-delete-and-tenants.md#tenants) throws there, as the tenant is not chosen. Give them the database of the request, here the one of the `TenantDatabase` [above](#filtering-by-the-current-user):
+
+```yaml
+# config/services.yaml
+services:
+    app.request_database:
+        class: Eyrie\Database
+        factory: ['@App\TenantDatabase', 'get']
+        shared: false   # one for each use: never kept for the next request
+
+# config/packages/eyrie.yaml
+eyrie:
+    request_database: app.request_database
+```
+
+A post of another tenant is then a 404, and an address is unique in its tenant. The [filters](queries.md#filters-for-every-query) of `filtered()` apply in the same way.
+
+## Entities in forms
+
+A `ChoiceType` lists entities, without a type of its own:
+
+```php
+$builder->add('category', ChoiceType::class, [
+    'choices' => $this->db->from(Category::class)->orderBy(fn(Category $c) => $c->name)->toList(),
+    'choice_value' => 'id',
+    'choice_label' => 'name',
+]);
+```
+
 ## Cache and environments
 
 - The translated queries are stored in `var/cache/<env>/eyrie`.
@@ -158,3 +266,5 @@ final readonly class Deployer
 The `Database` service is also available as the public service `eyrie`, an alias of `Eyrie\Database`.
 
 [flex]: https://symfony.com/doc/current/setup/flex.html
+[validation]: https://symfony.com/doc/current/validation.html
+[user-provider]: https://symfony.com/doc/current/security/user_providers.html#creating-a-custom-user-provider

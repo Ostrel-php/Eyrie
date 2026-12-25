@@ -15,13 +15,17 @@ use Eyrie\Bridge\Console\CheckSchemaCommand;
 use Eyrie\Bridge\Console\GenerateMigrationCommand;
 use Eyrie\Bridge\Console\MigrationStatusCommand;
 use Eyrie\Bridge\Console\RunMigrationsCommand;
+use Eyrie\Bridge\Laravel\Auth\EntityUserProvider;
 use Eyrie\Bridge\Laravel\Console\ClearCommand;
 use Eyrie\Bridge\Laravel\Console\WarmCommand;
 use Eyrie\Database;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Schema\Migrations;
+use Illuminate\Auth\AuthManager;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -59,6 +63,16 @@ final class EyrieServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->publishes([__DIR__.'/config/eyrie.php' => $this->app->configPath('eyrie.php')], 'eyrie-config');
+        $this->callAfterResolving('auth', static function (AuthManager $auth): void {
+            $auth->provider('eyrie', static function (Application $app, array $config): EntityUserProvider {
+                $class = $config['model'] ?? null;
+                if (!\is_string($class) || !is_subclass_of($class, Authenticatable::class)) {
+                    throw new InvalidArgumentException('The provider eyrie of config/auth.php needs a model: an entity that implements '.Authenticatable::class);
+                }
+
+                return new EntityUserProvider($app->make(Database::class), $app->make(Hasher::class), $class);
+            });
+        });
         if ($this->app->runningInConsole()) {
             $this->commands([
                 WarmCommand::class, ClearCommand::class,

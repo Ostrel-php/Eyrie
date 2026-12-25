@@ -67,6 +67,7 @@ The keys of `config/packages/eyrie.yaml`. `bin/console config:dump-reference eyr
 |---|---|---|---|
 | `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | Connection URL: see [Connection URLs](#connection-urls). It cannot be empty. |
 | `persistent` | `bool` | `false` | Keeps the connection of a php-fpm process for its next requests: see [Persistent connections](runtimes.md#persistent-connections). |
+| `request_database` | `string` | `Eyrie\Database` | The service giving the database of a request to the controller arguments and to `#[UniqueEntity]`: an `Eyrie\Database` with `shared: false`. See [The database of a request](symfony.md#the-database-of-a-request). |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Where the entities are, for the migrations and the schema check, and where the cache warm-up and `eyrie:lint` search the queries. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Directory of the SQL migrations. It cannot be empty. |
 | `ignored_tables` | `list<string>` | `[]` | See `ignoredTables` above. |

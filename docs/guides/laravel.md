@@ -100,6 +100,89 @@ final readonly class TenantDatabase
 
 Each call returns a new copy, which shares the connection: nothing passes from one request to the next with Octane.
 
+## Entities in routes
+
+Laravel resolves the Eloquent models of a route by itself, not the entities. Tell it how to find one in the `boot()` method of `AppServiceProvider`:
+
+```php
+use App\Entities\Post;
+use Eyrie\Database;
+use Illuminate\Support\Facades\Route;
+
+Route::bind('post', fn(string $id) => app(Database::class)
+    ->from(Post::class)
+    ->where(fn(Post $p) => $p->id === (int) $id)
+    ->first() ?? abort(404));
+
+Route::get('/posts/{post}', fn(Post $post) => $post->title);
+```
+
+For an entity with a [`#[Tenant]`](soft-delete-and-tenants.md#tenants), use the database of the request: `app(TenantDatabase::class)->get()`.
+
+## Validation
+
+The rules `Unique` and `Exists` of Eyrie read a property of an entity, with the messages of the `unique` and `exists` rules of Laravel:
+
+```php
+use Eyrie\Bridge\Laravel\Rules\Exists;
+use Eyrie\Bridge\Laravel\Rules\Unique;
+
+$request->validate([
+    'email' => ['required', 'email', new Unique(User::class, 'email')],
+    'category' => ['required', new Exists(Category::class, 'id')],
+]);
+```
+
+- `ignore:` gives the entity being updated, which may keep its value: `new Unique(User::class, 'email', ignore: $user)`.
+- `db:` gives the database of the request, for a tenant or [filters](queries.md#filters-for-every-query): `new Unique(User::class, 'email', db: $tenantDatabase->get())`. The value is then unique in this tenant.
+- Keep the [`#[Unique]`](migrations.md#describing-the-tables) of the database: two requests can run the rule at the same time, before either writes.
+
+## Authentication
+
+The driver `eyrie` loads the users from an entity:
+
+```php
+// config/auth.php
+'providers' => [
+    'users' => [
+        'driver' => 'eyrie',
+        'model' => App\Entities\User::class,
+    ],
+],
+```
+
+The entity implements `Illuminate\Contracts\Auth\Authenticatable`. Its names are the ones of the properties:
+
+```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Unique;
+use Illuminate\Contracts\Auth\Authenticatable;
+
+#[Entity(table: 'users')]
+final class User implements Authenticatable
+{
+    public private(set) int $id;
+
+    public ?string $rememberToken = null;
+
+    public function __construct(#[Unique] public string $email, public string $password)
+    {
+    }
+
+    public function getAuthIdentifierName(): string { return 'id'; }
+    public function getAuthIdentifier(): int { return $this->id; }
+    public function getAuthPasswordName(): string { return 'password'; }
+    public function getAuthPassword(): string { return $this->password; }
+    public function getRememberTokenName(): string { return 'rememberToken'; }
+    public function getRememberToken(): ?string { return $this->rememberToken; }
+    public function setRememberToken($value): void { $this->rememberToken = $value; }
+}
+```
+
+`Auth::attempt(['email' => $email, 'password' => $password])` finds the user by the properties given, apart from the password. The remember token, and a password hashed again when the configuration changes, are written alone, in their column.
+
+The provider reads the users of **every tenant**, as the tenant usually comes from the user. The address must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`.
+
 ## Cache
 
 - With `APP_DEBUG=true`, a query is translated again when its file changes. Otherwise the cache is trusted.
