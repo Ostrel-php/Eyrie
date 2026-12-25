@@ -122,7 +122,7 @@ $db->from(User::class)
     ->orderBy(fn(User $u) => strtolower($u->email));
 ```
 
-`null` values come first in ascending order and last in descending order, on every database, as in PHP.
+`null` values come last in ascending order and first in descending order, on every database, as on PostgreSQL.
 
 `orderBy()` also takes a `SortDirection`, the enum of PHP 8.6, available on PHP 8.4 and 8.5 through `symfony/polyfill-php86`:
 
@@ -371,13 +371,19 @@ The conditions are added to the queries of the entity, their aggregates, pages a
 - `insert()`, `update()`, `delete()` and `upsert()` of entities, which write the objects given;
 - `reference()`, `call()` and raw SQL.
 
-A query that reads a filtered entity through a relation to one entity, in a condition, a projection, a sort or `include()`, or through `array_any()` on a collection, throws an `Eyrie\Exception\LogicException` when it runs:
+The conditions also reach the filtered entities that a query reads through a relation or a subquery:
 
-```
-This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+- **A collection,** in `array_any()`, `array_all()` and `count()`, and a query on [another entity](#other-entities) in a closure: the hidden rows are neither matched nor counted.
+- **A nullable relation,** such as `?Customer $customer`: a hidden customer reads as `null`, as a missing one would. A condition on it is false, a projection gives `null`, and `include()` gives the property `null`.
+- **A relation that cannot be null,** such as `Customer $customer`: the row that reads through it is left out, as an inner join would do. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` returns no name for the invoices of a hidden customer, and `include(fn(Invoice $i) => $i->customer)` leaves these invoices out. The foreign key itself, `$i->customer->id`, is a column of the invoice: reading it hides nothing.
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith')->toList();
+// WHERE ("t0.customer"."name" = ?) AND (t0."region_id" = ?) AND ("t0.customer"."id" IS NULL OR ("t0.customer"."region_id" = ?))
 ```
 
-The condition cannot be added there yet, and the query would return rows that the filter hides. Query the filtered entity itself, or remove the filter with `unfiltered()`. `#[SoftDelete]` and `#[Tenant]` do not have this limit.
+Give the filter to both entities, as `RegionFilter` does, so that no row refers to a hidden one. The condition of a filter is not filtered itself: when it reads another entity, such as `fn(Customer $c) => $c->country->region === $this->region`, the filters of `Country` are not added to it.
 
 On PostgreSQL, [row-level security](soft-delete-and-tenants.md#what-is-not-filtered) checks a condition in the database itself, for raw SQL and the other clients too.
 

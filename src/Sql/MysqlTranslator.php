@@ -25,9 +25,9 @@ final class MysqlTranslator extends SqlTranslator
 {
     protected const string DOUBLE = 'DOUBLE';
 
-    public function __construct(Metadata|array $root, private readonly Mysql $dialect)
+    public function __construct(Metadata|array $root, private readonly Mysql $dialect, string $alias = 't0', bool $filters = true)
     {
-        parent::__construct($root);
+        parent::__construct($root, $alias, $filters);
     }
 
     /** The letters of format() for DATE_FORMAT(). */

@@ -21,14 +21,18 @@ use Eyrie\Query;
  * Renders compiled parts into SQL and positional parameters. Hot path: keep it minimal.
  *
  * @phpstan-import-type Part from SqlTranslator
+ * @phpstan-import-type Parts from SqlTranslator
  * @phpstan-import-type Source from SqlTranslator
  *
  * @internal
  */
 final readonly class Renderer
 {
-    /** @param \Closure(class-string): (int|string|null) $tenant the tenant of an entity with a #[Tenant], null for all of them */
-    public function __construct(private Dialect $dialect, private ?\Closure $tenant = null)
+    /**
+     * @param \Closure(class-string): (int|string|null)                             $tenant  the tenant of an entity with a #[Tenant], null for all of them
+     * @param \Closure(class-string, string): list<array{0: Parts, 1: list<mixed>}> $filters the conditions of the filters of an entity, in an alias, with their captured values
+     */
+    public function __construct(private Dialect $dialect, private ?\Closure $tenant = null, private ?\Closure $filters = null)
     {
     }
 
@@ -66,6 +70,26 @@ final readonly class Renderer
                     $sql .= $part[1].' = ?';
                     $params[] = $value;
                 }
+                continue;
+            }
+            if ('filter' === $part[0]) {
+                $conditions = null === $this->filters ? [] : ($this->filters)($part[2], $part[1]);
+                foreach ($conditions as $i => [$condition, $values]) {
+                    // a join of a relation that cannot be null: its row exists, unless the one it is joined from is missing
+                    $sql .= 0 === $i ? $part[3].(null === $part[4] ? '' : '('.$part[4].' OR ') : ' AND ';
+                    $this->render($condition, $values, $sql, $params);
+                }
+                $sql .= [] !== $conditions && null !== $part[4] ? ')' : '';
+                continue;
+            }
+            if ('where' === $part[0]) {
+                $where = '';
+                $this->render($part[1], $slots, $where, $params);
+                $sql .= '' === $where ? '' : ' WHERE '.substr($where, \strlen(' AND '));
+                continue;
+            }
+            if ('filtered' === $part[0]) {
+                $this->render(null !== $this->filters && [] !== ($this->filters)($part[2], $part[1]) ? $part[3] : $part[4], $slots, $sql, $params);
                 continue;
             }
             if ('choose' === $part[0]) {

@@ -82,6 +82,15 @@ final class NativeFilterIntegrationTest extends TestCase
         self::assertContains($this->a->id, $params);
     }
 
+    public function testJoinsInsideASubqueryHaveTheConditionOfTheTenant(): void
+    {
+        $query = $this->shopA->from(Shop::class)->where(fn (Shop $s) => $this->shopA->from(Comment::class)->any(static fn (Comment $c) => 'news' === $c->article->slug && $c->shopId === $s->id));
+        [$sql] = $query->toSql();
+
+        self::assertStringContainsString('"s1.article"."shop_id" = ?', $sql);
+        self::assertSame(['A'], array_column($query->toList(), 'name'));
+    }
+
     public function testInsertGivesTheTenant(): void
     {
         $news = $this->shopA->from(Article::class)->where(static fn (Article $a) => 'news' === $a->slug)->first() ?? self::fail();

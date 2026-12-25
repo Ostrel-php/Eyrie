@@ -93,9 +93,9 @@ final class Sqlite implements Dialect
         return \is_bool($result) ? (int) $result : (null === $result || \is_scalar($result) ? $result : throw new LogicException("$name returned a ".get_debug_type($result).', which cannot be used in a query'));
     }
 
-    public function translator(Metadata|array $root): SqlTranslator
+    public function translator(Metadata|array $root, string $alias = 't0', bool $filters = true): SqlTranslator
     {
-        return new SqliteTranslator($root);
+        return new SqliteTranslator($root, $alias, $filters);
     }
 
     public function value(mixed $value, ?string $sqlType = null): mixed

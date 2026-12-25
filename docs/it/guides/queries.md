@@ -123,7 +123,7 @@ $db->from(User::class)
     ->orderBy(fn(User $u) => strtolower($u->email));
 ```
 
-I valori `null` vengono per primi in ordine crescente e per ultimi in ordine decrescente, su ogni database, come in PHP.
+I valori `null` vengono per ultimi in ordine crescente e per primi in ordine decrescente, su ogni database, come su PostgreSQL.
 
 `orderBy()` accetta anche un `SortDirection`, l'enum di PHP 8.6, disponibile su PHP 8.4 e 8.5 tramite `symfony/polyfill-php86`:
 

@@ -96,7 +96,7 @@ Option C, with option A documented for the conditions that are not a matter of s
 
 ### Not in this version
 
-- The condition of a filter in a join or a subquery, instead of the exception: it needs a translation of the closure of the filter in the alias of the join or of the subquery. The native filters of [ADR 0028](0028-native-filters.md) do it for soft delete and tenants, whose condition is a column known from the mapping.
+- The condition of a filter in a join or a subquery, instead of the exception: it needs a translation of the closure of the filter in the alias of the join or of the subquery. The native filters of [ADR 0028](0028-native-filters.md) do it for soft delete and tenants, whose condition is a column known from the mapping. Done in 1.1.0 by [ADR 0030](0030-filters-in-joins-and-subqueries.md).
 - Filters declared with an attribute on the entity: a closure in an attribute needs [PHP 8.5][closures-const], and Eyrie supports 8.4 ([ADR 0002](0002-php-version-strategy.md)).
 - Helping to write the policies of option D in migrations.
 

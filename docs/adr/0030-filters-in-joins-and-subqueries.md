@@ -1,0 +1,60 @@
+# ADR 0030: Filters in joins and subqueries
+
+- **Status:** Accepted
+- **Date:** 2026-12-25
+- **Version:** 1.1.0
+
+## Context
+
+The filters of [ADR 0027](0027-query-filters.md) add their condition to the entity queried and to the collections loaded by `include()`. A query that reads a filtered entity through a relation to one entity (a condition, a projection, a sort, a path or `include()`), or through a subquery (`array_any()`, `array_all()` or `count()` on a collection, a query on another entity), throws a `LogicException`. ADR 0027 chose to throw so that a later version could add the condition without a break: only the queries that throw change.
+
+The native filters of [ADR 0028](0028-native-filters.md) already reach joins and subqueries, because their condition is one column known from the mapping. The condition of a generic filter is a closure, and it changes with each request, while the SQL of the closure that contains the join or the subquery is translated once and cached.
+
+The limit is met as soon as an application filters two related entities, such as the invoices and the customers of a region: "the invoices of the customers named Smith" throws.
+
+Doctrine adds the SQL of its [filters][doctrine-filters] to the `ON` clause of the joins of the entity, and to its own queries: with a `LEFT JOIN`, a hidden entity reads as null; with an inner `JOIN`, the row that refers to it is left out.
+
+## Options
+
+### A. Keep throwing
+
+- **For:** nothing to change.
+- **Against:** the filters stay unusable on related entities, which is where an application needs them.
+
+### B. The condition at run time, in the alias of each join and subquery (chosen)
+
+The translation of a closure keeps a placeholder after each join and in each subquery, with the alias and the entity. When the query runs, the placeholder is replaced with the conditions of the filters of that entity, translated in that alias.
+
+- **For:** the SQL of a database without filters does not change, and the cache stays keyed by the location of the closure. The condition of a filter is still a closure, translated and cached on its own, once for each alias.
+- **Against:** a condition that reads other tables (a relation, a subquery) cannot be written in the `ON` clause of a join, which only sees the tables before it. It needs another form.
+
+### C. Translate the closures again for each set of filters
+
+- **For:** the simplest translation: the conditions are part of the tree.
+- **Against:** the cache would be keyed by the filters of the request, whose values change: one translation for each tenant or region. Against [ADR 0004](0004-query-cache.md).
+
+## Decision
+
+Option B.
+
+1. **Subqueries:** the condition is added to the `WHERE` clause of the subqueries of `array_any()`, `array_all()` and `count()` on a collection, and of the queries on another entity in a closure. A hidden row is neither matched nor counted, as in the collections loaded by `include()`.
+2. **Joins of a nullable relation:** the condition is added to the `ON` clause of the `LEFT JOIN`, as Doctrine does and as the tenant of ADR 0028 is. A hidden entity reads as a missing one: the relation is `null`, as are the values read through it, which the translation already handles as nullable ([ADR 0006](0006-null-semantics.md)).
+3. **Joins of a relation that cannot be null:** the row that reads through the relation is left out, as an inner join would do, which such a relation is. The condition goes to the `WHERE` clause: `(<primary key of the join> IS NULL OR <condition>)`, the primary key being null only when the row it is joined from is itself missing. Reading `null` there would break the type of the relation and the null semantics of the translation: a projection into an object would throw a `TypeError`, a negation would be unknown instead of true, and the databases sort the nulls in different places. This applies to a condition, a projection, a sort, a path and `include()`. The foreign key itself, such as `$o->customer->id`, is a column of the row queried: it needs no join, and hides nothing.
+4. **The form of the condition:** a condition that reads only the columns of its entity, the captured values and the foreign keys compared with an entity (`$i->region === $this->region`) is written in the alias, with no other table. A condition that reads a relation or a subquery is written as `EXISTS (SELECT 1 FROM <table> <alias> ... WHERE <primary key> = <primary key> AND <condition>)`, which the joins and subqueries of the condition can use.
+5. **Joins inside subqueries,** such as `array_any($a->comments, fn(Comment $c) => $c->author->name === $name)`, get the conditions of their entity too, the tenant of ADR 0028 included, which this ADR moves out of its "Not in this version".
+6. **Filters are not applied to filters:** the joins and subqueries of the condition of a filter get the native filters of their entity, not the generic ones. A filter of `User` that reads `Country`, and a filter of `Country` that reads `User`, would otherwise call each other without end.
+7. **Cache:** the condition of a filter is translated once for each alias where it is added, and cached with its location, its purpose and the alias. Their number is bounded by the code.
+
+### Not in this version
+
+- The soft delete of ADR 0028 stays out of the joins: a deleted entity is still read through a many-to-one relation (ADR 0028, point 3).
+- A filter whose condition must be checked on the rows written, as `#[Tenant]` does: the writes of entities stay unfiltered (ADR 0027, point 3).
+
+## Consequences
+
+- The queries that threw now run; nothing else changes for a database without filters, except the tenant now added to the joins inside subqueries, which does not change the results of consistent data.
+- The `LogicException` of ADR 0027 disappears.
+- A query that reads through a relation that cannot be null returns fewer rows when the entity of the relation is hidden: the rows of a query depend on the relations it reads, as with an inner join in SQL. A filter given to both entities, such as a region or a tenant, keeps the data consistent and avoids it.
+- The renderer receives the conditions of the filters from the database, as it receives the tenant.
+
+[doctrine-filters]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/filters.html

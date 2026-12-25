@@ -73,7 +73,7 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | Keyset pagination | **Yes**: `page(20, $cursor)`, next and previous cursors | **Yes**: `CursorPaginator` (3.7) |
 | Pessimistic locks | **Yes**: `forUpdate()`, `forShare()`, `skipLocked`, `noWait` with `LockNotAvailableException` | **With limits**: Read and write locks; `SKIP LOCKED` only in the DBAL QueryBuilder |
 | Optimistic locks | **Yes**: `#[Version]` (integer) | **Yes**: `#[Version]` |
-| Global filters | **With limits**: `filtered()` with a `Filter` closure; a join or subquery on a filtered entity throws | **Yes**: `SQLFilter`, SQL strings added to every query |
+| Global filters | **Yes**: `filtered()` with a `Filter` closure, also in joins and subqueries | **Yes**: `SQLFilter`, SQL strings added to every query |
 | Soft delete | **Yes**: `#[SoftDelete]`: hidden in queries, collections and subqueries, `withDeleted()`, `restore()` | **Extension**: An `SQLFilter`, or the SoftDeleteable extension of Gedmo |
 | Multi-tenancy | **Yes**: `#[Tenant]`, `forTenant()`: queries, joins and writes checked; a forgotten tenant throws | **With limits**: An `SQLFilter` on queries; `persist()` and `flush()` are not checked |
 

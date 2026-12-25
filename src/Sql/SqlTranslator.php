@@ -45,7 +45,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-type Parts list<string|array<mixed>>
  * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
  * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
- * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'tenant', 1: string, 2: class-string}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
+ * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'tenant', 1: string, 2: class-string}|array{0: 'filter', 1: string, 2: class-string, 3: string, 4: ?string}|array{0: 'filtered', 1: string, 2: class-string, 3: Parts, 4: Parts}|array{0: 'where', 1: Parts}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
  * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
@@ -77,11 +77,17 @@ class SqlTranslator
     private array $reached = [];
     /** @var array<string, class-string> the entity of each join, by its SQL */
     private array $joined = [];
+    /** @var array<string, true> the joins of a relation that cannot be null, by their SQL */
+    private array $required = [];
 
-    /** @param Metadata|array<int|string, array{sql: string, type: ?string}> $root the entity received by the closure, or the results() of groupBy() */
-    public function __construct(Metadata|array $root)
+    /**
+     * @param Metadata|array<int|string, array{sql: string, type: ?string}> $root    the entity received by the closure, or the results() of groupBy()
+     * @param string                                                        $alias   the alias of the entity
+     * @param bool                                                          $filters whether the joins and subqueries get the conditions of the filters: not in the condition of a filter itself
+     */
+    public function __construct(Metadata|array $root, string $alias = 't0', private readonly bool $filters = true)
     {
-        $this->scopes = [$root instanceof Metadata ? new Scope($root, 't0') : new Scope(null, 'g', null, $root)];
+        $this->scopes = [$root instanceof Metadata ? new Scope($root, $alias) : new Scope(null, 'g', null, $root)];
     }
 
     /**
@@ -120,7 +126,7 @@ class SqlTranslator
         return $columns;
     }
 
-    /** @return list<class-string> the entities read through a join or a subquery, which filters cannot reach yet */
+    /** @return list<class-string> the entities read through a join or a subquery */
     public function reached(): array
     {
         return array_keys($this->reached);
@@ -130,6 +136,23 @@ class SqlTranslator
     public function joined(): array
     {
         return $this->joined;
+    }
+
+    /** @return list<string> the joins of a relation that cannot be null: the filters of their entity hide the row that reads them */
+    public function required(): array
+    {
+        return array_keys($this->required);
+    }
+
+    /** @param ManyToOneRelation|OneToOneRelation $relation */
+    private function addJoin(Scope $scope, string $alias, string $sql, array $relation): void
+    {
+        $scope->joins[$alias] ??= $sql;
+        $this->reached[$relation['target']] = true;
+        $this->joined[$sql] = $relation['target'];
+        if (!$relation['nullable']) {
+            $this->required[$sql] = true;
+        }
     }
 
     /**
@@ -162,6 +185,46 @@ class SqlTranslator
     public function joins(): array
     {
         return array_values($this->scopes[0]->joins);
+    }
+
+    /**
+     * The joins of a subquery, each with the conditions of the tenant and of the filters of its entity.
+     *
+     * @return array{0: Parts, 1: Parts} the joins, and the conditions to add to the WHERE clause
+     */
+    private function subqueryJoins(Scope $scope): array
+    {
+        $joins = $where = [];
+        foreach ($scope->joins as $alias => $sql) {
+            $class = $this->joined[$sql];
+            $tenant = Metadata::for($class)->tenantColumn();
+            $joins = self::merge($joins, ' '.$sql, null === $tenant ? [] : [' AND ', ['tenant', "$alias.\"$tenant\"", $class]]);
+            if ($this->filters) {
+                $filter = self::filter($alias, $class, ' AND ', isset($this->required[$sql]));
+                isset($this->required[$sql]) ? $where[] = $filter : $joins[] = $filter;
+            }
+        }
+
+        return [$joins, $where];
+    }
+
+    /**
+     * The conditions of the filters of an entity read from an alias, rendered at run time. For a join of a relation that
+     * cannot be null, they go to the WHERE clause, so that a hidden entity hides the row instead of reading as null.
+     *
+     * @param class-string $class
+     *
+     * @return array{0: 'filter', 1: string, 2: class-string, 3: string, 4: ?string}
+     */
+    public static function filter(string $alias, string $class, string $glue, bool $required = false): array
+    {
+        return ['filter', $alias, $class, $glue, $required ? self::names($alias, Metadata::for($class)->keyColumns())[0].' IS NULL' : null];
+    }
+
+    /** The alias of the table of a LEFT JOIN written by join(). */
+    public static function joinAlias(string $join): string
+    {
+        return 1 === preg_match('/^LEFT JOIN "[^"]+" ("[^"]+") ON /', $join, $match) ? $match[1] : throw new LogicException('Not a join of a relation: '.$join);
     }
 
     /**
@@ -628,9 +691,7 @@ class SqlTranslator
                 return ['alias' => $alias, 'meta' => $meta, 'property' => $m->path[$last], 'nullable' => $nullable, 'columns' => $columns];
             }
             [$alias, $sql] = self::join($alias, $meta, $property, $relation);
-            $scope->joins[$alias] ??= $sql;
-            $this->reached[$relation['target']] = true;
-            $this->joined[$sql] = $relation['target'];
+            $this->addJoin($scope, $alias, $sql, $relation);
             $meta = Metadata::for($relation['target']);
         }
 
@@ -675,9 +736,7 @@ class SqlTranslator
         $null = null;
         if ('one-to-one' === $relation['kind']) {
             [$joined, $sql] = self::join($alias, $meta, $property, $relation);
-            $this->scopes[$n->scope]->joins[$joined] ??= $sql;
-            $this->reached[$relation['target']] = true;
-            $this->joined[$sql] = $relation['target'];
+            $this->addJoin($this->scopes[$n->scope], $joined, $sql, $relation);
             $alias = $joined;
             $columns = Metadata::for($relation['target'])->keyColumns();
         } elseif (null === $columns) {
@@ -784,11 +843,10 @@ class SqlTranslator
         }
         $kind = isset($meta->fields[$property]) ? 'field' : $meta->relation($property)['kind'];
         if ('one-to-one' === $kind) {
-            [$alias, $sql] = self::join($alias, $meta, $property, $this->toOne($meta, $property));
-            $scope->joins[$alias] ??= $sql;
-            $this->reached[$meta->relation($property)['target']] = true;
-            $this->joined[$sql] = $meta->relation($property)['target'];
-            $columns = Metadata::for($meta->relation($property)['target'])->keyColumns();
+            $relation = $this->toOne($meta, $property);
+            [$alias, $sql] = self::join($alias, $meta, $property, $relation);
+            $this->addJoin($scope, $alias, $sql, $relation);
+            $columns = Metadata::for($relation['target'])->keyColumns();
         } elseif ('field' !== $kind && 'many-to-one' !== $kind) {
             throw new UntranslatableExpression("{$meta->class}::\${$property} is a collection: use array_any(), array_all() or count()");
         }
@@ -835,10 +893,14 @@ class SqlTranslator
 
         [$key, $join] = self::owner($alias, $relation);
         $native = self::hidden($target, $alias);
-        $table = null !== $link && $scope->linked && [] === $native
-            ? \sprintf('"%s" %s_link', $link['table'], $alias)
-            : \sprintf('"%s" %s%s', $target->table, $alias, $join.implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)));
-        $from = self::merge(\sprintf('FROM %s WHERE %s', $table, self::pairs($key, self::names($owner, $meta->keyColumns()))), [] === $native ? '' : ' AND ', $native);
+        [$joins, $joinsWhere] = $this->subqueryJoins($scope);
+        $table = self::merge(\sprintf('"%s" %s%s', $target->table, $alias, $join), $joins);
+        if (null !== $link && $scope->linked && [] === $native) {
+            // the link table is enough, unless a filter of the entity needs its table
+            $linked = \sprintf('"%s" %s_link', $link['table'], $alias);
+            $table = $this->filters ? [['filtered', $alias, $target->class, $table, [$linked]]] : [$linked];
+        }
+        $from = self::merge('FROM ', $table, ' WHERE '.self::pairs($key, self::names($owner, $meta->keyColumns())), [] === $native ? '' : ' AND ', $native, $this->filters ? [self::filter($alias, $target->class, ' AND ')] : [], $joinsWhere);
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1 ', $from, [] === $predicate ? '' : ' AND ', $predicate, ')'),
@@ -867,7 +929,12 @@ class SqlTranslator
         }
         $value = null === $n->selector ? [] : $this->expression($n->selector->body);
         array_pop($this->scopes);
-        $from = self::merge(\sprintf(' FROM "%s" %s', $scope->meta()->table, $scope->alias), implode('', array_map(static fn (string $join) => ' '.$join, $scope->joins)), $where, ')');
+        [$joins, $joinsWhere] = $this->subqueryJoins($scope);
+        if ($this->filters) {
+            $filters = self::merge([self::filter($scope->alias, $scope->meta()->class, ' AND ')], $joinsWhere);
+            $where = [] === $where ? [['where', $filters]] : self::merge($where, $filters);
+        }
+        $from = self::merge(\sprintf(' FROM "%s" %s', $scope->meta()->table, $scope->alias), $joins, $where, ')');
 
         return match ($n->function) {
             'any' => self::merge('EXISTS (SELECT 1', $from),

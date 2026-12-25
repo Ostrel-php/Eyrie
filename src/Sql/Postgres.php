@@ -28,9 +28,9 @@ final class Postgres implements Dialect
         }
     }
 
-    public function translator(Metadata|array $root): SqlTranslator
+    public function translator(Metadata|array $root, string $alias = 't0', bool $filters = true): SqlTranslator
     {
-        return new SqlTranslator($root);
+        return new SqlTranslator($root, $alias, $filters);
     }
 
     public function value(mixed $value, ?string $sqlType = null): mixed
