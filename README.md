@@ -80,6 +80,8 @@ docker compose run --rm php php bench/compile.php
 make help                   # every target
 ```
 
+To propose a change, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, read [SECURITY.md](SECURITY.md).
+
 ## Documentation
 
 The guides are on the [documentation site][site]. The design documents are in English:

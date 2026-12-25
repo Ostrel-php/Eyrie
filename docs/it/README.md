@@ -1,4 +1,4 @@
-<!-- source_blob: 57ac5d9a8c12 -->
+<!-- source_blob: b8e2a180e4f0 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -80,6 +80,8 @@ PHP_VERSION=8.6 make up test
 docker compose run --rm php php bench/compile.php
 make help                   # every target
 ```
+
+Per proporre una modifica, leggi [CONTRIBUTING.md](../../CONTRIBUTING.md). Per segnalare una vulnerabilità, leggi [SECURITY.md](../../SECURITY.md).
 
 ## Documentazione
 

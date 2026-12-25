@@ -210,8 +210,11 @@ Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibili
 
 - [x] Review of the public API: what stays public, what becomes `@internal` ([ADR 0014](adr/0014-public-api-and-compatibility.md))
 - [x] Review of the guides and of the documentation: rewritten, with the API reference generated from the docblocks ([ADR 0007](adr/0007-documentation.md))
-- [ ] Trial in a real project: the applications written so far are the ones of this repository
-- [ ] The backward compatibility check blocks the CI ([ADR 0014](adr/0014-public-api-and-compatibility.md))
+- [x] Trial in a real application: the same Symfony shop written with Eyrie and with Doctrine ([bench/shop](https://github.com/Ostrel-php/Eyrie/tree/main/bench/shop)), with identical answers on 5.5 million rows, and the published version tried in a new Symfony application before each release
+- [x] `SECURITY.md`, `CONTRIBUTING.md` and `UPGRADE-1.0.md`
+- [x] Flex recipe for 1.0: the comments name the four databases
+- [x] Code coverage measured on the four databases, and the benchmarks run on GitHub Actions
+- [ ] The backward compatibility check blocks the CI, against `v1.0.0` ([ADR 0014](adr/0014-public-api-and-compatibility.md)): in the first commit after the tag
 
 ## Known limits
 
