@@ -19,13 +19,20 @@ use Eyrie\Bridge\Symfony\CacheWarmer\QueryCacheWarmer;
 use Eyrie\Bridge\Symfony\Command\LintCommand;
 use Eyrie\Bridge\Symfony\Profiler\EyrieDataCollector;
 use Eyrie\Bridge\Symfony\Profiler\QueryLog;
+use Eyrie\Bridge\Symfony\Security\EntityUserProvider;
+use Eyrie\Bridge\Symfony\Security\EntityUserProviderFactory;
+use Eyrie\Bridge\Symfony\Validator\UniqueEntityValidator;
+use Eyrie\Bridge\Symfony\ValueResolver\EntityValueResolver;
 use Eyrie\Database;
 use Eyrie\Schema\Migrations;
 use Eyrie\Sql\Dialect;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Symfony\Component\Security\Core\User\UserProviderInterface;
+use Symfony\Component\Validator\Constraint;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
@@ -49,6 +56,11 @@ final class EyrieBundle extends AbstractBundle
                 ->booleanNode('persistent')
                     ->info('Keep the connection of a php-fpm process for its next requests. The database then holds one connection for each process.')
                     ->defaultFalse()
+                ->end()
+                ->scalarNode('request_database')
+                    ->info('Service giving the database of a request to the controller arguments and to UniqueEntity: an Eyrie\\Database with "shared: false", such as the one of a tenant.')
+                    ->defaultValue(Database::class)
+                    ->cannotBeEmpty()
                 ->end()
                 ->arrayNode('paths')
                     ->info('Directories or files holding the entities, and the queries translated into the cache when it is warmed up.')
@@ -79,7 +91,7 @@ final class EyrieBundle extends AbstractBundle
             ->end();
     }
 
-    /** @param array{url: string, persistent: bool, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>, functions: string|null, ignored_functions: list<string>} $config */
+    /** @param array{url: string, persistent: bool, request_database: string, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>, functions: string|null, ignored_functions: list<string>} $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $services = $container->services();
@@ -101,6 +113,18 @@ final class EyrieBundle extends AbstractBundle
             ->args([service_closure('eyrie.connection'), service_closure('eyrie.dialect'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
         $services->alias('eyrie', Database::class)->public();
 
+        $services->set(EntityValueResolver::class)
+            ->args([service_closure($config['request_database'])])
+            ->tag('controller.argument_value_resolver', ['priority' => 110, 'name' => EntityValueResolver::class]); // before the attributes of the request, as Doctrine
+        if (class_exists(Constraint::class)) {
+            $services->set(UniqueEntityValidator::class)
+                ->args([service_closure($config['request_database'])])
+                ->tag('validator.constraint_validator');
+        }
+        if (interface_exists(UserProviderInterface::class)) {
+            $services->set('eyrie.security.user_provider', EntityUserProvider::class)->abstract()->args([service(Database::class)]);
+        }
+
         $services->set(QueryCacheWarmer::class)
             ->args([$config['paths'], $debug, service_closure(Database::class)])
             ->tag('kernel.cache_warmer');
@@ -119,6 +143,14 @@ final class EyrieBundle extends AbstractBundle
             $services->set(EyrieDataCollector::class)
                 ->args([service(QueryLog::class), service(Database::class)])
                 ->tag('data_collector', ['id' => 'eyrie', 'template' => '@Eyrie/collector.html.twig']);
+        }
+    }
+
+    public function build(ContainerBuilder $container): void
+    {
+        $security = $container->hasExtension('security') ? $container->getExtension('security') : null;
+        if ($security instanceof SecurityExtension) {
+            $security->addUserProviderFactory(new EntityUserProviderFactory());
         }
     }
 

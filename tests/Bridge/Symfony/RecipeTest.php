@@ -21,7 +21,7 @@ use Symfony\Component\Yaml\Yaml;
 /** The Flex recipe stays in line with the configuration of the bundle. */
 final class RecipeTest extends TestCase
 {
-    private const string RECIPE = __DIR__.'/../../../recipe/ostrel-php/eyrie/1.0';
+    private const string RECIPE = __DIR__.'/../../../recipe/ostrel-php/eyrie/1.1';
 
     public function testManifestRegistersTheBundle(): void
     {

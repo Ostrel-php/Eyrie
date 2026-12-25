@@ -237,6 +237,11 @@ See [ADR 0031](adr/0031-ordered-and-indexed-collections.md):
 - [x] Indexed collections: `indexBy:`
 - [x] The Rector rule converts `#[ORM\OrderBy]` and `indexBy` of Doctrine
 
+See [ADR 0032](adr/0032-framework-integrations.md):
+
+- [x] Symfony: entities in controller arguments, `#[UniqueEntity]` and the user provider
+- [x] Laravel: the user provider, and the rules `Unique` and `Exists`
+
 Last, once the rest of 1.1 is done:
 
 - [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))

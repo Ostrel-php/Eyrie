@@ -114,8 +114,8 @@
     ]],
     ["Runtimes and tooling", [
       ["FrankenPHP worker mode", "Y", "No per-request state; reconnects after idle or error", "Y", "Measured in bench/shop; entity manager reset per request"],
-      ["Symfony", "Y", "Bundle, Flex recipe, profiler panel, cache warm-up", "Y", "DoctrineBundle, DoctrineMigrationsBundle"],
-      ["Laravel", "Y", "Service provider, Octane-safe", "X", "laravel-doctrine/orm, third party"],
+      ["Symfony", "Y", "Bundle, Flex recipe, profiler panel, cache warm-up, entities in controllers, `UniqueEntity`, user provider", "Y", "DoctrineBundle, DoctrineMigrationsBundle"],
+      ["Laravel", "Y", "Service provider, Octane-safe, user provider, `Unique` and `Exists` rules", "X", "laravel-doctrine/orm, third party"],
       ["PHPStan", "Y", "Extension using the real translator", "X", "phpstan/phpstan-doctrine"],
       ["Migrating between them", "Y", "Rector rule converts Doctrine entities; works on Doctrine's tables", "U", ""],
       ["One interface for every exception", "Y", "`EyrieException`", "U", ""],

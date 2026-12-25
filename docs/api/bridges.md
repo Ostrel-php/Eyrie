@@ -1,6 +1,6 @@
 ---
 title: "Bridges"
-description: "The classes of the integrations: connection URLs, Ostrel and the console commands."
+description: "The classes of the integrations: Symfony, Laravel, connection URLs, Ostrel and the console commands."
 ---
 
 <!-- Generated from the docblocks by `make docs-api`: edit the code, not this page. -->
@@ -231,3 +231,288 @@ Register it with Symfony or Laravel, or in an application of the Symfony console
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$migrations` | `Migrations` |  | the command compares the database with the entities of this object |
+
+## MapEntity
+
+```php
+attribute Eyrie\Bridge\Symfony\Attribute\MapEntity extends \Symfony\Component\HttpKernel\Attribute\ValueResolver
+```
+
+How an entity of a controller argument is found from the attributes of the route. Without it, its primary key is the
+attribute named as the argument, or `id`.
+
+**Applies to:** a property
+
+### Options
+
+```php
+public function __construct(?string $id = null, array $mapping = [], ?string $message = null, bool $disabled = false)
+```
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$id` | `string\|null` | `null` | the attribute of the route holding the primary key, such as `post_id` |
+| `$mapping` | `array<string, string>` | `[]` | properties of the entity by attribute of the route, instead of the primary key: `['slug' => 'slug']` |
+| `$message` | `string\|null` | `null` | the message of the 404 when no entity is found, shown in development |
+| `$disabled` | `bool` | `false` | leaves the argument to the other resolvers |
+
+## UniqueEntity
+
+```php
+attribute Eyrie\Bridge\Symfony\Validator\UniqueEntity extends \Symfony\Component\Validator\Constraint
+```
+
+No other entity has the same values for these properties: `#[UniqueEntity(['email'])]` on the entity. A `#[Unique]` is
+still needed in the database, as two requests can run this check at the same time.
+
+**Applies to:** a class, repeatable
+
+### Options
+
+```php
+public function __construct(array $fields, string $message = 'This value is already used.', ?string $errorPath = null, bool $ignoreNull = true, ?array $groups = null, mixed $payload = null)
+```
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$fields` | `non-empty-list<string>` |  | the properties whose values must be unique together |
+| `$message` | `string` | `'This value is already used.'` | the message of the violation, which can use `{{ value }}` |
+| `$errorPath` | `string\|null` | `null` | the property that receives the violation, the first of $fields by default |
+| `$ignoreNull` | `bool` | `true` | whether an entity with a null in $fields is valid, as for a unique index |
+| `$groups` | `list<string>\|null` | `null` | the validation groups, as for any constraint |
+| `$payload` | `mixed` | `null` | data of the application attached to the constraint |
+
+## EntityUserProvider
+
+```php
+final class Eyrie\Bridge\Symfony\Security\EntityUserProvider implements \Symfony\Component\Security\Core\User\UserProviderInterface, \Symfony\Component\Security\Core\User\PasswordUpgraderInterface
+```
+
+Loads the user of the application from its entity: the provider `eyrie` of `security.yaml`. It reads the users of every
+tenant, since the tenant usually comes from the user.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Database $db, string $class, string $property, ?string $passwordProperty = null)
+```
+
+Created from `security.yaml`, or by a provider of the application that calls this one.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$db` | `Database` |  | read for every tenant |
+| `$class` | `class-string<T>` |  | the entity of the users |
+| `$property` | `string` |  | the property holding their identifier, such as `email` |
+| `$passwordProperty` | `string\|null` | `null` | the property holding the hash of their password, to write a new one when the algorithm changes: null to keep the previous hash |
+
+### loadUserByIdentifier()
+
+```php
+public function loadUserByIdentifier(string $identifier): \Symfony\Component\Security\Core\User\UserInterface
+```
+
+The user with this identifier.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$identifier` | `string` |  | the value of the property, such as an email |
+
+**Throws** `UserNotFoundException`: when no user has it
+
+**Throws** `LogicException`: when several users have it
+
+### refreshUser()
+
+```php
+public function refreshUser(\Symfony\Component\Security\Core\User\UserInterface $user): \Symfony\Component\Security\Core\User\UserInterface
+```
+
+The user of the session, read again by primary key.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$user` | `UserInterface` |  | the user as it was in the session |
+
+**Throws** `UnsupportedUserException`: when it is of another class
+
+**Throws** `UserNotFoundException`: when it was deleted
+
+### supportsClass()
+
+```php
+public function supportsClass(string $class): bool
+```
+
+Whether this provider loads the users of a class.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$class` | `string` |  | the class of a user |
+
+### upgradePassword()
+
+```php
+public function upgradePassword(\Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface $user, string $newHashedPassword): void
+```
+
+Writes a password hashed again, in its column alone. Does nothing without a password property.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$user` | `PasswordAuthenticatedUserInterface` |  | the user, which receives the hash |
+| `$newHashedPassword` | `string` |  | the new hash |
+
+## EntityUserProvider
+
+```php
+final class Eyrie\Bridge\Laravel\Auth\EntityUserProvider implements \Illuminate\Contracts\Auth\UserProvider
+```
+
+Loads the user of the application from its entity: the driver `eyrie` of the providers of `config/auth.php`. The entity
+implements Authenticatable, whose names are the ones of its properties. It reads the users of every tenant, since the
+tenant usually comes from the user.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Database $db, \Illuminate\Contracts\Hashing\Hasher $hasher, string $class)
+```
+
+Created from `config/auth.php`, or by a provider of the application that calls this one.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$db` | `Database` |  | read for every tenant |
+| `$hasher` | `Hasher` |  | the hasher of Laravel, which checks the passwords |
+| `$class` | `class-string<Authenticatable>` |  | the entity of the users |
+
+### retrieveById()
+
+```php
+public function retrieveById($identifier): ?\Illuminate\Contracts\Auth\Authenticatable
+```
+
+The user with this primary key, null when there is none.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$identifier` | `mixed` |  | the value kept in the session |
+
+**Throws** `LogicException`: when the primary key has several columns
+
+### retrieveByToken()
+
+```php
+public function retrieveByToken($identifier, $token): ?\Illuminate\Contracts\Auth\Authenticatable
+```
+
+The user with this primary key and this "remember me" token, null when there is none.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$identifier` | `mixed` |  | the value kept in the cookie |
+| `$token` | `string` |  | the token kept in the cookie |
+
+### updateRememberToken()
+
+```php
+public function updateRememberToken(\Illuminate\Contracts\Auth\Authenticatable $user, $token): void
+```
+
+Writes the "remember me" token of a user, in its column alone.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$user` | `Authenticatable` |  | the user, which receives the token |
+| `$token` | `string` |  | the new token |
+
+### retrieveByCredentials()
+
+```php
+public function retrieveByCredentials(array $credentials): ?\Illuminate\Contracts\Auth\Authenticatable
+```
+
+The user with these values, null when there is none. A null value identifies nobody.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$credentials` | `array<string, mixed>` |  | the values by property, and the password, which is left to validateCredentials() |
+
+**Throws** `InvalidArgumentException`: when a value is a closure
+
+**Throws** `LogicException`: when several users have them
+
+### validateCredentials()
+
+```php
+public function validateCredentials(\Illuminate\Contracts\Auth\Authenticatable $user, array $credentials): bool
+```
+
+Whether the password is the one of the user.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$user` | `Authenticatable` |  | the user found by its credentials |
+| `$credentials` | `array<string, mixed>` |  | the ones given to Auth::attempt(), whose `password` is checked |
+
+### rehashPasswordIfRequired()
+
+```php
+public function rehashPasswordIfRequired(\Illuminate\Contracts\Auth\Authenticatable $user, array $credentials, bool $force = false): void
+```
+
+Writes the password hashed again when the configuration of the hasher changed, in its column alone.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$user` | `Authenticatable` |  | the user, which receives the hash |
+| `$credentials` | `array<string, mixed>` |  | the ones given to Auth::attempt(), with the `password` |
+| `$force` | `bool` | `false` | hashes it again in any case |
+
+## Unique
+
+```php
+final class Eyrie\Bridge\Laravel\Rules\Unique implements \Illuminate\Contracts\Validation\ValidationRule
+```
+
+No entity has this value yet: `'email' => ['required', new Unique(User::class, 'email')]`. The message is the one of the
+rule `unique` of Laravel. A `#[Unique]` is still needed in the database, as two requests can run this check at the same time.
+
+### Constructor
+
+```php
+public function __construct(string $class, string $property, ?object $ignore = null, ?\Eyrie\Database $db = null)
+```
+
+Given to the validator of Laravel, in the rules of an attribute.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$class` | `class-string` |  | the entity |
+| `$property` | `string` |  | the property holding the value |
+| `$ignore` | `object\|null` | `null` | the entity being updated, which may keep its value |
+| `$db` | `Database\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
+
+## Exists
+
+```php
+final class Eyrie\Bridge\Laravel\Rules\Exists implements \Illuminate\Contracts\Validation\ValidationRule
+```
+
+An entity has this value: `'category' => ['required', new Exists(Category::class, 'id')]`. The message is the one of the
+rule `exists` of Laravel.
+
+### Constructor
+
+```php
+public function __construct(string $class, string $property, ?\Eyrie\Database $db = null)
+```
+
+Given to the validator of Laravel, in the rules of an attribute.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$class` | `class-string` |  | the entity |
+| `$property` | `string` |  | the property holding the value |
+| `$db` | `Database\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
