@@ -31,7 +31,7 @@
       ["Keyset pagination", "Y", "`page(20, $cursor)`, next and previous cursors", "Y", "`CursorPaginator` (3.7)"],
       ["Pessimistic locks", "Y", "`forUpdate()`, `forShare()`, `skipLocked`, `noWait` with `LockNotAvailableException`", "L", "Read and write locks; `SKIP LOCKED` only in the DBAL QueryBuilder"],
       ["Optimistic locks", "Y", "`#[Version]` (integer)", "Y", "`#[Version]`"],
-      ["Global filters", "L", "`filtered()` with a `Filter` closure; a join or subquery on a filtered entity throws", "Y", "`SQLFilter`, SQL strings added to every query"],
+      ["Global filters", "Y", "`filtered()` with a `Filter` closure, also in joins and subqueries", "Y", "`SQLFilter`, SQL strings added to every query"],
       ["Soft delete", "Y", "`#[SoftDelete]`: hidden in queries, collections and subqueries, `withDeleted()`, `restore()`", "X", "An `SQLFilter`, or the SoftDeleteable extension of Gedmo"],
       ["Multi-tenancy", "Y", "`#[Tenant]`, `forTenant()`: queries, joins and writes checked; a forgotten tenant throws", "L", "An `SQLFilter` on queries; `persist()` and `flush()` are not checked"]
     ]],

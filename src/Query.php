@@ -36,9 +36,9 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type OneToManyRelation from Metadata
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
- * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, joined: array<string, class-string>, values: list<mixed>}
+ * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>, values: list<mixed>}
  * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<CollectionFilter>}
- * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, offset: int, count: int, id: int}|Collection
+ * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, nullable: bool, offset: int, count: int, id: int}|Collection
  *
  * @implements \IteratorAggregate<int, R>
  */
@@ -71,6 +71,8 @@ final class Query implements \IteratorAggregate
     private ?bool $deleted = false;
     /** @var array<string, class-string> the entity of each join, by its SQL: the tenant is added to it */
     private array $joinClasses = [];
+    /** @var array<string, true> the joins of a relation that cannot be null, by their SQL: a filter of their entity hides the row */
+    private array $requiredJoins = [];
 
     /**
      * Created by Database::from().
@@ -597,18 +599,14 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * Refuses a join or a subquery on a filtered entity: the conditions of filters are only added to the entity queried.
+     * Keeps the entity of each join, whose tenant and filters are added to its ON clause.
      *
-     * @param array{entities?: list<class-string>, joined?: array<string, class-string>, ...} $artifact
+     * @param array{joined?: array<string, class-string>, required?: list<string>, ...} $artifact
      */
     private function reach(array $artifact): void
     {
         $this->joinClasses += $artifact['joined'] ?? [];
-        foreach ($artifact['entities'] ?? [] as $class) {
-            if ([] !== $this->db->conditions($class)) {
-                throw new LogicException(\sprintf('This query on %s reads %s through a relation or a subquery, where its filter cannot be added: query %2$s itself, or remove the filter with unfiltered()', $this->class, $class));
-            }
-        }
+        $this->requiredJoins += array_fill_keys($artifact['required'] ?? [], true);
     }
 
     private function checkLock(): void
@@ -938,9 +936,9 @@ final class Query implements \IteratorAggregate
     /**
      * Translates the where() and orderBy() closures, and collects the joins they need.
      *
-     * @param array<string, true> $joins joins already needed, kept first
+     * @param array<string, bool> $joins joins already needed, kept first: true when the filters of their entity are added to them
      *
-     * @return array{joins: array<string, true>, from: string, where: string, order: string, params: list<mixed>}
+     * @return array{joins: array<string, bool>, from: string, where: string, order: string, params: list<mixed>}
      */
     private function clauses(array $joins = []): array
     {
@@ -951,14 +949,14 @@ final class Query implements \IteratorAggregate
             [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class, siblings: $this->wheres);
             $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
-            $joins += array_fill_keys($artifact['joins'], true);
+            $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
         }
         foreach ($this->db->conditions($this->class) as $condition) {
             $where .= '' === $where ? ' WHERE ' : ' AND ';
-            [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
-            $this->joinClasses += $artifact['joined'] ?? [];
+            [$artifact, $values] = $this->db->compiler->compile($condition, 'filter', $this->class);
+            $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
-            $joins += array_fill_keys($artifact['joins'], true);
+            $joins += array_fill_keys($artifact['joins'], false); // the condition of a filter is not filtered
         }
         $native = SqlTranslator::hidden(Metadata::for($this->class), 't0', $this->deleted);
         if ([] !== $native) {
@@ -976,13 +974,17 @@ final class Query implements \IteratorAggregate
             $own = [];
             $this->db->renderer->render($artifact['parts'], $values, $value, $own);
             $order .= $this->db->dialect->sort($value, $own, \SortDirection::Descending === $direction, $artifact['nullable'] ?? true, $orderParams);
-            $joins += array_fill_keys($artifact['joins'], true);
+            $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
         }
 
-        $joinParams = [];
-        $from = $this->joins($joins, $joinParams);
+        $joinParams = $joinsWhereParams = [];
+        $joinsWhere = '';
+        $from = $this->joins($joins, $joinParams, $joinsWhere, $joinsWhereParams);
+        if ('' !== $joinsWhere) {
+            $where .= '' === $where ? ' WHERE '.substr($joinsWhere, \strlen(' AND ')) : $joinsWhere;
+        }
 
-        return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$joinParams, ...$whereParams, ...$orderParams]];
+        return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$joinParams, ...$whereParams, ...$joinsWhereParams, ...$orderParams]];
     }
 
     /**
@@ -998,7 +1000,7 @@ final class Query implements \IteratorAggregate
         $parts = $translator->predicate($node);
         $nullable = $translator->nullable($node);
 
-        return [['parts' => $parts, 'joins' => $translator->joins(), 'entities' => $translator->reached(), 'joined' => $translator->joined(), 'nullable' => $nullable], $values];
+        return [['parts' => $parts, 'joins' => $translator->joins(), 'entities' => $translator->reached(), 'joined' => $translator->joined(), 'required' => $translator->required(), 'nullable' => $nullable], $values];
     }
 
     /** @return array{0: array{parts: Parts, joins: list<string>, nullable?: bool}, 1: list<mixed>} */
@@ -1013,21 +1015,32 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * The joins, with the condition of the tenant of the entities that have one.
+     * The joins, with the conditions of the tenant and of the filters of their entity. The filters of a relation that cannot
+     * be null go to the WHERE clause.
      *
-     * @param array<string, true> $joins
-     * @param list<mixed>         $params receives the parameters of the conditions
+     * @param array<string, bool> $joins       true when the filters are added
+     * @param list<mixed>         $params      receives the parameters of the joins
+     * @param string              $where       receives the conditions of the WHERE clause, each after ' AND '
+     * @param list<mixed>         $whereParams receives their parameters
      */
-    private function joins(array $joins, array &$params): string
+    private function joins(array $joins, array &$params, string &$where, array &$whereParams): string
     {
         $sql = '';
-        foreach (array_keys($joins) as $join) {
+        foreach ($joins as $join => $filtered) {
             $sql .= ' '.$join;
             $class = $this->joinClasses[$join] ?? null;
-            $column = null === $class ? null : Metadata::for($class)->tenantColumn();
-            if (null !== $class && null !== $column && 1 === preg_match('/^LEFT JOIN "[^"]+" ("[^"]+") ON /', $join, $alias)) {
-                $sql .= ' AND ';
-                $this->db->renderer->render([['tenant', "{$alias[1]}.\"$column\"", $class]], [], $sql, $params);
+            if (null === $class) {
+                continue;
+            }
+            $alias = SqlTranslator::joinAlias($join);
+            $column = Metadata::for($class)->tenantColumn();
+            if (null !== $column) {
+                $this->db->renderer->render([' AND ', ['tenant', "$alias.\"$column\"", $class]], [], $sql, $params);
+            }
+            if ($filtered && isset($this->requiredJoins[$join])) {
+                $this->db->renderer->render([SqlTranslator::filter($alias, $class, ' AND ', true)], [], $where, $whereParams);
+            } elseif ($filtered) {
+                $this->db->renderer->render([SqlTranslator::filter($alias, $class, ' AND ')], [], $sql, $params);
             }
         }
 
@@ -1037,7 +1050,7 @@ final class Query implements \IteratorAggregate
     /**
      * Joins, filter, order and paging, after the FROM clause.
      *
-     * @param array{joins: array<string, true>, from: string, where: string, order: string, params: list<mixed>} $c
+     * @param array{joins: array<string, bool>, from: string, where: string, order: string, params: list<mixed>} $c
      */
     private function tail(array $c): string
     {
@@ -1047,7 +1060,7 @@ final class Query implements \IteratorAggregate
     /**
      * Resolves the include() paths: joins and selects the relations to one entity, plans the collections.
      *
-     * @param array<string, true> $joins
+     * @param array<string, bool> $joins
      *
      * @return array<string, Load> by path
      */
@@ -1065,7 +1078,7 @@ final class Query implements \IteratorAggregate
     /**
      * @param non-empty-list<\Closure> $include
      * @param string                   $alias   where the first closure starts, with its entity and path
-     * @param array<string, true>      $joins
+     * @param array<string, bool>      $joins
      * @param array<string, Load>      $loads
      * @param int                      $columns number of selected columns
      */
@@ -1099,14 +1112,16 @@ final class Query implements \IteratorAggregate
                     ]];
                     continue 2;
                 }
-                $this->reach(['entities' => [$relation['target']]]);
                 [$alias, $join] = SqlTranslator::join($alias, $meta, $property, $relation);
                 $joins[$join] = true;
                 $this->joinClasses[$join] = $relation['target'];
+                if (!$relation['nullable']) {
+                    $this->requiredJoins[$join] = true;
+                }
                 $meta = Metadata::for($relation['target']);
                 if (!isset($loads[$key])) {
                     $select .= ', '.self::columns($alias, $meta);
-                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'offset' => $columns, 'count' => \count($meta->selected()), 'id' => $columns + (int) array_search(array_values($meta->keyColumns())[0], $meta->selected(), true)];
+                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'nullable' => $relation['nullable'], 'offset' => $columns, 'count' => \count($meta->selected()), 'id' => $columns + (int) array_search(array_values($meta->keyColumns())[0], $meta->selected(), true)];
                     $columns += \count($meta->selected());
                 }
                 $path = $key;
@@ -1142,6 +1157,9 @@ final class Query implements \IteratorAggregate
                     continue;
                 }
                 $object = null === $row[$load['id']] ? null : $hydrators[$key](\array_slice($row, $load['offset'], $load['count']));
+                if (null === $object && !$load['nullable'] && null !== $objects[$load['parent']]) {
+                    throw new LogicException(\sprintf('%s::$%s cannot be null, and its %s is missing: its row belongs to another tenant, or its foreign key refers to no row', $objects[$load['parent']]::class, $load['property'], $load['class']));
+                }
                 $objects[$key] = $object;
                 if (null !== $objects[$load['parent']]) {
                     Hydrator::assign($objects[$load['parent']], $load['property'], $object);
@@ -1210,16 +1228,17 @@ final class Query implements \IteratorAggregate
         } else {
             $owned = $this->db->dialect->tuples($columns, SqlTranslator::keyTypes($owner), $keys, $params);
         }
-        foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'joined' => $joined, 'values' => $values]) {
+        foreach ($filters as ['parts' => $parts, 'joins' => $needed, 'joined' => $joined, 'required' => $required, 'values' => $values]) {
             $joins += array_fill_keys($needed, true);
             $this->joinClasses += $joined;
+            $this->requiredJoins += array_fill_keys($required, true);
             $where .= ' AND ';
             $this->db->renderer->render($parts, $values, $where, $params);
         }
         foreach ($this->db->conditions($this->class) as $condition) {
-            [$artifact, $values] = $this->db->compiler->compile($condition, 'where', $this->class);
+            [$artifact, $values] = $this->db->compiler->compile($condition, 'filter', $this->class);
             $this->joinClasses += $artifact['joined'] ?? [];
-            $joins += array_fill_keys($artifact['joins'], true);
+            $joins += array_fill_keys($artifact['joins'], false);
             $where .= ' AND ';
             $this->db->renderer->render($artifact['parts'], $values, $where, $params);
         }
@@ -1228,9 +1247,9 @@ final class Query implements \IteratorAggregate
             $where .= ' AND ';
             $this->db->renderer->render($native, [], $where, $params);
         }
-        $joinParams = [];
-        $from = $this->joins($joins, $joinParams);
-        $params = [...$joinParams, ...$params];
+        $joinParams = $joinsWhereParams = [];
+        $from = $this->joins($joins, $joinParams, $where, $joinsWhereParams);
+        $params = [...$joinParams, ...$params, ...$joinsWhereParams];
         $sql = \sprintf(
             'SELECT %s, %s FROM "%s" t0%s WHERE %s%s ORDER BY %s',
             $select, implode(', ', $columns), $meta->table, $link.$from,

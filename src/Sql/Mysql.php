@@ -94,9 +94,9 @@ class Mysql implements Dialect
         }
     }
 
-    public function translator(Metadata|array $root): SqlTranslator
+    public function translator(Metadata|array $root, string $alias = 't0', bool $filters = true): SqlTranslator
     {
-        return new MysqlTranslator($root, $this);
+        return new MysqlTranslator($root, $this, $alias, $filters);
     }
 
     /**

@@ -32,8 +32,12 @@ interface Dialect
      */
     public function connect(\PDO $pdo, bool $opened): void;
 
-    /** @param Metadata|Results $root what the closure receives */
-    public function translator(Metadata|array $root): SqlTranslator;
+    /**
+     * @param Metadata|Results $root    what the closure receives
+     * @param string           $alias   the alias of the entity received
+     * @param bool             $filters false for the condition of a filter, whose joins and subqueries are not filtered
+     */
+    public function translator(Metadata|array $root, string $alias = 't0', bool $filters = true): SqlTranslator;
 
     /**
      * A value of PHP as a parameter.

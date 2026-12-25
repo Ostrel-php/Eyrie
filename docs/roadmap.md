@@ -224,7 +224,14 @@ Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibili
 - Two separate queries on the same line, when their closures have the same operator, parameters and variables: PHP only tells the line of a closure. PHPStan reports them, PHP-CS-Fixer and Rector separate them ([ADR 0020](adr/0020-code-tools.md))
 - Computations with `null` give `null`, as in SQL, where PHP reads it as `0` or an empty string ([ADR 0006](adr/0006-null-semantics.md))
 
-## Version 1.1.0: document mapper
+## Version 1.1.0
+
+See [ADR 0030](adr/0030-filters-in-joins-and-subqueries.md):
+
+- [x] The filters of `filtered()` in the joins and subqueries that read a filtered entity, instead of an exception
+- [x] The tenant in the joins inside subqueries
+
+Last, once the rest of 1.1 is done:
 
 - [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))
 

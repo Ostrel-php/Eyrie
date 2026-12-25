@@ -70,8 +70,8 @@ public function filtered(\Eyrie\Filter ...$filters): self
 
 A copy whose queries also match the conditions of the filters, such as the region of the request:
 `$db->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this database is
-unchanged. A query that reads a filtered entity through a relation or a subquery throws, as the condition cannot be
-added there. The writes of entities, the set-based writes and raw SQL are not filtered.
+unchanged. The conditions are also added to the joins and subqueries that read a filtered entity. The writes of
+entities and raw SQL are not filtered.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|

@@ -77,7 +77,7 @@ Option B.
 
 ### Not in this version
 
-- The tenant in the `ON` clause of a join made inside a subquery, such as `array_any($a->comments, fn(Comment $c) => $c->author->name === ...)`: the subquery has the condition of its own entity, and the related row has the same tenant when the data is consistent.
+- The tenant in the `ON` clause of a join made inside a subquery, such as `array_any($a->comments, fn(Comment $c) => $c->author->name === ...)`: the subquery has the condition of its own entity, and the related row has the same tenant when the data is consistent. Done in 1.1.0 by [ADR 0030](0030-filters-in-joins-and-subqueries.md).
 - A soft delete stored as a boolean, or a status.
 - Several tenant properties on one entity, or tenants of different types.
 - Purging the rows deleted for a given time.

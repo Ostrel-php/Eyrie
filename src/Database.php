@@ -31,11 +31,13 @@ use Eyrie\Sql\Mysql;
 use Eyrie\Sql\Postgres;
 use Eyrie\Sql\Renderer;
 use Eyrie\Sql\Sqlite;
+use Eyrie\Sql\SqlTranslator;
 
 /**
  * Entry point. Holds no state tied to an HTTP request: can be created once per worker.
  *
  * @phpstan-import-type ManyToManyRelation from Metadata
+ * @phpstan-import-type Parts from SqlTranslator
  */
 final class Database
 {
@@ -102,7 +104,7 @@ final class Database
             $this->dialect->connect($pdo, opened: false);
         }
         $this->compiler = new LambdaCompiler($cacheDir, $autoReload, $this->dialect);
-        $this->renderer = new Renderer($this->dialect, $this->tenantValue(...));
+        $this->renderer = new Renderer($this->dialect, $this->tenantValue(...), $this->filterConditions(...));
         $this->persister = new Persister($this);
     }
 
@@ -154,8 +156,8 @@ final class Database
     /**
      * A copy whose queries also match the conditions of the filters, such as the region of the request:
      * `$db->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this database is
-     * unchanged. A query that reads a filtered entity through a relation or a subquery throws, as the condition cannot be
-     * added there. The writes of entities, the set-based writes and raw SQL are not filtered.
+     * unchanged. The conditions are also added to the joins and subqueries that read a filtered entity. The writes of
+     * entities and raw SQL are not filtered.
      *
      * @param Filter ...$filters each gives the condition of the entities it names
      */
@@ -235,7 +237,7 @@ final class Database
     private function copy(): self
     {
         $db = clone $this;
-        $db->renderer = new Renderer($db->dialect, $db->tenantValue(...));
+        $db->renderer = new Renderer($db->dialect, $db->tenantValue(...), $db->filterConditions(...));
         $db->persister = new Persister($db);
 
         return $db;
@@ -258,6 +260,40 @@ final class Database
             if (null !== $condition) {
                 $conditions[] = $condition;
             }
+        }
+
+        return $conditions;
+    }
+
+    /**
+     * The conditions of the filters of an entity read through a join or a subquery, in its alias: see Renderer.
+     *
+     * @param class-string $class
+     *
+     * @return list<array{0: Parts, 1: list<mixed>}> the SQL of each condition, and its captured values
+     *
+     * @internal
+     */
+    public function filterConditions(string $class, string $alias): array
+    {
+        $conditions = [];
+        foreach ($this->conditions($class) as $condition) {
+            [$artifact, $values] = $this->compiler->compile($condition, 'filter', $class, alias: $alias);
+            if ([] !== $artifact['joins'] || [] !== ($artifact['entities'] ?? [])) {
+                // a table of its own: the ON clause of a join only sees the tables before it, and its subqueries keep their aliases
+                $own = '"'.trim($alias, '"').'.f"';
+                [$artifact, $values] = $this->compiler->compile($condition, 'filter', $class, alias: $own);
+                $meta = Metadata::for($class);
+                $joins = [];
+                foreach ($artifact['joins'] as $join) {
+                    $joined = $artifact['joined'][$join] ?? null;
+                    $tenant = null === $joined ? null : Metadata::for($joined)->tenantColumn();
+                    $joins = SqlTranslator::merge($joins, ' '.$join, null === $joined || null === $tenant ? [] : [' AND ', ['tenant', SqlTranslator::joinAlias($join).".\"$tenant\"", $joined]]);
+                }
+                $key = array_map(static fn (string $own, string $theirs) => "$own = $theirs", SqlTranslator::names($own, $meta->keyColumns()), SqlTranslator::names($alias, $meta->keyColumns()));
+                $artifact['parts'] = SqlTranslator::merge(\sprintf('EXISTS (SELECT 1 FROM "%s" %s', $meta->table, $own), $joins, ' WHERE '.implode(' AND ', $key).' AND (', $artifact['parts'], '))');
+            }
+            $conditions[] = [$artifact['parts'], $values];
         }
 
         return $conditions;

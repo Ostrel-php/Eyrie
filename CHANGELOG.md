@@ -4,6 +4,15 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [Unreleased]
 
+### Added
+
+- The filters of `filtered()` reach the entities read through a relation or a subquery, which threw a `LogicException`: their condition is added to the subqueries of a collection or of another entity, to the `ON` clause of the join of a nullable relation, whose entity then reads as `null`, and to the `WHERE` clause for a relation that cannot be null, whose hidden entity leaves out the row that reads it (ADR 0030).
+- The joins inside a subquery have the condition of the tenant of their entity, as the other joins do (ADR 0028).
+
+### Fixed
+
+- **Documentation:** `orderBy()` sorts the `null` values last in ascending order, on every database, as on PostgreSQL: the guide said the opposite.
+
 ## [1.0.0] - 2026-12-25
 
 The public API is frozen: see [UPGRADE-1.0.md](https://github.com/Ostrel-php/Eyrie/blob/main/UPGRADE-1.0.md) to come from 0.12.
