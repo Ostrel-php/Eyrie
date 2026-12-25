@@ -13,12 +13,15 @@ namespace Eyrie\Tests;
 use Eyrie\Database;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Metadata;
+use Eyrie\Schema\EntitySchema;
+use Eyrie\Tests\Fixtures\Collections\Length;
 use Eyrie\Tests\Fixtures\Collections\Mood;
 use Eyrie\Tests\Fixtures\Collections\Playlist;
 use Eyrie\Tests\Fixtures\Collections\Track;
 use Eyrie\Tests\Fixtures\Collections\TrackKind;
 use Eyrie\Tests\Fixtures\CollectionsInvalid\Album;
 use Eyrie\Tests\Fixtures\CollectionsInvalid\Single;
+use Eyrie\Tests\Fixtures\CollectionsInvalid\Unsorted;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** orderBy and indexBy of #[ReferencedBy] and #[LinkedBy] (ADR 0031). Each test runs in a transaction rolled back afterwards. */
@@ -34,10 +37,10 @@ final class CollectionIntegrationTest extends TestCase
         $mix = new Playlist('mix');
         $this->database->insert($mix, new Playlist('empty'));
         $this->database->insert(
-            new Track($mix, 3, 'Gamma', 'c', TrackKind::Song, 'rock'),
-            new Track($mix, 1, 'Alpha', 'a', TrackKind::Podcast),
-            new Track($mix, 2, 'Beta', 'b', TrackKind::Song, 'jazz'),
-            new Track($mix, 4, 'Delta', 'd', TrackKind::Song, 'rock'),
+            new Track($mix, 3, 'Gamma', 'c', TrackKind::Song, 'rock', new Length(300)),
+            new Track($mix, 1, 'Alpha', 'a', TrackKind::Podcast, length: new Length(180)),
+            new Track($mix, 2, 'Beta', 'b', TrackKind::Song, 'jazz', new Length(120)),
+            new Track($mix, 4, 'Delta', 'd', TrackKind::Song, 'rock', new Length(60)),
         );
         $this->database->insert($calm = new Mood('calm'), $loud = new Mood('loud'), $happy = new Mood('happy'));
         $this->database->link($mix, static fn (Playlist $p) => $p->moods, $calm, $loud, $happy);
@@ -48,6 +51,7 @@ final class CollectionIntegrationTest extends TestCase
         if (isset($this->database) && $this->database->pdo->inTransaction()) {
             $this->database->pdo->rollBack();
         }
+        unset($this->database); // closes the connection: PHPUnit keeps the test
     }
 
     public function testACollectionFollowsItsOrder(): void
@@ -100,6 +104,42 @@ final class CollectionIntegrationTest extends TestCase
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage(Playlist::class.'::$byKind is indexed by $kind, and two of its entities have the key \'song\'');
         $this->playlist(static fn (Playlist $p) => $p->byKind);
+    }
+
+    public function testThePrimaryKeyFollowsTheOrder(): void
+    {
+        $this->database->from(Track::class)->update(static fn (Track $t) => ['position' => 0]);
+
+        self::assertSame(['Gamma', 'Alpha', 'Beta', 'Delta'], array_column($this->playlist(static fn (Playlist $p) => $p->tracks)->tracks, 'title'), 'the order of insertion');
+    }
+
+    public function testPropertiesOfAValueObject(): void
+    {
+        $mix = $this->playlist(static fn (Playlist $p) => $p->byLength);
+        self::assertSame(['Delta', 'Beta', 'Alpha', 'Gamma'], array_column($mix->byLength, 'title'));
+        self::assertSame([300, 180, 120, 60], array_keys($this->playlist(static fn (Playlist $p) => $p->bySeconds)->bySeconds));
+    }
+
+    public function testNullsComeLastInAscendingOrder(): void
+    {
+        self::assertSame(['Beta', 'Gamma', 'Delta', 'Alpha'], array_column($this->playlist(static fn (Playlist $p) => $p->byGenreAscending)->byGenreAscending, 'title'));
+    }
+
+    public function testAWrongOrderIsReportedBeforeAnyRowIsRead(): void
+    {
+        $errors = $this->database->warm([__DIR__.'/Fixtures/CollectionsInvalid/queries.php'])['errors'];
+        self::assertCount(1, $errors);
+        self::assertStringContainsString(Album::class.'::$byUnknown is ordered by '.Track::class.'::$rank', $errors[0]);
+
+        $this->expectException(MappingException::class);
+        EntitySchema::fromPaths([__DIR__.'/Fixtures/CollectionsInvalid/Album.php']);
+    }
+
+    public function testADirectionIsASortDirection(): void
+    {
+        $this->expectException(MappingException::class);
+        $this->expectExceptionMessage(Unsorted::class.'::$tracks: orderBy gives a \SortDirection to each property');
+        Metadata::for(Unsorted::class);
     }
 
     public function testQueriesReadAnIndexedCollection(): void

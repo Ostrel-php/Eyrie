@@ -27,6 +27,18 @@ final class Playlist
     #[ReferencedBy(Track::class, 'playlist', orderBy: ['genre' => \SortDirection::Descending, 'title' => \SortDirection::Ascending])]
     public array $byGenre;
 
+    /** @var list<Track> */
+    #[ReferencedBy(Track::class, 'playlist', orderBy: ['genre' => \SortDirection::Ascending])]
+    public array $byGenreAscending;
+
+    /** @var list<Track> */
+    #[ReferencedBy(Track::class, 'playlist', orderBy: ['length.seconds' => \SortDirection::Ascending])]
+    public array $byLength;
+
+    /** @var array<int, Track> */
+    #[ReferencedBy(Track::class, 'playlist', indexBy: 'length.seconds')]
+    public array $bySeconds;
+
     /** @var array<string, Track> */
     #[ReferencedBy(Track::class, 'playlist', indexBy: 'code')]
     public array $byCode;

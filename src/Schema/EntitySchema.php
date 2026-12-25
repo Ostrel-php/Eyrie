@@ -85,7 +85,8 @@ final class EntitySchema
                 throw new MappingException("Two entities are mapped to the table {$meta->table}: $class is the second one");
             }
             $this->tables[$meta->table] = $this->table($meta);
-            foreach ($meta->relations as $relation) {
+            foreach ($meta->relations as $property => $relation) {
+                $meta->checkCollection($property);
                 if ('many-to-many' === $relation['kind']) {
                     $links[$relation['table']] ??= [$meta, $relation];
                 } elseif ('one-to-one' === $relation['kind']) {

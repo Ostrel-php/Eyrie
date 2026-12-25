@@ -259,3 +259,51 @@ class Card extends Payment
     #[ORM\Column]
     private string $number;
 }
+
+#[ORM\Entity]
+class Shelf
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    /** @var Collection<int, Book> */
+    #[ORM\OneToMany(targetEntity: Book::class, mappedBy: 'shelf', indexBy: 'isbn')]
+    #[ORM\OrderBy(['isbn' => \SortDirection::Descending])]
+    private Collection $byIsbn;
+
+    /** @var Collection<int, Book> */
+    #[ORM\OneToMany(targetEntity: Book::class, mappedBy: 'shelf', indexBy: 'state')]
+    private Collection $byState;
+
+    /** @var Collection<int, Book> */
+    #[ORM\OneToMany(targetEntity: Book::class, mappedBy: 'shelf', indexBy: 'subtitle')]
+    #[ORM\OrderBy(['isbn' => 'ASC', 'author' => 'ASC'])]
+    private Collection $refused;
+}
+
+#[ORM\Entity]
+class Book
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\ManyToOne(inversedBy: 'byIsbn')]
+    #[ORM\JoinColumn(nullable: false)]
+    private ?Shelf $shelf = null;
+
+    #[ORM\ManyToOne]
+    private ?User $author = null;
+
+    #[ORM\Column]
+    private ?string $isbn = null;
+
+    #[ORM\Column]
+    private Status $state;
+
+    #[ORM\Column(nullable: true)]
+    private ?string $subtitle = null;
+}

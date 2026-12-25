@@ -176,7 +176,7 @@ class Article extends Content
     #[Unique]
     public private(set) ?Invoice $invoice = null;
 
-    /** @var array<Tag> */
+    /** @var array<string, Tag> */
     #[LinkedBy(Tag::class, table: 'article_tags', targetColumn: 'label_id', orderBy: ['name' => SortDirection::Ascending], indexBy: 'name')]
     #[ORM\ManyToMany(cascade: ['persist'])]
     public private(set) array $tags;
@@ -251,4 +251,40 @@ class Card extends Payment
 {
     #[ORM\Column]
     private string $number;
+}
+
+#[\Eyrie\Mapping\Entity]
+class Shelf
+{
+    public private(set) int $id;
+
+    /** @var array<string, Book> */
+    #[ReferencedBy(Book::class, 'shelf', orderBy: ['isbn' => SortDirection::Descending], indexBy: 'isbn')]
+    public private(set) array $byIsbn;
+
+    /** @var array<string, Book> */
+    #[ReferencedBy(Book::class, 'shelf', indexBy: 'state')]
+    public private(set) array $byState;
+
+    /** @var list<Book> */
+    #[ReferencedBy(Book::class, 'shelf')]
+    #[ORM\OneToMany(indexBy: 'subtitle')]
+    #[ORM\OrderBy(['isbn' => 'ASC', 'author' => 'ASC'])]
+    public private(set) array $refused;
+}
+
+#[\Eyrie\Mapping\Entity]
+class Book
+{
+    public private(set) int $id;
+
+    public private(set) Shelf $shelf;
+
+    public private(set) ?User $author = null;
+
+    public private(set) string $isbn;
+
+    public private(set) Status $state;
+
+    public private(set) ?string $subtitle = null;
 }
