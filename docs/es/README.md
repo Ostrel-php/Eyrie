@@ -1,4 +1,4 @@
-<!-- source_blob: b8e2a180e4f0 -->
+<!-- source_blob: ae832d55c54d -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -21,7 +21,7 @@
 
 Eyrie es un ORM para PHP inspirado en LINQ to Entities: las consultas son closures de PHP simples, comprobadas por tu IDE y por el análisis estático, y traducidas a SQL. Forma parte del ecosistema [Ostrel][ostrel].
 
-> **Estado:** Eyrie está en sus versiones 0.x. Se puede usar, pero su API puede cambiar entre dos versiones menores: lee el [registro de cambios][changelog] antes de actualizar.
+> **Estado:** Eyrie sigue el versionado semántico desde la 1.0: una versión menor o de corrección no rompe la API pública. ¿Vienes de la 0.12? Lee [UPGRADE-1.0.md](../../UPGRADE-1.0.md).
 
 ## ¿Por qué Eyrie?
 

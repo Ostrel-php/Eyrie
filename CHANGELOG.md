@@ -1,8 +1,10 @@
 # Changelog
 
-The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Before 1.0, a minor version may break the public API ([ADR 0014][adr-0014]).
+The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [Semantic Versioning][semver]. Since 1.0, a minor or patch version does not break the public API; before 1.0, a minor version could ([ADR 0014][adr-0014]).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-25
+
+The public API is frozen: see [UPGRADE-1.0.md](UPGRADE-1.0.md) to come from 0.12.
 
 ### Added
 
@@ -269,6 +271,7 @@ First version.
 - **Ostrel:** `QueryPaginator` and `QueryFilter` for the lists of an Ostrel API (ADR 0013).
 - PHP 8.4, 8.5 and 8.6 on php-fpm, FrankenPHP and FrankenPHP worker mode (ADR 0002, ADR 0005).
 
+[1.0.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.0.0
 [0.12.2]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.12.2
 [0.11.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.10.0

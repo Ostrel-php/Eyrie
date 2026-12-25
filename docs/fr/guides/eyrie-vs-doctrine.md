@@ -1,7 +1,7 @@
 ---
 title: Eyrie face à Doctrine
 description: Ce que propose chaque ORM, fonctionnalité par fonctionnalité, avec les différences mesurées.
-source_blob: d3e8ff0f0b64
+source_blob: b6a4701547b9
 ---
 
 Eyrie et Doctrine ORM mappent tous deux des objets PHP sur des tables, avec des conceptions différentes. Eyrie écrit les requêtes sous forme de closures PHP, écrit de manière explicite et versionne les procédures stockées, les fonctions et les triggers avec le schéma. Doctrine apporte une unit of work, l'héritage, des événements, davantage de bases de données et une API 3.x stable. Cette page les compare pour vous aider à choisir ; [Venir de Doctrine](doctrine.md) montre comment convertir une application.
@@ -186,7 +186,7 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | PHPStan | **Oui** : extension utilisant le vrai traducteur | **Extension** : phpstan/phpstan-doctrine |
 | Migrer de l'un à l'autre | **Oui** : une règle Rector convertit les entités Doctrine ; fonctionne sur les tables de Doctrine | **Non vérifié** |
 | Une interface pour toutes les exceptions | **Oui** : `EyrieException` | **Non vérifié** |
-| Stabilité de l'API | **Avec limites** : 0.x : une version mineure peut casser l'API ; la 1.0 la fige | **Oui** : 3.x, versionnage sémantique |
+| Stabilité de l'API | **Oui** : 1.x : versionnage sémantique depuis la 1.0, dépréciations avant les suppressions | **Oui** : 3.x, versionnage sémantique |
 | Licence | **Oui** : MPL-2.0 | **Oui** : MIT |
 
 [benchmark]: https://github.com/Ostrel-php/Eyrie/blob/main/docs/benchmark.md

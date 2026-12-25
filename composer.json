@@ -40,7 +40,7 @@
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": {
-        "branch-alias": { "dev-main": "0.11.x-dev" },
+        "branch-alias": { "dev-main": "1.x-dev" },
         "laravel": { "providers": ["Eyrie\\Bridge\\Laravel\\EyrieServiceProvider"] },
         "phpstan": { "includes": ["extension.neon"] }
     },

@@ -1,13 +1,13 @@
 ---
 title: Primeros pasos
 description: Instala Eyrie, mapea una entidad, crea su tabla, inserta una fila y escribe una primera consulta.
-source_blob: 63df69edcca4
+source_blob: 108b337e1cbe
 ---
 
 Esta página construye un pequeño proyecto desde cero: instala Eyrie, mapea una clase a una tabla, crea la tabla, inserta una fila y después la consulta. Si se siguen en orden, cada paso funciona tal como está escrito. Los ejemplos usan PostgreSQL; las guías de [MySQL](guides/mysql.md) y [SQLite](guides/sqlite.md) indican las diferencias de las otras bases de datos.
 
-:::caution
-Eyrie está en sus versiones 0.x: su API puede cambiar entre dos versiones menores. Lee el registro de cambios antes de actualizar.
+:::note
+Eyrie sigue el versionado semántico desde la 1.0: una versión menor o de corrección no rompe la API pública. Si vienes de la 0.12, lee la [guía de actualización](guides/upgrading.md).
 :::
 
 ## Requisitos

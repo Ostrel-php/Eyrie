@@ -5,8 +5,8 @@ description: Install Eyrie, map an entity, create its table, insert a row and wr
 
 This page builds a small project from scratch: it installs Eyrie, maps a class to a table, creates the table, inserts a row, then queries it. Followed in order, each step works as written. The examples use PostgreSQL; the [MySQL](guides/mysql.md) and [SQLite](guides/sqlite.md) guides give the differences of the other databases.
 
-:::caution
-Eyrie is in its 0.x versions: its API may change between two minor versions. Read the changelog before upgrading.
+:::note
+Eyrie follows Semantic Versioning since 1.0: a minor or patch version does not break the public API. Coming from 0.12, read the [upgrading guide](guides/upgrading.md).
 :::
 
 ## Requirements

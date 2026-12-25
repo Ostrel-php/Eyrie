@@ -185,7 +185,7 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | PHPStan | **Yes**: Extension using the real translator | **Extension**: phpstan/phpstan-doctrine |
 | Migrating between them | **Yes**: Rector rule converts Doctrine entities; works on Doctrine's tables | **Not checked** |
 | One interface for every exception | **Yes**: `EyrieException` | **Not checked** |
-| API stability | **With limits**: 0.x: a minor version may break the API; 1.0 freezes it | **Yes**: 3.x, semantic versioning |
+| API stability | **Yes**: 1.x: semantic versioning since 1.0, deprecations before removals | **Yes**: 3.x, semantic versioning |
 | License | **Yes**: MPL-2.0 | **Yes**: MIT |
 
 [benchmark]: https://github.com/Ostrel-php/Eyrie/blob/main/docs/benchmark.md

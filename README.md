@@ -20,7 +20,7 @@
 
 Eyrie is an ORM for PHP in the spirit of LINQ to Entities: queries are plain PHP closures, checked by your IDE and static analysis, and translated to SQL. It is part of the [Ostrel][ostrel] ecosystem.
 
-> **Status:** Eyrie is in its 0.x versions. It is usable, but its API may change between two minor versions: read the [changelog][changelog] before upgrading.
+> **Status:** Eyrie follows Semantic Versioning since 1.0: a minor or patch version does not break the public API. Coming from 0.12? Read [UPGRADE-1.0.md](UPGRADE-1.0.md).
 
 ## Why Eyrie?
 

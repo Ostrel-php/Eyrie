@@ -1,13 +1,13 @@
 ---
 title: Per iniziare
 description: Installa Eyrie, mappa un'entità, crea la sua tabella, inserisci una riga e scrivi una prima query.
-source_blob: 63df69edcca4
+source_blob: 108b337e1cbe
 ---
 
 Questa pagina costruisce un piccolo progetto da zero: installa Eyrie, mappa una classe su una tabella, crea la tabella, inserisce una riga, poi la interroga. Seguiti nell'ordine, tutti i passaggi funzionano così come sono scritti. Gli esempi usano PostgreSQL; le guide [MySQL](guides/mysql.md) e [SQLite](guides/sqlite.md) indicano le differenze degli altri database.
 
-:::caution
-Eyrie è nelle sue versioni 0.x: la sua API può cambiare tra due versioni minori. Leggi il changelog prima di aggiornare.
+:::note
+Eyrie segue il versionamento semantico dalla 1.0: una versione minore o di correzione non rompe l'API pubblica. Se vieni dalla 0.12, leggi la [guida all'aggiornamento](guides/upgrading.md).
 :::
 
 ## Requisiti

@@ -18,14 +18,14 @@ This page tells what to do after updating Eyrie, and lists the changes that may 
 
 The public API is what the documentation describes, listed in [ADR 0014][adr-0014]. The classes and methods marked `@internal` are not part of it, nor the generated SQL, the content of the cache directory, the profiler panel and the error messages.
 
-- **Before 1.0,** a minor version, such as 0.13, may break the public API. Each break is listed in the changelog under "Changed" or "Removed".
+- **Before 1.0,** a minor version could break the public API. Each break is listed in the changelog under "Changed" or "Removed".
 - **From 1.0,** a minor or patch version breaks nothing. A feature is deprecated for at least one minor version before it is removed in a major version, and each major version comes with an `UPGRADE-x.0.md` file.
 
-To stay on a minor version before 1.0, require it with a tilde: `composer require ostrel-php/eyrie:~0.12.2` accepts 0.12.x and refuses 0.13.
+Require `ostrel-php/eyrie:^1.0`: Composer then accepts every 1.x version, and no break.
 
-## From 0.12 to the next version
+## From 0.12 to 1.0
 
-These changes are in the `[Unreleased]` section of the changelog, and will be part of the next version.
+These changes are part of 1.0.0. `UPGRADE-1.0.md`, at the root of the repository, sums them up.
 
 ### Exceptions
 

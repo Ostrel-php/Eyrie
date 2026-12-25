@@ -1,13 +1,13 @@
 ---
 title: Démarrage
 description: Installer Eyrie, mapper une entité, créer sa table, insérer une ligne et écrire une première requête.
-source_blob: 63df69edcca4
+source_blob: 108b337e1cbe
 ---
 
 Cette page construit un petit projet à partir de zéro : elle installe Eyrie, mappe une classe sur une table, crée la table, insère une ligne, puis l'interroge. Suivie dans l'ordre, chaque étape fonctionne telle qu'elle est écrite. Les exemples utilisent PostgreSQL ; les guides [MySQL](guides/mysql.md) et [SQLite](guides/sqlite.md) donnent les différences des autres bases de données.
 
-:::caution
-Eyrie en est à ses versions 0.x : son API peut changer entre deux versions mineures. Lisez le changelog avant de mettre à jour.
+:::note
+Eyrie suit le versionnage sémantique depuis la 1.0 : une version mineure ou corrective ne casse pas l'API publique. Si vous venez de la 0.12, lisez le [guide de mise à jour](guides/upgrading.md).
 :::
 
 ## Prérequis

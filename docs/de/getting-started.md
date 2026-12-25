@@ -1,13 +1,13 @@
 ---
 title: Erste Schritte
 description: Eyrie installieren, eine Entität mappen, ihre Tabelle erstellen, eine Zeile einfügen und eine erste Abfrage schreiben.
-source_blob: 63df69edcca4
+source_blob: 108b337e1cbe
 ---
 
 Diese Seite baut ein kleines Projekt von Grund auf: Sie installiert Eyrie, mappt eine Klasse auf eine Tabelle, erstellt die Tabelle, fügt eine Zeile ein und fragt sie anschließend ab. Der Reihe nach befolgt, funktioniert jeder Schritt wie beschrieben. Die Beispiele verwenden PostgreSQL; die Anleitungen [MySQL](guides/mysql.md) und [SQLite](guides/sqlite.md) nennen die Unterschiede der anderen Datenbanken.
 
-:::caution
-Eyrie befindet sich in den 0.x-Versionen: Seine API kann sich zwischen zwei Minor-Versionen ändern. Lies vor einem Upgrade das Changelog.
+:::note
+Eyrie folgt seit 1.0 der semantischen Versionierung: Eine Minor- oder Patch-Version bricht die öffentliche API nicht. Wenn du von 0.12 kommst, lies die [Upgrade-Anleitung](guides/upgrading.md).
 :::
 
 ## Voraussetzungen

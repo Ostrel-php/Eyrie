@@ -119,7 +119,7 @@
       ["PHPStan", "Y", "Extension using the real translator", "X", "phpstan/phpstan-doctrine"],
       ["Migrating between them", "Y", "Rector rule converts Doctrine entities; works on Doctrine's tables", "U", ""],
       ["One interface for every exception", "Y", "`EyrieException`", "U", ""],
-      ["API stability", "L", "0.x: a minor version may break the API; 1.0 freezes it", "Y", "3.x, semantic versioning"],
+      ["API stability", "Y", "1.x: semantic versioning since 1.0, deprecations before removals", "Y", "3.x, semantic versioning"],
       ["License", "Y", "MPL-2.0", "Y", "MIT"]
     ]]
   ]

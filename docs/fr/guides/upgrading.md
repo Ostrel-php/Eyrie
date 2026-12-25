@@ -1,7 +1,7 @@
 ---
 title: Mise à jour
 description: "Que faire après chaque mise à jour d'Eyrie, et les changements à vérifier lors d'une mise à jour depuis la 0.12."
-source_blob: be84e19f4352
+source_blob: 2f1c47c10fa1
 ---
 
 Cette page indique que faire après une mise à jour d'Eyrie, et liste les changements qui peuvent nécessiter une modification de votre code. Le [changelog][changelog] liste chaque changement de chaque version.
@@ -19,14 +19,14 @@ Cette page indique que faire après une mise à jour d'Eyrie, et liste les chang
 
 L'API publique est ce que la documentation décrit, listé dans l'[ADR 0014][adr-0014]. Les classes et méthodes marquées `@internal` n'en font pas partie, pas plus que le SQL généré, le contenu du répertoire de cache, le panneau du profiler et les messages d'erreur.
 
-- **Avant la 1.0,** une version mineure, comme la 0.13, peut casser l'API publique. Chaque rupture est listée dans le changelog sous « Changed » ou « Removed ».
+- **Avant la 1.0,** une version mineure pouvait casser l'API publique. Chaque rupture est listée dans le changelog sous « Changed » ou « Removed ».
 - **À partir de la 1.0,** une version mineure ou corrective ne casse rien. Une fonctionnalité est dépréciée pendant au moins une version mineure avant d'être supprimée dans une version majeure, et chaque version majeure est accompagnée d'un fichier `UPGRADE-x.0.md`.
 
-Pour rester sur une version mineure avant la 1.0, exigez-la avec un tilde : `composer require ostrel-php/eyrie:~0.12.2` accepte la 0.12.x et refuse la 0.13.
+Exigez `ostrel-php/eyrie:^1.0` : Composer accepte alors toutes les versions 1.x, sans rupture.
 
-## De 0.12 à la version suivante
+## De 0.12 à 1.0
 
-Ces changements sont dans la section `[Unreleased]` du changelog, et feront partie de la prochaine version.
+Ces changements font partie de la 1.0.0. `UPGRADE-1.0.md`, à la racine du dépôt, les résume.
 
 ### Exceptions
 
@@ -73,7 +73,7 @@ Les constructeurs de `Query` et de `Tracker`, ainsi que `UntranslatableExpressio
 
 ## Au sein de la 0.12
 
-Les versions 0.12.0 et 0.12.1 sont retirées : leurs tags pointaient vers des commits supprimés de l'historique. La 0.12.2 contient le même code que la 0.12.1. Exigez `~0.12.2`.
+Exigez `ostrel-php/eyrie:^1.0` : Composer accepte alors toutes les versions 1.x, sans rupture.
 
 Depuis la 0.11, les versions 0.12 ont modifié ces comportements :
 

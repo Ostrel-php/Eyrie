@@ -1,7 +1,7 @@
 ---
 title: Upgrade
 description: "Was nach jedem Update von Eyrie zu tun ist und welche Änderungen beim Upgrade von 0.12 zu prüfen sind."
-source_blob: be84e19f4352
+source_blob: 2f1c47c10fa1
 ---
 
 Diese Seite beschreibt, was nach einem Update von Eyrie zu tun ist, und listet die Änderungen auf, die eine Anpassung deines Codes erfordern können. Das [Changelog][changelog] listet jede Änderung jeder Version auf.
@@ -19,14 +19,14 @@ Diese Seite beschreibt, was nach einem Update von Eyrie zu tun ist, und listet d
 
 Die öffentliche API ist das, was die Dokumentation beschreibt, aufgelistet in [ADR 0014][adr-0014]. Die mit `@internal` markierten Klassen und Methoden gehören nicht dazu, ebenso wenig das generierte SQL, der Inhalt des Cache-Verzeichnisses, das Profiler-Panel und die Fehlermeldungen.
 
-- **Vor 1.0** kann eine Minor-Version, etwa 0.13, die öffentliche API brechen. Jeder Bruch wird im Changelog unter „Changed“ oder „Removed“ aufgeführt.
+- **Vor 1.0** konnte eine Minor-Version die öffentliche API brechen. Jeder Bruch wird im Changelog unter „Changed“ oder „Removed“ aufgeführt.
 - **Ab 1.0** bricht eine Minor- oder Patch-Version nichts. Eine Funktion wird mindestens eine Minor-Version lang als veraltet markiert, bevor sie in einer Major-Version entfernt wird, und jede Major-Version wird von einer Datei `UPGRADE-x.0.md` begleitet.
 
-Um vor 1.0 bei einer Minor-Version zu bleiben, fordere sie mit einer Tilde an: `composer require ostrel-php/eyrie:~0.12.2` akzeptiert 0.12.x und lehnt 0.13 ab.
+Fordere `ostrel-php/eyrie:^1.0` an: Composer akzeptiert dann jede 1.x-Version, ohne Bruch.
 
-## Von 0.12 zur nächsten Version
+## Von 0.12 zu 1.0
 
-Diese Änderungen stehen im Abschnitt `[Unreleased]` des Changelogs und werden Teil der nächsten Version sein.
+Diese Änderungen sind Teil von 1.0.0. `UPGRADE-1.0.md` im Wurzelverzeichnis des Repositorys fasst sie zusammen.
 
 ### Exceptions
 
@@ -73,7 +73,7 @@ Die Konstruktoren von `Query` und `Tracker` sowie `UntranslatableExpression::at(
 
 ## Innerhalb von 0.12
 
-0.12.0 und 0.12.1 sind zurückgezogen: Ihre Tags zeigten auf Commits, die aus der Historie entfernt wurden. 0.12.2 enthält denselben Code wie 0.12.1. Fordere `~0.12.2` an.
+Fordere `ostrel-php/eyrie:^1.0` an: Composer akzeptiert dann jede 1.x-Version, ohne Bruch.
 
 Gegenüber 0.11 haben die 0.12-Versionen diese Verhaltensweisen geändert:
 

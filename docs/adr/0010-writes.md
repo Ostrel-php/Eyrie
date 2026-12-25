@@ -55,7 +55,7 @@ $changes->save();     // UPDATE "users" SET "email" = ? WHERE "id" = ?
 
 `$db->transaction(fn(Database $db) => ...)` commits when the closure returns and rolls back when it throws. A nested call uses a savepoint.
 
-Since 0.13.0, a command on several entities (`insert()`, `update()`, `delete()`, `softDelete()`, `restore()`) and `Tracker::save()` run in a transaction, a savepoint inside another one: all the entities are written or none. A single statement already was; several statements, for several classes or above the limit of parameters, were not.
+Since 1.0.0, a command on several entities (`insert()`, `update()`, `delete()`, `softDelete()`, `restore()`) and `Tracker::save()` run in a transaction, a savepoint inside another one: all the entities are written or none. A single statement already was; several statements, for several classes or above the limit of parameters, were not.
 
 ## Consequences
 
