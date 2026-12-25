@@ -14,14 +14,17 @@ use Eyrie\Database;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /** The database of the request, for the shop named by its query string. */
-final readonly class ShopDatabase
+final class ShopDatabase
 {
-    public function __construct(private Database $db, private RequestStack $requests)
+    /** Given by a test instead of the shop. */
+    public ?Database $given = null;
+
+    public function __construct(private readonly Database $db, private readonly RequestStack $requests)
     {
     }
 
     public function get(): Database
     {
-        return $this->db->forTenant($this->requests->getCurrentRequest()?->query->getInt('shop') ?? 0);
+        return $this->given ?? $this->db->forTenant($this->requests->getCurrentRequest()?->query->getInt('shop') ?? 0);
     }
 }

@@ -36,7 +36,8 @@ final readonly class Exists implements ValidationRule
     public function validate(string $attribute, mixed $value, \Closure $fail): void
     {
         $value = Entities::value($this->class, $this->property, $value);
-        if (null === $value || [] === Entities::find($this->db ?? Container::getInstance()->make(Database::class), $this->class, [$this->property => $value])) {
+        $db = $this->db ?? Container::getInstance()->make(Database::class);
+        if (null === $value || [] === Entities::find($db, $db->from($this->class), [$this->property => $value])) {
             $fail('validation.exists')->translate();
         }
     }

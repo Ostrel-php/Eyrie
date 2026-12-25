@@ -14,7 +14,6 @@ use Eyrie\Bridge\Entities;
 use Eyrie\Database;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
-use Eyrie\Hydrator;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Contracts\Hashing\Hasher;
@@ -42,22 +41,26 @@ final readonly class EntityUserProvider implements UserProvider
     }
 
     /**
-     * The user with this primary key, null when there is none.
+     * The user with this identifier, null when there is none.
      *
-     * @param mixed $identifier the value kept in the session
+     * @param mixed $identifier the value kept in the session, the one of getAuthIdentifier()
      *
-     * @throws LogicException when the primary key has several columns
+     * @throws LogicException when getAuthIdentifierName() is not a property stored in a column
      */
     public function retrieveById($identifier): ?Authenticatable
     {
-        $property = Entities::id($this->class) ?? throw new LogicException("The primary key of {$this->class} has several columns: the session of Laravel identifies a user by a single value");
+        // the name of a property, which does not depend on the user
+        $property = new \ReflectionClass($this->class)->newInstanceWithoutConstructor()->getAuthIdentifierName();
+        if (null === Entities::field($this->class, $property)) {
+            throw new LogicException("getAuthIdentifierName() of {$this->class} returns $property, which is not a property stored in a column");
+        }
         $id = Entities::value($this->class, $property, $identifier);
 
-        return null === $id ? null : Entities::find($this->db, $this->class, [$property => $id])[0] ?? null;
+        return null === $id ? null : Entities::users($this->db, $this->class, [$property => $id])[0] ?? null;
     }
 
     /**
-     * The user with this primary key and this "remember me" token, null when there is none.
+     * The user with this identifier and this "remember me" token, null when there is none.
      *
      * @param mixed  $identifier the value kept in the cookie
      * @param string $token      the token kept in the cookie
@@ -78,9 +81,10 @@ final readonly class EntityUserProvider implements UserProvider
      */
     public function updateRememberToken(Authenticatable $user, #[\SensitiveParameter] $token): void
     {
-        $tracker = $this->db->track($user);
         $user->setRememberToken($token);
-        $tracker->save();
+        if ('' !== (string) $user->getRememberTokenName()) { // Laravel has already given the token to the user
+            Entities::write($this->db, $user, $user->getRememberTokenName(), $token);
+        }
     }
 
     /**
@@ -97,7 +101,8 @@ final readonly class EntityUserProvider implements UserProvider
         if ([] === $credentials) {
             return null;
         }
-        $query = $this->db->from($this->class);
+        $query = Entities::userQuery($this->db, $this->class);
+        $list = false;
         foreach ($credentials as $property => $value) {
             if ($value instanceof \Closure) {
                 throw new InvalidArgumentException("The credential $property is a closure on a query of Laravel, which Eyrie cannot run: give a value, or a list of values");
@@ -109,12 +114,14 @@ final readonly class EntityUserProvider implements UserProvider
             if (null === $value) {
                 return null; // a missing value identifies nobody
             }
+            $list = $list || \is_array($value);
             $query = $query->wherePath($property, \is_array($value) ? 'in' : '=', $value);
         }
 
-        $users = $query->take(2)->toList();
+        $users = Entities::find($this->db, $query, [], 2);
         if (1 < \count($users)) {
-            throw new LogicException(\sprintf('Several %s have the same %s: a user is identified by unique properties, among all the tenants', $this->class, implode(', ', array_map(static fn (string $property) => '$'.$property, array_keys($credentials)))));
+            // several users may have the values of a list: an error would tell that they exist
+            return $list ? null : throw new LogicException(\sprintf('Several %s have the same %s: a user is identified by unique properties, among all the tenants', $this->class, implode(', ', array_map(static fn (string $property) => '$'.$property, array_keys($credentials)))));
         }
 
         return $users[0] ?? null;
@@ -147,8 +154,6 @@ final readonly class EntityUserProvider implements UserProvider
         if (!\is_string($password) || (!$force && !$this->hasher->needsRehash((string) $user->getAuthPassword()))) {
             return;
         }
-        $tracker = $this->db->track($user);
-        Hydrator::assign($user, $user->getAuthPasswordName(), $this->hasher->make($password));
-        $tracker->save();
+        Entities::write($this->db, $user, $user->getAuthPasswordName(), $this->hasher->make($password));
     }
 }

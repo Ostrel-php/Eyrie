@@ -238,10 +238,10 @@ Register it with Symfony or Laravel, or in an application of the Symfony console
 attribute Eyrie\Bridge\Symfony\Attribute\MapEntity extends \Symfony\Component\HttpKernel\Attribute\ValueResolver
 ```
 
-How an entity of a controller argument is found from the attributes of the route. Without it, its primary key is the
-attribute named as the argument, or `id`.
+How an entity of a controller argument is found from the parameters of the route. Without it, its primary key is the
+parameter named as the argument, or `id`, and `{slug:post}` finds the argument `$post` by its property `slug`.
 
-**Applies to:** a property
+**Applies to:** a parameter
 
 ### Options
 
@@ -251,8 +251,8 @@ public function __construct(?string $id = null, array $mapping = [], ?string $me
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$id` | `string\|null` | `null` | the attribute of the route holding the primary key, such as `post_id` |
-| `$mapping` | `array<string, string>` | `[]` | properties of the entity by attribute of the route, instead of the primary key: `['slug' => 'slug']` |
+| `$id` | `string\|null` | `null` | the parameter of the route holding the primary key, such as `post_id` |
+| `$mapping` | `array<string, string>` | `[]` | properties of the entity by parameter of the route, instead of the primary key: `['slug' => 'slug']` |
 | `$message` | `string\|null` | `null` | the message of the 404 when no entity is found, shown in development |
 | `$disabled` | `bool` | `false` | leaves the argument to the other resolvers |
 
@@ -262,27 +262,29 @@ public function __construct(?string $id = null, array $mapping = [], ?string $me
 attribute Eyrie\Bridge\Symfony\Validator\UniqueEntity extends \Symfony\Component\Validator\Constraint
 ```
 
-No other entity has the same values for these properties: `#[UniqueEntity(['email'])]` on the entity. A `#[Unique]` is
-still needed in the database, as two requests can run this check at the same time.
+No other entity has the same values for these properties: `#[UniqueEntity(['email'])]` on the entity. The check reads the
+rows as the unique key of the database does: without the filters, and with the deleted ones unless the `#[Unique]` leaves
+them out. A `#[Unique]` is still needed, as two requests can run this check at the same time.
 
 **Applies to:** a class, repeatable
 
 ### Options
 
 ```php
-public function __construct(array $fields, string $message = 'This value is already used.', ?string $errorPath = null, bool $ignoreNull = true, ?array $groups = null, mixed $payload = null)
+public function __construct(array $fields, string $message = 'This value is already used.', ?string $errorPath = null, bool $ignoreNull = true, bool $allTenants = false, ?array $groups = null, mixed $payload = null)
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$fields` | `non-empty-list<string>` |  | the properties whose values must be unique together |
+| `$fields` | `non-empty-list<string>` |  | the properties whose values must be unique together, other than the whole primary key, which tells the entity from the others |
 | `$message` | `string` | `'This value is already used.'` | the message of the violation, which can use `{{ value }}` |
 | `$errorPath` | `string\|null` | `null` | the property that receives the violation, the first of $fields by default |
 | `$ignoreNull` | `bool` | `true` | whether an entity with a null in $fields is valid, as for a unique index |
+| `$allTenants` | `bool` | `false` | whether the values are unique among all the tenants, such as the email that identifies a user, instead of the tenant of the request |
 | `$groups` | `list<string>\|null` | `null` | the validation groups, as for any constraint |
 | `$payload` | `mixed` | `null` | data of the application attached to the constraint |
 
-## EntityUserProvider
+## Symfony: EntityUserProvider
 
 ```php
 final class Eyrie\Bridge\Symfony\Security\EntityUserProvider implements \Symfony\Component\Security\Core\User\UserProviderInterface, \Symfony\Component\Security\Core\User\PasswordUpgraderInterface
@@ -363,7 +365,7 @@ Writes a password hashed again, in its column alone. Does nothing without a pass
 | `$user` | `PasswordAuthenticatedUserInterface` |  | the user, which receives the hash |
 | `$newHashedPassword` | `string` |  | the new hash |
 
-## EntityUserProvider
+## Laravel: EntityUserProvider
 
 ```php
 final class Eyrie\Bridge\Laravel\Auth\EntityUserProvider implements \Illuminate\Contracts\Auth\UserProvider
@@ -393,13 +395,13 @@ Created from `config/auth.php`, or by a provider of the application that calls t
 public function retrieveById($identifier): ?\Illuminate\Contracts\Auth\Authenticatable
 ```
 
-The user with this primary key, null when there is none.
+The user with this identifier, null when there is none.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$identifier` | `mixed` |  | the value kept in the session |
+| `$identifier` | `mixed` |  | the value kept in the session, the one of getAuthIdentifier() |
 
-**Throws** `LogicException`: when the primary key has several columns
+**Throws** `LogicException`: when getAuthIdentifierName() is not a property stored in a column
 
 ### retrieveByToken()
 
@@ -407,7 +409,7 @@ The user with this primary key, null when there is none.
 public function retrieveByToken($identifier, $token): ?\Illuminate\Contracts\Auth\Authenticatable
 ```
 
-The user with this primary key and this "remember me" token, null when there is none.
+The user with this identifier and this "remember me" token, null when there is none.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -470,14 +472,15 @@ Writes the password hashed again when the configuration of the hasher changed, i
 | `$credentials` | `array<string, mixed>` |  | the ones given to Auth::attempt(), with the `password` |
 | `$force` | `bool` | `false` | hashes it again in any case |
 
-## Unique
+## Laravel: Unique
 
 ```php
 final class Eyrie\Bridge\Laravel\Rules\Unique implements \Illuminate\Contracts\Validation\ValidationRule
 ```
 
 No entity has this value yet: `'email' => ['required', new Unique(User::class, 'email')]`. The message is the one of the
-rule `unique` of Laravel. A `#[Unique]` is still needed in the database, as two requests can run this check at the same time.
+rule `unique` of Laravel. The check reads the rows as the unique key of the database does: without the filters, and with the
+deleted ones unless the `#[Unique]` leaves them out. A `#[Unique]` is still needed, as two requests can run it at the same time.
 
 ### Constructor
 
@@ -491,7 +494,7 @@ Given to the validator of Laravel, in the rules of an attribute.
 |---|---|---|---|
 | `$class` | `class-string` |  | the entity |
 | `$property` | `string` |  | the property holding the value |
-| `$ignore` | `object\|null` | `null` | the entity being updated, which may keep its value |
+| `$ignore` | `object\|null` | `null` | the entity being updated, which may keep its value, compared by primary key |
 | `$db` | `Database\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
 
 ## Exists

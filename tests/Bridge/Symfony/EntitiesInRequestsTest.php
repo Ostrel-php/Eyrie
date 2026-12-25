@@ -11,10 +11,16 @@ declare(strict_types=1);
 namespace Eyrie\Tests\Bridge\Symfony;
 
 use Eyrie\Bridge\Symfony\Security\EntityUserProvider;
+use Eyrie\Bridge\Symfony\Validator\UniqueEntity;
 use Eyrie\Database;
 use Eyrie\Exception\LogicException;
 use Eyrie\Tests\Fixtures\Accounts\Account;
+use Eyrie\Tests\Fixtures\Accounts\Badge;
+use Eyrie\Tests\Fixtures\Accounts\Client;
 use Eyrie\Tests\Fixtures\Accounts\Member;
+use Eyrie\Tests\Fixtures\Accounts\Seat;
+use Eyrie\Tests\Fixtures\Accounts\Shop;
+use Eyrie\Tests\Fixtures\Filters\Only;
 use Eyrie\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Filesystem\Filesystem;
@@ -25,6 +31,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Security\Core\Exception\UnsupportedUserException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
+use Symfony\Component\Validator\ConstraintViolationInterface;
+use Symfony\Component\Validator\Exception\ConstraintDefinitionException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /** Entities in the controllers, the validation and the authentication of Symfony (ADR 0032). */
@@ -32,6 +40,7 @@ final class EntitiesInRequestsTest extends TestCase
 {
     private WebKernel $kernel;
     private Database $database;
+    private ?Database $shop = null;
 
     protected function setUp(): void
     {
@@ -44,6 +53,10 @@ final class EntitiesInRequestsTest extends TestCase
             new Account('ada@example.com', password_hash('secret', \PASSWORD_BCRYPT, ['cost' => 4]), 'ada'),
             new Account('alan@example.com', nickname: 'alan'),
         );
+        [$ada, $alan] = [$this->account('ada@example.com'), $this->account('alan@example.com')];
+        $this->database->insert(new Badge($ada, 'first'), new Badge($ada, 'second'), $deleted = new Badge($ada, 'deleted'), new Seat($alan, 7, 'library'), $shop = new Shop('first'), new Shop('second'));
+        $this->database->softDelete($deleted);
+        $this->database->forTenant($shop)->insert(new Client(5, 'client@example.com', 'hash'));
         $this->database->forTenant(1)->insert(new Member('shared@example.com'));
         $this->database->forTenant(2)->insert(new Member('shared@example.com'), new Member('second@example.com'));
     }
@@ -54,6 +67,7 @@ final class EntitiesInRequestsTest extends TestCase
             $this->database->pdo->rollBack();
         }
         $this->kernel->shutdown();
+        unset($this->database, $this->shop, $this->kernel); // closes the connection: PHPUnit keeps the test
     }
 
     public static function tearDownAfterClass(): void
@@ -70,6 +84,12 @@ final class EntitiesInRequestsTest extends TestCase
         yield 'mapping' => ['/emails/alan@example.com', '2'];
         yield 'nullable argument' => ['/optional/1', 'ada@example.com'];
         yield 'nullable argument, missing entity' => ['/optional/99', 'nobody'];
+        yield 'property named by the route' => ['/slugs/alan@example.com', 'alan@example.com'];
+        yield 'property after the argument' => ['/renamed/alan@example.com', 'alan@example.com'];
+        yield 'two properties' => ['/both/alan/1', 'alan@example.com'];
+        yield 'primary key with a relation' => ['/accounts/2/seats/7', 'library'];
+        yield 'disabled' => ['/disabled/1', 'left to the others'];
+        yield 'resolver of the application' => ['/shops/1', 'of the application'];
         yield 'tenant of the request' => ['/members/1?shop=1', 'shared@example.com'];
         yield 'tenant of another request' => ['/members/3?shop=2', 'second@example.com'];
     }
@@ -85,6 +105,10 @@ final class EntitiesInRequestsTest extends TestCase
     {
         yield 'unknown id' => ['/accounts/99', Account::class.' not found.'];
         yield 'not an id' => ['/accounts/1abc', Account::class.' not found.'];
+        yield 'a slug that looks like an id' => ['/slugs/2', Account::class.' not found.'];
+        yield 'not a uuid' => ['/badges/abc', Badge::class.' not found.'];
+        yield 'invalid text' => ['/slugs/ada@example.com%00x', Account::class.' not found.'];
+        yield 'too large for the column' => ['/accounts/99999999999', Account::class.' not found.'];
         yield 'message' => ['/given/99', 'No such account.'];
         yield 'entity of another tenant' => ['/members/1?shop=2', Member::class.' not found.'];
     }
@@ -97,10 +121,25 @@ final class EntitiesInRequestsTest extends TestCase
         $this->get($url);
     }
 
+    public function testTheDatabaseOfARequestIsNotKept(): void
+    {
+        self::assertSame('shared@example.com', $this->get('/members/1?shop=1')->getContent());
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->get('/members/1?shop=2');
+    }
+
+    public function testAPrimaryKeyOfSeveralColumnsNeedsAMapping(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The primary key of '.Seat::class.' has several columns: map the route to its properties');
+        $this->get('/seats/1');
+    }
+
     public function testTheMappingNamesProperties(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('#[MapEntity] maps the route to '.Account::class.'::$number, which is not a property stored in a column');
+        $this->expectExceptionMessage('The route is mapped to '.Account::class.'::$number, which is not a property stored in a column');
         $this->get('/wrong/1');
     }
 
@@ -110,6 +149,57 @@ final class EntitiesInRequestsTest extends TestCase
         self::assertSame(['nickname: "ada" is taken.'], $this->violations(new Account('new@example.com', nickname: 'ada')));
         self::assertSame([], $this->violations(new Account('new@example.com', nickname: 'ada', level: 2)), 'the values are unique together');
         self::assertSame([], $this->violations(new Account('new@example.com')), 'a null is not compared');
+    }
+
+    public function testARelationThatIsNotLoadedIsCompared(): void
+    {
+        $badge = $this->database->from(Badge::class)->where(static fn (Badge $b) => 'second' === $b->label)->first() ?? self::fail();
+        self::assertSame([], $this->violations($badge));
+
+        $badge->label = 'first';
+        self::assertSame(['label: This value is already used.'], $this->violations($badge));
+
+        $badge->label = 'deleted';
+        self::assertSame(['label: This value is already used.'], $this->violations($badge), 'the unique key still holds the deleted row');
+        self::assertSame([], $this->violations(new Badge($this->account('alan@example.com'), 'first')));
+    }
+
+    public function testTheFiltersDoNotHideAUsedValue(): void
+    {
+        $this->shop = $this->database->filtered(new Only(Account::class, static fn (Account $a) => 'ada@example.com' !== $a->email));
+
+        self::assertSame(['email: This value is already used.'], $this->violations(new Account('ada@example.com')));
+    }
+
+    public function testAValueIsUniqueAmongAllTheTenants(): void
+    {
+        self::assertSame(['email: This value is already used.'], $this->violations(new Client(9, 'client@example.com'), shop: 2));
+    }
+
+    public function testANullIsComparedWhenItIsNotIgnored(): void
+    {
+        $this->database->insert(new Account('without@example.com'));
+        $account = new Account('new@example.com');
+        $violations = $this->validate($account, new UniqueEntity(['nickname'], ignoreNull: false));
+
+        self::assertSame(['nickname: This value is already used.'], $violations);
+    }
+
+    /** @return iterable<string, array{list<string>, string}> */
+    public static function invalidFields(): iterable
+    {
+        yield 'unknown property' => [['emial'], 'names $emial, which is not a property stored in its table'];
+        yield 'primary key' => [['id', 'email'], 'cannot check the whole primary key'];
+        yield 'nothing' => [[], 'needs at least one property'];
+    }
+
+    /** @param list<string> $fields */
+    #[DataProvider('invalidFields')]
+    public function testAWrongConstraintIsReported(array $fields, string $message): void
+    {
+        $this->expectException(ConstraintDefinitionException::class);
+        $this->expectExceptionMessage($message);
+        $this->validate(new Account('new@example.com'), new UniqueEntity($fields)); // @phpstan-ignore argument.type
     }
 
     public function testAnEntityMayKeepItsValues(): void
@@ -146,8 +236,9 @@ final class EntitiesInRequestsTest extends TestCase
     public function testTheUserOfTheSessionIsReadAgain(): void
     {
         $provider = new EntityUserProvider($this->database, Account::class, 'email');
-        $ada = $provider->loadUserByIdentifier('ada@example.com');
-        $this->database->from(Account::class)->where(static fn (Account $a) => 'ada@example.com' === $a->email)->update(static fn (Account $a) => ['email' => 'countess@example.com']);
+        $this->database->insert(new Account('countess'));
+        $ada = $provider->loadUserByIdentifier('countess');
+        $this->database->from(Account::class)->where(static fn (Account $a) => 'countess' === $a->email)->update(static fn (Account $a) => ['email' => 'countess@example.com']);
 
         self::assertSame('countess@example.com', $provider->refreshUser($ada)->getUserIdentifier());
         self::assertTrue($provider->supportsClass(Account::class));
@@ -156,6 +247,44 @@ final class EntitiesInRequestsTest extends TestCase
         $this->database->delete($ada);
         $this->expectException(UserNotFoundException::class);
         $provider->refreshUser($ada);
+    }
+
+    public function testTheTenantOfTheUserIsLoaded(): void
+    {
+        $provider = new EntityUserProvider($this->database, Client::class, 'email', 'password');
+        $client = $provider->loadUserByIdentifier('client@example.com');
+        self::assertSame('first', $client->shop->name);
+        self::assertSame('first', $provider->refreshUser($client)->shop->name);
+        self::assertSame(1, $this->database->forTenant($client->shop)->from(Client::class)->count());
+    }
+
+    public function testAPasswordHashedAgainIsWrittenAlone(): void
+    {
+        $provider = new EntityUserProvider($this->database, Client::class, 'email', 'password');
+        [$phone, $laptop] = [$provider->loadUserByIdentifier('client@example.com'), $provider->loadUserByIdentifier('client@example.com')];
+        $phone->number = 99;
+        $provider->upgradePassword($phone, 'phone');
+        $provider->upgradePassword($laptop, 'laptop');
+
+        $client = $provider->loadUserByIdentifier('client@example.com');
+        self::assertSame(['laptop', 5, 1], [$client->password, $client->number, $client->version], 'neither the version nor the other changes');
+
+        new EntityUserProvider($this->database, Client::class, 'email')->upgradePassword($phone, 'ignored');
+        self::assertSame('laptop', $provider->loadUserByIdentifier('client@example.com')->password);
+    }
+
+    public function testAWrongPasswordPropertyIsReported(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('names '.Account::class.'::$hash, which is not a property stored in a column');
+        new EntityUserProvider($this->database, Account::class, 'email', 'hash');
+    }
+
+    public function testASessionWithoutPrimaryKeyIsReported(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The '.Account::class.' of the session has no $id');
+        new EntityUserProvider($this->database, Account::class, 'email')->refreshUser(new Account('ada@example.com'));
     }
 
     public function testAnotherClassOfUserIsRefused(): void
@@ -180,8 +309,15 @@ final class EntitiesInRequestsTest extends TestCase
     }
 
     /** @return list<string> */
+    private function validate(object $entity, UniqueEntity $constraint): array
+    {
+        return array_map(static fn (ConstraintViolationInterface $violation) => $violation->getPropertyPath().': '.$violation->getMessage(), iterator_to_array($this->service(ValidatorInterface::class, 'validator')->validate($entity, $constraint), false));
+    }
+
+    /** @return list<string> */
     private function violations(object $entity, int $shop = 0): array
     {
+        $this->service(ShopDatabase::class)->given = $this->shop;
         $requests = $this->service(RequestStack::class, 'request_stack');
         $requests->push(Request::create("/?shop=$shop"));
         try {

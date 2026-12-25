@@ -10,12 +10,19 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - The joins inside a subquery have the condition of the tenant of their entity, as the other joins do (ADR 0028).
 - `orderBy:` and `indexBy:` on `#[ReferencedBy]` and `#[LinkedBy]`: a collection loaded by `include()` follows the order of properties of its entity, and can have the values of one of them as keys, such as the translations of a product by locale (ADR 0031).
 - **Rector:** the rule converting the entities of Doctrine converts `#[ORM\OrderBy]` and `indexBy` into these arguments.
-- **Symfony:** a controller argument typed with an entity receives the one of the route, with `#[MapEntity]` to choose how; `#[UniqueEntity]` checks a value during the validation; the provider `eyrie` of `security.yaml` loads the users. The option `request_database` gives the first two the database of the request, such as the one of a tenant (ADR 0032).
+- **Symfony:** a controller argument typed with an entity receives the one of the route, by its primary key or with `{slug:post}`, and `#[MapEntity]` to choose how. A resolver of the application for its entities still comes first when the route only has an `id`; `#[UniqueEntity]` checks a value during the validation; the provider `eyrie` of `security.yaml` loads the users. The option `request_database` gives the first two the database of the request, such as the one of a tenant (ADR 0032).
 - **Laravel:** the driver `eyrie` of `config/auth.php` loads the users from an entity, and the rules `Unique` and `Exists` read a property of an entity (ADR 0032).
+
+### Changed
+
+- A query that reads an entity with a `#[Tenant]` through a join inside a subquery needs `forTenant()` or `allTenants()`: it read the rows of every tenant (ADR 0030).
+- A query inside a closure, started from a copy of the database with a filter or a tenant that the query around it does not have, throws a `LogicException`: they were ignored (ADR 0030).
 
 ### Fixed
 
-- **Documentation:** `orderBy()` sorts the `null` values last in ascending order, on every database, as on PostgreSQL: the guide said the opposite.
+- A reference, such as the tenant that `insert()` gives to an entity, can be serialized: storing a new user in the session threw a `LogicException`.
+- `update()` leaves the foreign key of a relation that `include()` read as `null` because its row belongs to another tenant: it was erased.
+- **Documentation:** `orderBy()` sorts the `null` values last in ascending order, on every database, as on PostgreSQL: the guide and the reference said the opposite.
 
 ## [1.0.0] - 2026-12-25
 

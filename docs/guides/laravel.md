@@ -76,7 +76,7 @@ In `php artisan tinker`, a query throws `Eyrie\Exception\UntranslatableExpressio
 The [tenant](soft-delete-and-tenants.md#tenants) and the [filters](queries.md#filters-for-every-query) depend on the request: build the database of the request when it is needed, from the current user, instead of storing it in a singleton.
 
 ```php
-use App\Models\User;
+use App\Entities\User;
 use Eyrie\Database;
 use Illuminate\Support\Facades\Auth;
 
@@ -88,23 +88,23 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = Auth::user();
-        if (!$user instanceof User) { // Auth::user() returns an Authenticatable, or null when nobody is logged in
-            throw new \LogicException('No user of the application is logged in');
-        }
+        $user = Auth::user(); // null when nobody is logged in
 
-        return $this->db->forTenant($user->tenant);
+        return $user instanceof User ? $this->db->forTenant($user->tenant) : $this->db;
     }
 }
 ```
+
+`User` is the class of the `model` of `config/auth.php`, here an entity of the [driver `eyrie`](#authentication), which loads its relation marked with `#[Tenant]`. Without a user, this is the database without a tenant: the public pages work, and a query on an entity with a `#[Tenant]` throws, never returning the rows of every tenant.
 
 Each call returns a new copy, which shares the connection: nothing passes from one request to the next with Octane.
 
 ## Entities in routes
 
-Laravel resolves the Eloquent models of a route by itself, not the entities. Tell it how to find one in the `boot()` method of `AppServiceProvider`:
+Laravel resolves the Eloquent models of a route by itself, not the entities. Tell it how to find one:
 
 ```php
+// app/Providers/AppServiceProvider.php, in boot()
 use App\Entities\Post;
 use Eyrie\Database;
 use Illuminate\Support\Facades\Route;
@@ -113,7 +113,10 @@ Route::bind('post', fn(string $id) => app(Database::class)
     ->from(Post::class)
     ->where(fn(Post $p) => $p->id === (int) $id)
     ->first() ?? abort(404));
+```
 
+```php
+// routes/web.php
 Route::get('/posts/{post}', fn(Post $post) => $post->title);
 ```
 
@@ -134,7 +137,9 @@ $request->validate([
 ```
 
 - `ignore:` gives the entity being updated, which may keep its value: `new Unique(User::class, 'email', ignore: $user)`.
-- `db:` gives the database of the request, for a tenant or [filters](queries.md#filters-for-every-query): `new Unique(User::class, 'email', db: $tenantDatabase->get())`. The value is then unique in this tenant.
+- `Unique` reads the same rows as the unique key of the database: the ones that a filter hides, and the ones deleted with a [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), unless the `#[Unique]` leaves them out, with `where: 'deleted_at IS NULL'`.
+- A value that the property cannot hold, such as `abc` for an `int`, exists nowhere: `Exists` refuses it, and `Unique` leaves it to the other rules.
+- `db:` gives the database of the request, for a tenant or [filters](queries.md#filters-for-every-query): `new Unique(User::class, 'email', db: $tenantDatabase->get())`. The value is then unique in this tenant, or in every tenant with `$db->allTenants()`.
 - Keep the [`#[Unique]`](migrations.md#describing-the-tables) of the database: two requests can run the rule at the same time, before either writes.
 
 ## Authentication
@@ -151,7 +156,7 @@ The driver `eyrie` loads the users from an entity:
 ],
 ```
 
-The entity implements `Illuminate\Contracts\Auth\Authenticatable`. Its names are the ones of the properties:
+The entity implements `Illuminate\Contracts\Auth\Authenticatable`. Its names are the ones of the properties, and `getAuthIdentifier()` returns the value of the one named by `getAuthIdentifierName()`:
 
 ```php
 use Eyrie\Mapping\Entity;
@@ -179,7 +184,7 @@ final class User implements Authenticatable
 }
 ```
 
-`Auth::attempt(['email' => $email, 'password' => $password])` finds the user by the properties given, apart from the password. The remember token, and a password hashed again when the configuration changes, are written alone, in their column.
+`Auth::attempt(['email' => $email, 'password' => $password])` finds the user by the properties given, apart from the password. The remember token, and a password hashed again when the configuration changes, are written alone, in their column. The user is loaded with the relation marked with `#[Tenant]`, and no other one.
 
 The provider reads the users of **every tenant**, as the tenant usually comes from the user. The address must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`.
 
