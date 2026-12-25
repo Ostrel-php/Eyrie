@@ -198,7 +198,7 @@ final class Groups
      */
     private function render(\Closure $closure, string $purpose, array $results, string &$sql, array &$params): void
     {
-        [$artifact, $values] = $this->db->compiler->compile($closure, $purpose, $this->class, $results, 'where' === $purpose ? $this->wheres : array_column($this->orders, 0));
+        [$artifact, $values] = $this->db->compile($closure, $purpose, $this->class, $results, 'where' === $purpose ? $this->wheres : array_column($this->orders, 0));
         $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
     }
 }

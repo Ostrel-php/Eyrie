@@ -686,6 +686,9 @@ final readonly class Persister
                 continue;
             }
             $related = $values[$property];
+            if (Hydrator::hides($entity, $property, $related)) {
+                continue;
+            }
             $columns = array_values($meta->columns($property));
             $key = \is_object($related) ? self::key($related, $dialect) : array_fill(0, \count($columns), null);
             foreach ($columns as $i => $column) {

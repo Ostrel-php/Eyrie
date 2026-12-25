@@ -22,6 +22,10 @@ final class Scope
 {
     /** @var array<string, string> SQL by alias */
     public array $joins = [];
+    /** @var array<string, class-string> the entity of each join, by alias */
+    public array $joined = [];
+    /** @var array<string, true> the joins of a relation that cannot be null, by alias */
+    public array $required = [];
     /** Nothing but the primary key was read from the element of a many-to-many collection: the link table is enough. */
     public bool $linked;
 

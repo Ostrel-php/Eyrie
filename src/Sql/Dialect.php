@@ -108,6 +108,9 @@ interface Dialect
     /** The average of a column, as a floating point number. */
     public function average(string $sql): string;
 
+    /** The start of an EXISTS written in the ON clause of a join, up to its FROM. */
+    public function exists(): string;
+
     /** The condition on the keys of rows to change, from a query that may read the same table. */
     public function among(string $keys, string $select): string;
 

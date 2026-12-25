@@ -55,8 +55,9 @@ final readonly class QueryPaginator
      */
     public function paginate(Query $query, Pagination $pagination, ?Sort $sort = null, ?string $map = null, array $sortFields = [], bool $count = true): Page
     {
+        $query = self::sort($query, $sort, $sortFields); // counted with its sort, which reads other entities
         $total = $count ? $query->count() : null;
-        $items = self::sort($query, $sort, $sortFields)->skip($pagination->offset())->take($pagination->limit())->toList();
+        $items = $query->skip($pagination->offset())->take($pagination->limit())->toList();
 
         return null === $map ? new Page($items, $pagination, $total) : new Page($this->map($items, $map), $pagination, $total);
     }

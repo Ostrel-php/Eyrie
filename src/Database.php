@@ -38,6 +38,9 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-import-type ManyToManyRelation from Metadata
  * @phpstan-import-type Parts from SqlTranslator
+ * @phpstan-import-type Artifact from LambdaCompiler
+ * @phpstan-import-type Purpose from LambdaCompiler
+ * @phpstan-import-type Results from LambdaCompiler
  */
 final class Database
 {
@@ -182,6 +185,15 @@ final class Database
         return $db;
     }
 
+    /** @internal a copy without any filter: a unique key of the database does not know them */
+    public function withoutFilters(): self
+    {
+        $db = $this->copy();
+        $db->filters = [];
+
+        return $db;
+    }
+
     /**
      * A copy whose queries and writes of the entities with a #[Tenant] only see the rows of this tenant. The copy shares the
      * connection and its transaction; this database is unchanged. Without forTenant() or allTenants(), a query or a write of
@@ -265,6 +277,12 @@ final class Database
         return $conditions;
     }
 
+    /** @internal whether a filter may change the rows that a query reads */
+    public function isFiltered(): bool
+    {
+        return [] !== $this->filters;
+    }
+
     /**
      * The conditions of the filters of an entity read through a join or a subquery, in its alias: see Renderer.
      *
@@ -278,25 +296,81 @@ final class Database
     {
         $conditions = [];
         foreach ($this->conditions($class) as $condition) {
-            [$artifact, $values] = $this->compiler->compile($condition, 'filter', $class, alias: $alias);
-            if ([] !== $artifact['joins'] || [] !== ($artifact['entities'] ?? [])) {
-                // a table of its own: the ON clause of a join only sees the tables before it, and its subqueries keep their aliases
-                $own = '"'.trim($alias, '"').'.f"';
-                [$artifact, $values] = $this->compiler->compile($condition, 'filter', $class, alias: $own);
-                $meta = Metadata::for($class);
-                $joins = [];
-                foreach ($artifact['joins'] as $join) {
-                    $joined = $artifact['joined'][$join] ?? null;
-                    $tenant = null === $joined ? null : Metadata::for($joined)->tenantColumn();
-                    $joins = SqlTranslator::merge($joins, ' '.$join, null === $joined || null === $tenant ? [] : [' AND ', ['tenant', SqlTranslator::joinAlias($join).".\"$tenant\"", $joined]]);
-                }
-                $key = array_map(static fn (string $own, string $theirs) => "$own = $theirs", SqlTranslator::names($own, $meta->keyColumns()), SqlTranslator::names($alias, $meta->keyColumns()));
-                $artifact['parts'] = SqlTranslator::merge(\sprintf('EXISTS (SELECT 1 FROM "%s" %s', $meta->table, $own), $joins, ' WHERE '.implode(' AND ', $key).' AND (', $artifact['parts'], '))');
-            }
-            $conditions[] = [$artifact['parts'], $values];
+            [$artifact, $values] = $this->compile($condition, 'filter', $class, alias: $alias);
+            $conditions[] = [] === $artifact['joins'] && [] === ($artifact['entities'] ?? []) ? [$artifact['parts'], $values] : $this->ownCondition($condition, $class, $alias);
         }
 
         return $conditions;
+    }
+
+    /**
+     * The condition of a filter that reads other tables, in a table of its own: the ON clause of a join only sees the tables
+     * before it, and the joins of the query have filters that a condition must not see.
+     *
+     * @param class-string $class
+     * @param string       $alias the row that the condition is about
+     *
+     * @return array{0: Parts, 1: list<mixed>}
+     *
+     * @internal
+     */
+    public function ownCondition(\Closure $condition, string $class, string $alias): array
+    {
+        // short: PostgreSQL cuts the names after 63 bytes, and the alias of a join is a path
+        $own = '"f'.hash('xxh32', $alias).'"';
+        [$artifact, $values] = $this->compile($condition, 'filter', $class, alias: $own);
+        $meta = Metadata::for($class);
+        $joins = [];
+        foreach ($artifact['joins'] as $join) {
+            $joined = $artifact['joined'][$join] ?? throw new LogicException('A join has an entity');
+            $tenant = Metadata::for($joined)->tenantColumn();
+            $joins = SqlTranslator::merge($joins, ' '.$join, null === $tenant ? [] : [' AND ', ['tenant', SqlTranslator::joinAlias($join).".\"$tenant\"", $joined]]);
+        }
+        $key = array_map(static fn (string $own, string $theirs) => "$own = $theirs", SqlTranslator::names($own, $meta->keyColumns()), SqlTranslator::names($alias, $meta->keyColumns()));
+
+        return [SqlTranslator::merge($this->dialect->exists().\sprintf(' FROM "%s" %s', $meta->table, $own), $joins, ' WHERE '.implode(' AND ', $key).' AND (', $artifact['parts'], '))'), $values];
+    }
+
+    /**
+     * Translates a closure of a query of this database: see LambdaCompiler::compile().
+     *
+     * @param Purpose      $purpose
+     * @param class-string $class
+     * @param Results|null $results
+     * @param array<mixed> $siblings
+     *
+     * @return array{0: Artifact, 1: list<mixed>}
+     *
+     * @internal
+     */
+    public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null, array $siblings = [], string $alias = 't0'): array
+    {
+        $compiled = $this->compiler->compile($closure, $purpose, $class, $results, $siblings, $alias);
+        if ($compiled[0]['queries']) {
+            array_walk_recursive($compiled[1], function (mixed $value) use ($compiled): void {
+                if ($value instanceof self && $value !== $this) {
+                    $this->checkInner($value, $compiled[0]['entities'] ?? []);
+                }
+            });
+        }
+
+        return $compiled;
+    }
+
+    /**
+     * A query inside a closure becomes a part of the SQL of the one around it, with the filters and the tenant of this one.
+     *
+     * @param list<class-string> $entities
+     */
+    private function checkInner(self $inner, array $entities): void
+    {
+        foreach ($entities as $class) {
+            $ignored = array_any($inner->filters, fn (Filter $filter) => null !== $filter->condition($class) && !\in_array($filter, $this->filters, true));
+            $tenant = null !== ($inner->tenant['value'] ?? null) && null !== Metadata::for($class)->tenantColumn() && $inner->tenant['value'] !== ($this->tenant['value'] ?? null);
+            if ($ignored || $tenant) {
+                throw new LogicException(\sprintf('A query inside a closure must read the same database as the query around it, which has not the %s of the inner one for %s: start both from the same copy', $ignored ? 'filters' : 'tenant', $class));
+            }
+        }
     }
 
     /**
@@ -437,7 +511,7 @@ final class Database
         if ([] === $entities) {
             return;
         }
-        $paths = $this->compiler->compile($key, 'include', $entities[0]::class)[0]['paths'] ?? [];
+        $paths = $this->compile($key, 'include', $entities[0]::class)[0]['paths'] ?? [];
         // the keys are read after the write, which may throw: all the entities are written or none
         $this->transaction(fn () => $this->persister->upsert($entities, $paths, $update));
     }
@@ -582,7 +656,7 @@ final class Database
     /** @return ManyToManyRelation */
     private function manyToMany(object $entity, \Closure $navigation): array
     {
-        $paths = $this->compiler->compile($navigation, 'include', $entity::class)[0]['paths'] ?? [];
+        $paths = $this->compile($navigation, 'include', $entity::class)[0]['paths'] ?? [];
         $relation = 1 === \count($paths) && 1 === \count($paths[0]) ? Metadata::for($entity::class)->relation($paths[0][0]) : null;
 
         return 'many-to-many' === ($relation['kind'] ?? null) ? $relation : throw new LogicException('Expected a many-to-many relation of the entity, such as fn(User $u) => $u->tags');

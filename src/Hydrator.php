@@ -31,6 +31,8 @@ final class Hydrator
     private static array $objects = [];
     /** @var array<string, array{0: \Closure(object, string, mixed): void, 1: \Closure(object, string): mixed, 2: \Closure(object): array<string, mixed>}> bounded by the number of entities */
     private static array $accessors = [];
+    /** @var \WeakMap<object, array<string, true>>|null see hide() */
+    private static ?\WeakMap $hidden = null;
 
     /**
      * @template T of object
@@ -57,7 +59,10 @@ final class Hydrator
     public static function reference(string $class, int|string|object|array $id): object
     {
         $meta = Metadata::for($class);
-        $reference = new \ReflectionClass($class)->newLazyGhost(static fn (): never => throw new LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)));
+        $reference = new \ReflectionClass($class)->newLazyGhost(
+            static fn (): never => throw new LogicException(\sprintf('This %s is a reference: only its primary key is known, load it to read the rest', $class)),
+            \ReflectionClass::SKIP_INITIALIZATION_ON_SERIALIZE, // a user of the session may refer to its tenant
+        );
         foreach ($meta->keys as $property) {
             $value = \is_array($id) ? $id[$property] ?? null : $id;
             if (!\is_int($value) && !\is_string($value) && !\is_object($value) && !\is_array($value)) {
@@ -130,6 +135,29 @@ final class Hydrator
     public static function assign(object $entity, string $property, mixed $value): void
     {
         self::accessors($entity::class)[0]($entity, $property, $value);
+    }
+
+    /**
+     * Notes that the null of a relation may stand for an entity hidden by a filter or the tenant: the writes then leave its
+     * foreign key as it is, as they do for a relation that is not loaded.
+     */
+    public static function hide(object $entity, string $property): void
+    {
+        self::$hidden ??= new \WeakMap();
+        self::$hidden[$entity] = [$property => true] + (self::$hidden[$entity] ?? []);
+    }
+
+    /** Whether the null of a relation was noted by hide(). A relation that receives an entity is no longer hidden. */
+    public static function hides(object $entity, string $property, mixed $value): bool
+    {
+        if (!isset(self::$hidden[$entity][$property])) {
+            return false;
+        }
+        if (null !== $value) {
+            self::$hidden[$entity] = array_diff_key(self::$hidden[$entity], [$property => true]);
+        }
+
+        return null === $value;
     }
 
     /** The value of a property, null when it is not initialized. */

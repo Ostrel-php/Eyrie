@@ -374,8 +374,10 @@ The conditions are added to the queries of the entity, their aggregates, pages a
 The conditions also reach the filtered entities that a query reads through a relation or a subquery:
 
 - **A collection,** in `array_any()`, `array_all()` and `count()`, and a query on [another entity](#other-entities) in a closure: the hidden rows are neither matched nor counted.
-- **A nullable relation,** such as `?Customer $customer`: a hidden customer reads as `null`, as a missing one would. A condition on it is false, a projection gives `null`, and `include()` gives the property `null`.
-- **A relation that cannot be null,** such as `Customer $customer`: the row that reads through it is left out, as an inner join would do. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` returns no name for the invoices of a hidden customer, and `include(fn(Invoice $i) => $i->customer)` leaves these invoices out. The foreign key itself, `$i->customer->id`, is a column of the invoice: reading it hides nothing.
+- **A nullable relation,** such as `?Customer $customer`: a hidden customer is read as `null`, as a missing one would be. A projection gives `null`, `include()` gives the property `null`, and a condition compares a `null`: `$i->customer?->name === 'Smith'` is false, `$i->customer?->name !== 'Smith'` is true.
+- **A relation that cannot be null,** such as `Customer $customer`: the row that reads through it is left out, as an inner join would do. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` returns no name for the invoices of a hidden customer, and `include(fn(Invoice $i) => $i->customer)` leaves these invoices out. `count()`, `any()` and the other methods of the same query leave them out too.
+
+The foreign key itself is a column of the invoice, which hides nothing: `$i->customer->id`, `$i->customer === $customer` and `$i->customer === null` read it, also for a hidden customer.
 
 ```php
 $db = $db->filtered(new RegionFilter($region));
@@ -384,6 +386,9 @@ $db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith
 ```
 
 Give the filter to both entities, as `RegionFilter` does, so that no row refers to a hidden one. The condition of a filter is not filtered itself: when it reads another entity, such as `fn(Customer $c) => $c->country->region === $this->region`, the filters of `Country` are not added to it.
+
+- **Writing an entity with a hidden relation:** `update()` leaves the foreign key of a relation that `include()` read as `null` because of a filter, as it does for a relation that is not loaded. Give the property another entity to change it.
+- **A query inside a closure** runs in the SQL of the one around it, with its filters: start both from the same copy. An inner query with a filter, or a tenant, that the outer one does not have throws an `Eyrie\Exception\LogicException`.
 
 On PostgreSQL, [row-level security](soft-delete-and-tenants.md#what-is-not-filtered) checks a condition in the database itself, for raw SQL and the other clients too.
 

@@ -227,6 +227,11 @@ final class Sqlite implements Dialect
         return "AVG($sql)";
     }
 
+    public function exists(): string
+    {
+        return 'EXISTS (SELECT 1';
+    }
+
     public function among(string $keys, string $select): string
     {
         return "($keys) IN ($select)";
