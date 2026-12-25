@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [1.0.0] - 2026-12-25
 
-The public API is frozen: see [UPGRADE-1.0.md](UPGRADE-1.0.md) to come from 0.12.
+The public API is frozen: see [UPGRADE-1.0.md](https://github.com/Ostrel-php/Eyrie/blob/main/UPGRADE-1.0.md) to come from 0.12.
 
 ### Added
 
