@@ -3,7 +3,7 @@ title: Eyrie vs Doctrine
 description: What each ORM offers, feature by feature, with the measured differences.
 ---
 
-Eyrie and Doctrine ORM both map PHP objects to tables, with different designs. Eyrie writes queries as PHP closures, writes explicitly and versions the stored procedures, functions and triggers with the schema. Doctrine brings a unit of work, inheritance, events, more databases and a stable 3.x API. This page compares them to help you choose; [Coming from Doctrine](doctrine.md) shows how to convert an application.
+Eyrie and Doctrine ORM both map PHP objects to tables, with different designs. Eyrie writes queries as PHP closures, writes explicitly and versions the stored procedures, functions and triggers with the schema. Doctrine brings a unit of work, inheritance, events and more databases. Both follow semantic versioning: Eyrie since 1.0, Doctrine ORM in its 3.x versions. This page compares them to help you choose; [Coming from Doctrine](doctrine.md) shows how to convert an application.
 
 The comparison is made against Doctrine ORM 3.8, DBAL 4.6 and Migrations 3.9, from their source code and documentation. A point marked *Not checked* was not verified on the Doctrine side.
 
