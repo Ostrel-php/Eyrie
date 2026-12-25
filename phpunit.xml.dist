@@ -24,5 +24,12 @@
         <include>
             <directory>src</directory>
         </include>
+        <!-- their tests run Rector and PHPStan in another process, which the code coverage does not see -->
+        <exclude>
+            <file>src/Bridge/PhpStan/QueryClosureRule.php</file>
+            <file>src/Bridge/Rector/DoctrineEntityRector.php</file>
+            <file>src/Bridge/Rector/OneQueryClosurePerLineRector.php</file>
+            <file>src/Bridge/Rector/TranslatableClosureRector.php</file>
+        </exclude>
     </source>
 </phpunit>

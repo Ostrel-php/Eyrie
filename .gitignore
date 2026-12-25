@@ -68,6 +68,7 @@
 
 # Compiled Flex recipe
 /var/recipes/
+/var/coverage/
 
 # Applications of the benchmark: no lock file, they follow the current versions
 /bench/shop/*/composer.lock

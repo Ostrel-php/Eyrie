@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe docs docs-build docs-api docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe coverage docs docs-build docs-api docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -108,6 +108,21 @@ docs: ## Serve the documentation site on http://localhost:4321/Eyrie/
 
 docs-build: ## Build the documentation site and check its links
 	$(DC) run --rm docs sh -c "npm ci && npm run build"
+
+# One run per database, then merged: the code of a dialect only runs on its database
+COVERAGE_MIN ?= 92
+COVER = $(DC) run --rm --user $(UID):$(GID) $(1) php php -d pcov.enabled=1 vendor/bin/phpunit --no-progress --coverage-php var/coverage/$(2).cov
+MYSQL_ENV = --env DB_USER=root --env DB_PASSWORD=eyrie --env DB_DSN='mysql:host=$(1);dbname=eyrie;charset=utf8mb4'
+
+coverage: ## Measure the code coverage on the four databases: var/coverage/html, and a failure under COVERAGE_MIN percent
+	rm -rf var/coverage && mkdir -p var/coverage
+	$(DC) up --detach --wait db mysql mariadb
+	$(call COVER,,pgsql)
+	$(call COVER,--env DB_DSN=sqlite::memory:,sqlite)
+	$(call COVER,$(call MYSQL_ENV,mysql),mysql)
+	$(call COVER,$(call MYSQL_ENV,mariadb),mariadb)
+	$(DC) run --rm --no-deps --user $(UID):$(GID) php vendor/bin/phpcov merge --html var/coverage/html --clover var/coverage/clover.xml var/coverage
+	$(DC) run --rm --no-deps --user $(UID):$(GID) php php tools/coverage/badge.php var/coverage/clover.xml var/coverage/coverage.json $(COVERAGE_MIN)
 
 docs-api: ## Write the API reference, docs/api, from the docblocks of the public classes
 	$(PHP) php tools/api-docs/generate.php

@@ -21,6 +21,7 @@
         "maglnet/composer-require-checker": "^4.25",
         "ostrel-php/ostrel": "^1.0",
         "phpstan/phpstan": "^2.4",
+        "phpunit/phpcov": "^13.3",
         "phpunit/phpunit": "^13.5",
         "rector/rector": "^2.9.3",
         "symfony/framework-bundle": "^8.2",
