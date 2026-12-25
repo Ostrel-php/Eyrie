@@ -75,10 +75,6 @@ class SqlTranslator
     private array $scopes;
     /** @var array<class-string, true> the entities read through a join or a subquery */
     private array $reached = [];
-    /** @var array<string, class-string> the entity of each join, by its SQL */
-    private array $joined = [];
-    /** @var array<string, true> the joins of a relation that cannot be null, by their SQL */
-    private array $required = [];
 
     /**
      * @param Metadata|array<int|string, array{sql: string, type: ?string}> $root    the entity received by the closure, or the results() of groupBy()
@@ -132,26 +128,26 @@ class SqlTranslator
         return array_keys($this->reached);
     }
 
-    /** @return array<string, class-string> the entity of each join, by its SQL: see Query, which adds the tenant to it */
+    /** @return array<string, class-string> the entity of each join of joins(), by its SQL: see Query, which adds the tenant to it */
     public function joined(): array
     {
-        return $this->joined;
+        return array_combine($this->scopes[0]->joins, $this->scopes[0]->joined);
     }
 
-    /** @return list<string> the joins of a relation that cannot be null: the filters of their entity hide the row that reads them */
+    /** @return list<string> the ones of joins() whose relation cannot be null: the filters of their entity hide the row that reads them */
     public function required(): array
     {
-        return array_keys($this->required);
+        return array_values(array_intersect_key($this->scopes[0]->joins, $this->scopes[0]->required));
     }
 
     /** @param ManyToOneRelation|OneToOneRelation $relation */
     private function addJoin(Scope $scope, string $alias, string $sql, array $relation): void
     {
-        $scope->joins[$alias] ??= $sql;
+        $scope->joins[$alias] = $sql;
+        $scope->joined[$alias] = $relation['target'];
         $this->reached[$relation['target']] = true;
-        $this->joined[$sql] = $relation['target'];
         if (!$relation['nullable']) {
-            $this->required[$sql] = true;
+            $scope->required[$alias] = true;
         }
     }
 
@@ -196,12 +192,13 @@ class SqlTranslator
     {
         $joins = $where = [];
         foreach ($scope->joins as $alias => $sql) {
-            $class = $this->joined[$sql];
+            $class = $scope->joined[$alias];
+            $required = isset($scope->required[$alias]);
             $tenant = Metadata::for($class)->tenantColumn();
             $joins = self::merge($joins, ' '.$sql, null === $tenant ? [] : [' AND ', ['tenant', "$alias.\"$tenant\"", $class]]);
             if ($this->filters) {
-                $filter = self::filter($alias, $class, ' AND ', isset($this->required[$sql]));
-                isset($this->required[$sql]) ? $where[] = $filter : $joins[] = $filter;
+                $filter = self::filter($alias, $class, ' AND ', $required);
+                $required ? $where[] = $filter : $joins[] = $filter;
             }
         }
 

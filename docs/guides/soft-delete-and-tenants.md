@@ -142,7 +142,9 @@ The condition on the tenant is added to:
 - the queries of another entity written in a closure;
 - the `ON` clause of the joins of a relation to one entity, also when the path comes from `orderByPath()` or `wherePath()`.
 
-When the data is consistent, a related row has the same tenant, and the join condition changes nothing. A join made inside a subquery, such as `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, does not get the condition: the subquery has the condition of its own entity.
+When the data is consistent, a related row has the same tenant, and the join condition changes nothing. Since 1.1, a join made inside a subquery, such as `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, has it too: a query that reads an entity with a `#[Tenant]` there needs `forTenant()` or `allTenants()`, as any other.
+
+When the data is not consistent, a relation to a row of another tenant is read as `null`. `include()` of a relation that cannot be null then throws an `Eyrie\Exception\LogicException` that names it: correct the foreign key, or read the row with `allTenants()`.
 
 ### Writing
 

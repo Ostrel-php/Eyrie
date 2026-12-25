@@ -53,7 +53,7 @@ public function orderBy(\Closure $key, \SortDirection $direction = \SortDirectio
 ```
 
 Sorts the results by a value: `orderBy(fn(User $u) => $u->lastName)`. Several calls sort by the first key, then by the
-next ones. Null values come first in ascending order and last in descending order, on every database, as in PHP.
+next ones. Null values come last in ascending order and first in descending order, on every database, as on PostgreSQL.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|

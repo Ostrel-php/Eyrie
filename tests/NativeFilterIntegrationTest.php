@@ -13,6 +13,7 @@ namespace Eyrie\Tests;
 use Eyrie\Database;
 use Eyrie\Exception\EyrieException;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Tests\Fixtures\Filters\Only;
 use Eyrie\Tests\Fixtures\Native\Article;
 use Eyrie\Tests\Fixtures\Native\Comment;
 use Eyrie\Tests\Fixtures\Native\Label;
@@ -89,6 +90,51 @@ final class NativeFilterIntegrationTest extends TestCase
 
         self::assertStringContainsString('"s1.article"."shop_id" = ?', $sql);
         self::assertSame(['A'], array_column($query->toList(), 'name'));
+    }
+
+    public function testTheJoinsOfAFilterHaveTheConditionOfTheTenant(): void
+    {
+        $news = $this->shopA->filtered(new Only(Comment::class, static fn (Comment $c) => 'news' === $c->article->slug));
+        $articles = $news->from(Article::class)->where(static fn (Article $a) => 2 === \count($a->comments));
+
+        self::assertMatchesRegularExpression('/LEFT JOIN "native_articles" ("f\w+\.article") ON \1\."id" = "f\w+"\."article_id" AND \1\."shop_id" = \?/', $articles->toSql()[0]);
+        self::assertSame(1, $articles->count());
+    }
+
+    public function testAJoinInsideASubqueryNeedsTheTenant(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage(Comment::class.' has a #[Tenant]: choose it with forTenant()');
+        $this->database->from(Shop::class)->where(fn (Shop $s) => $this->database->from(Comment::class)->any(static fn (Comment $c) => 'news' === $c->article->slug))->count();
+    }
+
+    public function testAnIncludedEntityOfAnotherTenantThrows(): void
+    {
+        $other = $this->database->forTenant($this->b)->from(Article::class)->first() ?? self::fail();
+        $this->database->execute('UPDATE "native_comments" SET "article_id" = ? WHERE "body" = ? AND "shop_id" = ?', [$other->id, 'First', $this->a->id]);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage(Comment::class.'::$article cannot be null, and its '.Article::class.' is missing: its row belongs to another tenant');
+        $this->shopA->from(Comment::class)->include(static fn (Comment $c) => $c->article)->toList();
+    }
+
+    public function testAnInnerQueryOfAnotherTenantIsRefused(): void
+    {
+        $shopB = $this->database->forTenant($this->b);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('which has not the tenant of the inner one for '.Comment::class);
+        $this->shopA->from(Article::class)->where(static fn (Article $a) => $shopB->from(Comment::class)->any(static fn (Comment $c) => $c->body === $a->title))->count();
+    }
+
+    public function testAReferenceCanBeStoredInASession(): void
+    {
+        $label = new Label('stored');
+        $this->database->forTenant($this->a->id)->insert($label); // its shop is a reference
+        $stored = unserialize(serialize($label));
+
+        self::assertInstanceOf(Label::class, $stored);
+        self::assertSame($this->a->id, $stored->shop->id);
     }
 
     public function testInsertGivesTheTenant(): void

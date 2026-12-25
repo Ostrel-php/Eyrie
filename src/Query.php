@@ -19,6 +19,7 @@ use Eyrie\Expression as E;
 use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\Mysql;
+use Eyrie\Sql\Renderer;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -37,8 +38,8 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type ManyToManyRelation from Metadata
  *
  * @phpstan-type CollectionFilter array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>, values: list<mixed>}
- * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure>>, filters: list<CollectionFilter>}
- * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, nullable: bool, offset: int, count: int, id: int}|Collection
+ * @phpstan-type Collection array{kind: 'many', parent: string, property: string, owner: class-string, relation: OneToManyRelation|ManyToManyRelation, includes: list<non-empty-list<\Closure|string>>, filters: list<CollectionFilter>}
+ * @phpstan-type Load array{kind: 'one', parent: string, property: string, class: class-string, nullable: bool, hides: bool, offset: int, count: int, id: int}|Collection
  *
  * @implements \IteratorAggregate<int, R>
  */
@@ -54,7 +55,7 @@ final class Query implements \IteratorAggregate
     /** @var list<array{\Closure|E\Node, \SortDirection}> */
     private array $orders = [];
     private ?\Closure $projection = null;
-    /** @var list<non-empty-list<\Closure>> navigation, then the navigations from the entities it reaches */
+    /** @var list<non-empty-list<\Closure|string>> navigation, then the navigations from the entities it reaches */
     private array $includes = [];
     /** @var list<\Closure> every closure given to include(), here and in the query that loads this one as a collection */
     private array $navigations = [];
@@ -121,7 +122,7 @@ final class Query implements \IteratorAggregate
 
     /**
      * Sorts the results by a value: `orderBy(fn(User $u) => $u->lastName)`. Several calls sort by the first key, then by the
-     * next ones. Null values come first in ascending order and last in descending order, on every database, as in PHP.
+     * next ones. Null values come last in ascending order and first in descending order, on every database, as on PostgreSQL.
      *
      * @param \Closure(E): mixed $key       receives the entity, returns the value to sort by
      * @param \SortDirection     $direction Ascending by default; orderByDescending() is a shortcut for Descending
@@ -373,6 +374,21 @@ final class Query implements \IteratorAggregate
     }
 
     /**
+     * include() of a relation whose name is known at run time.
+     *
+     * @internal
+     *
+     * @return self<E, R>
+     */
+    public function includePath(string $property): self
+    {
+        $q = clone $this;
+        $q->includes[] = [$property];
+
+        return $q;
+    }
+
+    /**
      * Groups the rows by a key, and turns each group into a result with the native PHP functions:
      * `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
      * `groupBy(fn(Order $o) => $o->user->id, fn(int $user, array $orders) => ['user' => $user, 'total' => array_sum(array_column($orders, 'amount'))])`.
@@ -575,7 +591,7 @@ final class Query implements \IteratorAggregate
     {
         $sql = '';
         $params = [];
-        [$artifact, $slots] = $this->db->compiler->compile($values, 'update', $this->class);
+        [$artifact, $slots] = $this->db->compile($values, 'update', $this->class);
         $this->reach($artifact);
         $this->db->renderer->render($artifact['parts'], $slots, $sql, $params);
         [$table, $where, $whereParams] = $this->target();
@@ -696,7 +712,7 @@ final class Query implements \IteratorAggregate
     /** @return self<E, R> ordered by the primary key after its own order, unless it already is */
     private function orderedByKey(): self
     {
-        $sorted = array_map($this->orderSql(...), array_keys($this->orders));
+        $sorted = array_map(fn (int $i) => $this->orderSql($i), array_keys($this->orders));
         $query = $this;
         foreach (array_keys(Metadata::for($this->class)->keyColumns()) as $key) {
             $byKey = $this->orderByPath($key);
@@ -828,20 +844,21 @@ final class Query implements \IteratorAggregate
     private function orderSignature(): string
     {
         $signature = [];
+        $renderer = new Renderer($this->db->dialect, $this->db->tenantValue(...)); // a filter may hold the time of the request
         foreach ($this->orders as $i => [, $direction]) {
-            $signature[] = [...$this->orderSql($i), $direction->name];
+            $signature[] = [...$this->orderSql($i, $renderer), $direction->name];
         }
 
         return substr(hash('xxh128', serialize([$this->class, $signature])), 0, 16);
     }
 
     /** @return array{string, list<mixed>} SQL of one key of the order, with its parameters */
-    private function orderSql(int $i): array
+    private function orderSql(int $i, ?Renderer $renderer = null): array
     {
         [$artifact, $values] = $this->order($i);
         $sql = '';
         $params = [];
-        $this->db->renderer->render($artifact['parts'], $values, $sql, $params);
+        ($renderer ?? $this->db->renderer)->render($artifact['parts'], $values, $sql, $params);
 
         return [$sql, $params];
     }
@@ -878,7 +895,7 @@ final class Query implements \IteratorAggregate
         $joins = [];
 
         if (null !== $this->projection) {
-            [$artifact, $slots] = $this->db->compiler->compile($this->projection, 'select', $this->class);
+            [$artifact, $slots] = $this->db->compile($this->projection, 'select', $this->class);
             $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $slots, $select, $selectParams);
             $plan = $artifact['plan'] ?? null;
@@ -905,12 +922,12 @@ final class Query implements \IteratorAggregate
     {
         $select = '';
         $params = [];
-        [$artifact, $values] = $this->db->compiler->compile($key, 'select', $this->class);
+        [$artifact, $values] = $this->db->compile($key, 'select', $this->class);
         $this->reach($artifact);
         $this->db->renderer->render($artifact['parts'], $values, $select, $params);
         $keyType = LambdaCompiler::valueType($artifact);
         $joins = array_fill_keys($artifact['joins'], true);
-        [$artifact, $slots] = $this->db->compiler->compile($result, 'group', $this->class);
+        [$artifact, $slots] = $this->db->compile($result, 'group', $this->class);
         $this->reach($artifact);
         if ([] !== $artifact['parts']) {
             $select .= ', ';
@@ -942,30 +959,17 @@ final class Query implements \IteratorAggregate
      */
     private function clauses(array $joins = []): array
     {
+        if ($this->db->isFiltered()) {
+            $joins += $this->read(); // a hidden entity leaves out the row that reads it: count() has to agree with toList()
+        }
         $where = $order = '';
         $whereParams = $orderParams = [];
         foreach ($this->wheres as $i => $condition) {
             $where .= 0 === $i ? ' WHERE ' : ' AND ';
-            [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compiler->compile($condition, 'where', $this->class, siblings: $this->wheres);
+            [$artifact, $values] = \is_array($condition) ? $this->expression(...$condition) : $this->db->compile($condition, 'where', $this->class, siblings: $this->wheres);
             $this->reach($artifact);
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
-        }
-        foreach ($this->db->conditions($this->class) as $condition) {
-            $where .= '' === $where ? ' WHERE ' : ' AND ';
-            [$artifact, $values] = $this->db->compiler->compile($condition, 'filter', $this->class);
-            $this->reach($artifact);
-            $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
-            $joins += array_fill_keys($artifact['joins'], false); // the condition of a filter is not filtered
-        }
-        $native = SqlTranslator::hidden(Metadata::for($this->class), 't0', $this->deleted);
-        if ([] !== $native) {
-            $where .= '' === $where ? ' WHERE ' : ' AND ';
-            $this->db->renderer->render($native, [], $where, $whereParams);
-        }
-        if (null !== $this->after) {
-            $where .= ('' === $where ? ' WHERE ' : ' AND ').$this->after[0];
-            array_push($whereParams, ...$this->after[1]);
         }
         foreach ($this->orders as $i => [, $direction]) {
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
@@ -977,6 +981,21 @@ final class Query implements \IteratorAggregate
             $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
         }
 
+        // after every join of the query: see condition()
+        foreach ($this->db->conditions($this->class) as $condition) {
+            $where .= '' === $where ? ' WHERE ' : ' AND ';
+            [$parts, $values] = $this->condition($condition, $joins);
+            $this->db->renderer->render($parts, $values, $where, $whereParams);
+        }
+        $native = SqlTranslator::hidden(Metadata::for($this->class), 't0', $this->deleted);
+        if ([] !== $native) {
+            $where .= '' === $where ? ' WHERE ' : ' AND ';
+            $this->db->renderer->render($native, [], $where, $whereParams);
+        }
+        if (null !== $this->after) {
+            $where .= ('' === $where ? ' WHERE ' : ' AND ').$this->after[0];
+            array_push($whereParams, ...$this->after[1]);
+        }
         $joinParams = $joinsWhereParams = [];
         $joinsWhere = '';
         $from = $this->joins($joins, $joinParams, $joinsWhere, $joinsWhereParams);
@@ -985,6 +1004,48 @@ final class Query implements \IteratorAggregate
         }
 
         return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$joinParams, ...$whereParams, ...$joinsWhereParams, ...$orderParams]];
+    }
+
+    /**
+     * The joins of what the query reads: its projection, or the relations to one entity of include().
+     *
+     * @return array<string, true>
+     */
+    private function read(): array
+    {
+        $joins = [];
+        if (null !== $this->projection) {
+            [$artifact] = $this->db->compile($this->projection, 'select', $this->class);
+            $this->reach($artifact);
+
+            return array_fill_keys($artifact['joins'], true);
+        }
+        $select = '';
+        $this->loads(Metadata::for($this->class), $select, $joins);
+
+        return array_fill_keys(array_keys($joins), true);
+    }
+
+    /**
+     * The condition of a filter on the entity queried, which is not filtered itself: it has a table of its own when it needs
+     * a join that the query reads with filters. A hidden entity would read as null there, and satisfy a `!==`.
+     *
+     * @param array<string, bool> $joins receives the joins of the condition
+     *
+     * @return array{0: Parts, 1: list<mixed>}
+     */
+    private function condition(\Closure $condition, array &$joins): array
+    {
+        [$artifact, $values] = $this->db->compile($condition, 'filter', $this->class);
+        $this->reach($artifact);
+        foreach ($artifact['joins'] as $join) {
+            if (($joins[$join] ?? false) && [] !== $this->db->conditions($this->joinClasses[$join])) {
+                return $this->db->ownCondition($condition, $this->class, 't0');
+            }
+        }
+        $joins += array_fill_keys($artifact['joins'], false);
+
+        return [$artifact['parts'], $values];
     }
 
     /**
@@ -1008,7 +1069,7 @@ final class Query implements \IteratorAggregate
     {
         $key = $this->orders[$i][0];
 
-        $compiled = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compiler->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
+        $compiled = $key instanceof E\Node ? $this->expression($key, []) : $this->db->compile($key, 'order', $this->class, siblings: array_column($this->orders, 0));
         $this->reach($compiled[0]);
 
         return $compiled;
@@ -1076,16 +1137,16 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * @param non-empty-list<\Closure> $include
-     * @param string                   $alias   where the first closure starts, with its entity and path
-     * @param array<string, bool>      $joins
-     * @param array<string, Load>      $loads
-     * @param int                      $columns number of selected columns
+     * @param non-empty-list<\Closure|string> $include
+     * @param string                          $alias   where the first closure starts, with its entity and path
+     * @param array<string, bool>             $joins
+     * @param array<string, Load>             $loads
+     * @param int                             $columns number of selected columns
      */
     private function load(array $include, string $alias, Metadata $meta, string $path, string &$select, array &$joins, array &$loads, int &$columns): void
     {
         $then = \array_slice($include, 1);
-        [$artifact, $values] = $this->db->compiler->compile($include[0], 'include', $meta->class, siblings: $this->navigations);
+        [$artifact, $values] = \is_string($include[0]) ? [['paths' => [[$include[0]]]], []] : $this->db->compile($include[0], 'include', $meta->class, siblings: $this->navigations);
         $this->reach($artifact);
         $paths = $artifact['paths'] ?? [];
         if ([] !== $then && 1 !== \count($paths)) {
@@ -1121,7 +1182,7 @@ final class Query implements \IteratorAggregate
                 $meta = Metadata::for($relation['target']);
                 if (!isset($loads[$key])) {
                     $select .= ', '.self::columns($alias, $meta);
-                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'nullable' => $relation['nullable'], 'offset' => $columns, 'count' => \count($meta->selected()), 'id' => $columns + (int) array_search(array_values($meta->keyColumns())[0], $meta->selected(), true)];
+                    $loads[$key] = ['kind' => 'one', 'parent' => $path, 'property' => $property, 'class' => $meta->class, 'nullable' => $relation['nullable'], 'hides' => 'many-to-one' === $relation['kind'] && ([] !== $this->db->conditions($meta->class) || null !== $meta->tenantColumn()), 'offset' => $columns, 'count' => \count($meta->selected()), 'id' => $columns + (int) array_search(array_values($meta->keyColumns())[0], $meta->selected(), true)];
                     $columns += \count($meta->selected());
                 }
                 $path = $key;
@@ -1163,6 +1224,9 @@ final class Query implements \IteratorAggregate
                 $objects[$key] = $object;
                 if (null !== $objects[$load['parent']]) {
                     Hydrator::assign($objects[$load['parent']], $load['property'], $object);
+                    if (null === $object && $load['hides']) {
+                        Hydrator::hide($objects[$load['parent']], $load['property']);
+                    }
                 }
             }
             $results[] = $entity;
@@ -1205,7 +1269,10 @@ final class Query implements \IteratorAggregate
             if (null !== $index) {
                 $indexed = [];
                 foreach ($collection as $child) {
-                    $key = Hydrator::read($child, $index);
+                    $key = $child;
+                    foreach (explode('.', $index) as $step) { // a property of a value object
+                        $key = \is_object($key) ? Hydrator::read($key, $step) : null;
+                    }
                     $key = $key instanceof \BackedEnum ? $key->value : $key;
                     if (!\is_int($key) && !\is_string($key)) {
                         throw new LogicException("{$load['owner']}::\${$load['property']} is indexed by \${$index}, which holds no int or string");
@@ -1254,11 +1321,9 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($parts, $values, $where, $params);
         }
         foreach ($this->db->conditions($this->class) as $condition) {
-            [$artifact, $values] = $this->db->compiler->compile($condition, 'filter', $this->class);
-            $this->joinClasses += $artifact['joined'] ?? [];
-            $joins += array_fill_keys($artifact['joins'], false);
+            [$parts, $values] = $this->condition($condition, $joins);
             $where .= ' AND ';
-            $this->db->renderer->render($artifact['parts'], $values, $where, $params);
+            $this->db->renderer->render($parts, $values, $where, $params);
         }
         $native = SqlTranslator::hidden($meta, 't0');
         if ([] !== $native) {
@@ -1305,7 +1370,7 @@ final class Query implements \IteratorAggregate
         $type = null;
         if (null !== $selector) {
             $select = '';
-            [$artifact, $slots] = $this->db->compiler->compile($selector, 'select', $this->class);
+            [$artifact, $slots] = $this->db->compile($selector, 'select', $this->class);
             $this->reach($artifact);
             $type = LambdaCompiler::valueType($artifact);
             if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {

@@ -210,6 +210,12 @@ class Mysql implements Dialect
         return "AVG($sql + 0e0)";
     }
 
+    /** MySQL 8.4 may turn it into a semijoin that forgets a part of its conditions, and read the rows that they hide. */
+    public function exists(): string
+    {
+        return 'EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1';
+    }
+
     /** A statement reads the table that it changes through a derived table only. */
     public function among(string $keys, string $select): string
     {
