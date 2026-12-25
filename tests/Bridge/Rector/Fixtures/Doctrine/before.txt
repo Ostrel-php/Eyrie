@@ -179,8 +179,9 @@ class Article extends Content
     #[ORM\JoinColumn(referencedColumnName: 'number')]
     private ?Invoice $invoice = null;
 
-    #[ORM\ManyToMany(targetEntity: Tag::class, inversedBy: 'articles', cascade: ['persist'])]
+    #[ORM\ManyToMany(targetEntity: Tag::class, inversedBy: 'articles', cascade: ['persist'], indexBy: 'name')]
     #[ORM\JoinTable(name: 'article_tags')]
+    #[ORM\OrderBy(['name' => 'asc'])]
     #[ORM\InverseJoinColumn(name: 'label_id', referencedColumnName: 'id', onDelete: 'CASCADE')]
     private Collection $tags;
 

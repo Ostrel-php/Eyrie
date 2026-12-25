@@ -56,8 +56,8 @@
       ["Lazy loading", "N", "A relation not loaded is uninitialized and throws when read", "Y", "Lazy ghosts, `EXTRA_LAZY` collections"],
       ["Eager loading", "Y", "`include()` per query, chained; collections in a second query", "Y", "Fetch joins, `fetch: EAGER` in batches"],
       ["Cascade, orphan removal", "N", "`insert()` sorts related entities; the database keeps its `ON DELETE`", "Y", "`persist`, `remove`, `refresh`, `detach`, `orphanRemoval`"],
-      ["Ordered collections", "N", "Ordered by primary key", "Y", "`#[OrderBy]`"],
-      ["Indexed collections", "N", "", "Y", "`indexBy`, `INDEX BY`"]
+      ["Ordered collections", "Y", "`orderBy:` on `#[ReferencedBy]` and `#[LinkedBy]`", "Y", "`#[OrderBy]`"],
+      ["Indexed collections", "Y", "`indexBy:` on `#[ReferencedBy]` and `#[LinkedBy]`", "Y", "`indexBy`, `INDEX BY`"]
     ]],
     ["Writing", [
       ["Unit of work, identity map", "N", "By design: reads are not tracked", "Y", ""],

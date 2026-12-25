@@ -20,9 +20,9 @@ use Eyrie\Exception\MappingException;
  * @phpstan-type Field array{column: string, type: string, nullable: bool, sqlType: ?string, default: ?string}
  * @phpstan-type ValueObjects array{class: class-string, nullable: bool, properties: non-empty-list<string>, required: list<string>}
  * @phpstan-type ManyToOneRelation array{kind: 'many-to-one', target: class-string, names: string|array<string, string>|null, nullable: bool}
- * @phpstan-type OneToManyRelation array{kind: 'one-to-many', target: class-string, mappedBy: string}
+ * @phpstan-type OneToManyRelation array{kind: 'one-to-many', target: class-string, mappedBy: string, orderBy: array<string, bool>, indexBy: ?string}
  * @phpstan-type OneToOneRelation array{kind: 'one-to-one', target: class-string, mappedBy: string, nullable: true}
- * @phpstan-type ManyToManyRelation array{kind: 'many-to-many', target: class-string, table: string, column: string, targetColumn: string}
+ * @phpstan-type ManyToManyRelation array{kind: 'many-to-many', target: class-string, table: string, column: string, targetColumn: string, orderBy: array<string, bool>, indexBy: ?string}
  * @phpstan-type Relation ManyToOneRelation|OneToManyRelation|OneToOneRelation|ManyToManyRelation
  *
  * @internal
@@ -318,10 +318,11 @@ final class Metadata
                 if ($column === $targetColumn) {
                     throw new MappingException("{$class}::\${$p->name} links two entities with the same column: set column and targetColumn");
                 }
-                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $linkedBy->entity, 'table' => $linkedBy->table, 'column' => $column, 'targetColumn' => $targetColumn];
+                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $linkedBy->entity, 'table' => $linkedBy->table, 'column' => $column, 'targetColumn' => $targetColumn, 'orderBy' => self::order($linkedBy->orderBy), 'indexBy' => $linkedBy->indexBy];
             } elseif (null !== $referencedBy) {
                 $relations[$p->name] = match (true) {
-                    'array' === $typeName => ['kind' => 'one-to-many', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property],
+                    'array' === $typeName => ['kind' => 'one-to-many', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'orderBy' => self::order($referencedBy->orderBy), 'indexBy' => $referencedBy->indexBy],
+                    [] !== $referencedBy->orderBy || null !== $referencedBy->indexBy => throw new MappingException("{$class}::\${$p->name} is a single entity: orderBy and indexBy are for a collection"),
                     $typeName === $referencedBy->entity && $type->allowsNull() => ['kind' => 'one-to-one', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'nullable' => true],
                     default => throw new MappingException("{$class}::\${$p->name} must be an array, or ?{$referencedBy->entity} when a single one refers to this entity"),
                 };
@@ -471,6 +472,46 @@ final class Metadata
     private static function isEntity(string $class): bool
     {
         return class_exists($class) && [] !== new \ReflectionClass($class)->getAttributes(Entity::class);
+    }
+
+    /**
+     * @param array<mixed> $orderBy
+     *
+     * @return array<string, bool> whether each property is sorted in descending order
+     */
+    private static function order(array $orderBy): array
+    {
+        $order = [];
+        foreach ($orderBy as $property => $direction) {
+            $order[(string) $property] = $direction instanceof \SortDirection ? \SortDirection::Descending === $direction : throw new MappingException(\sprintf('orderBy gives a SortDirection to each property: %s given for %s', get_debug_type($direction), $property));
+        }
+
+        return $order;
+    }
+
+    /**
+     * Checks the order and the keys of a collection against the properties of its entity.
+     *
+     * @throws MappingException
+     */
+    public function checkCollection(string $property): void
+    {
+        $relation = $this->relation($property);
+        if ('one-to-many' !== $relation['kind'] && 'many-to-many' !== $relation['kind']) {
+            return;
+        }
+        $target = self::for($relation['target']);
+        foreach (array_keys($relation['orderBy']) as $sorted) {
+            if (!isset($target->fields[$sorted])) {
+                throw new MappingException("{$this->class}::\${$property} is ordered by {$target->class}::\$".str_replace('.', '->', $sorted).', which is not a property stored in a column: name one, or the path of one in a value object, such as price.amount');
+            }
+        }
+        if (null !== $relation['indexBy']) {
+            $field = $target->fields[$relation['indexBy']] ?? throw new MappingException("{$this->class}::\${$property} is indexed by {$target->class}::\${$relation['indexBy']}, which is not a property stored in a column");
+            if ($field['nullable'] || !(\in_array($field['type'], ['int', 'string'], true) || is_subclass_of($field['type'], \BackedEnum::class))) {
+                throw new MappingException("{$this->class}::\${$property} is indexed by {$target->class}::\${$relation['indexBy']}, which must be an int, a string or a backed enum that cannot be null");
+            }
+        }
     }
 
     private static function snake(string $name): string

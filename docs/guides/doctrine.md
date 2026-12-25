@@ -56,7 +56,7 @@ Keep `doctrine/orm` installed while it runs, and convert the entities that refer
 - **Columns:** they keep their names and their types. A column without an explicit `name` gets the name that Doctrine gives it with its `underscore` [naming strategy][naming], which the Symfony recipe of Doctrine sets: `createdAt` is stored in `created_at`, and the class `BlogPost` in the table `blog_post`. Eyrie names columns and tables in snake case by default too, so these names need no attribute. A `name` given to `ORM\Column` or `ORM\Table` is kept.
 - **Visibility:** a closure reads the properties, so `private` becomes `public private(set)`. Only the class can still write them.
 - **Null:** the type follows the column. A required property that started at `null` is now uninitialized until it has a value.
-- **Collections:** they become arrays, also in the constructor.
+- **Collections:** they become arrays, also in the constructor. `#[ORM\OrderBy]` and `indexBy` become the [`orderBy:` and `indexBy:`](relations.md#ordered-and-indexed-collections) arguments of the relation.
 - **Other properties:** Eyrie maps every property. The ones that Doctrine ignored have `#[NotMapped]`.
 
 ## What is left to do
@@ -68,7 +68,6 @@ What has no equivalent keeps its Doctrine attribute, with the arguments left to 
 | `cascade: ['persist']` | give every entity to [`insert()`](writes.md), which sorts them |
 | `cascade: ['remove']`, `orphanRemoval`, `onDelete` | the foreign keys of the database keep their `ON DELETE`; otherwise, delete the entities yourself |
 | `fetch` | [`include()`](relations.md#loading-relations), in each query |
-| `#[OrderBy]` | a collection is ordered by primary key: sort the array, or write a query |
 | `repositoryClass` | a class of yours, which receives the `Database` |
 | `#[PrePersist]` and the other callbacks | the constructor, or a [trigger](database.md) |
 | an identifier generator | `Uuid::v7()` in the constructor |

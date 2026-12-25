@@ -187,7 +187,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-A collection is loaded by a second query, `WHERE user_id = ANY(?)` on PostgreSQL and `WHERE user_id IN (...)` on the other databases, ordered by primary key, whatever the number of users. A missing many-to-one relation is `null`.
+A collection is loaded by a second query, `WHERE user_id = ANY(?)` on PostgreSQL and `WHERE user_id IN (...)` on the other databases, whatever the number of users. It is ordered by primary key, unless it has an [order](#ordered-and-indexed-collections). A missing many-to-one relation is `null`.
 
 `include()` is ignored by `select()`, which only reads the columns it needs.
 
@@ -205,6 +205,42 @@ To load a part of a collection, filter it with `array_filter()`. The condition c
 ```php
 $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
 ```
+
+## Ordered and indexed collections
+
+`orderBy:` gives the order of a collection, and `indexBy:` its keys, on `#[ReferencedBy]` and `#[LinkedBy]`:
+
+```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'products')]
+final class Product
+{
+    public int $id;
+
+    /** @var list<Picture> */
+    #[ReferencedBy(Picture::class, 'product', orderBy: ['position' => \SortDirection::Ascending])]
+    public array $pictures;
+
+    /** @var array<string, Translation> by locale */
+    #[ReferencedBy(Translation::class, 'product', indexBy: 'locale')]
+    public array $translations;
+
+    /** @var array<string, Category> by name */
+    #[LinkedBy(Category::class, table: 'product_categories', orderBy: ['name' => \SortDirection::Ascending], indexBy: 'name')]
+    public array $categories;
+}
+
+$product = $db->from(Product::class)->include(fn(Product $p) => [$p->pictures, $p->translations])->first();
+$product->translations['fr']->title;
+```
+
+- **`orderBy`:** properties of the entity of the collection, each with a `\SortDirection`, the enum of PHP 8.6 (available on PHP 8.4 and 8.5 through `symfony/polyfill-php86`). A property of a value object is named by its path, such as `'price.amount'`. The primary key follows, so that two loads give the same order. `null` values come last in ascending order, as in [`orderBy()`](queries.md#sorting).
+- **`indexBy`:** a property of the entity of the collection, an `int`, a `string` or a backed enum, which cannot be null. Its values are the keys of the array; the value of an enum is the key. Two entities of one collection with the same key throw an `Eyrie\Exception\LogicException`: add a `#[Unique]` on the property and the foreign key, so that the database refuses them first.
+
+Both apply to the collections loaded by `include()`, also with `array_filter()`. An unknown property, a relation, or a key that can be null throws an `Eyrie\Exception\MappingException` when the collection is first loaded. In a query, `array_any()`, `array_all()` and `count()` read an indexed collection as any other.
 
 ## Current limits
 

@@ -231,6 +231,12 @@ See [ADR 0030](adr/0030-filters-in-joins-and-subqueries.md):
 - [x] The filters of `filtered()` in the joins and subqueries that read a filtered entity, instead of an exception
 - [x] The tenant in the joins inside subqueries
 
+See [ADR 0031](adr/0031-ordered-and-indexed-collections.md):
+
+- [x] Ordered collections: `orderBy:` on `#[ReferencedBy]` and `#[LinkedBy]`
+- [x] Indexed collections: `indexBy:`
+- [x] The Rector rule converts `#[ORM\OrderBy]` and `indexBy` of Doctrine
+
 Last, once the rest of 1.1 is done:
 
 - [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))

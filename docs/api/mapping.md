@@ -161,13 +161,15 @@ property tells how many there are: an array for a collection, a nullable entity 
 ### Options
 
 ```php
-public function __construct(string $entity, string $property)
+public function __construct(string $entity, string $property, array $orderBy = [], ?string $indexBy = null)
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$entity` | `class-string` |  | the entity that holds the foreign key |
 | `$property` | `string` |  | its property that refers to this entity |
+| `$orderBy` | `array<string, \SortDirection>` | `[]` | the order of a collection: properties of the entity, with their direction, such as `['position' => \SortDirection::Ascending]`. The primary key follows |
+| `$indexBy` | `string\|null` | `null` | the property of the entity whose values are the keys of a collection: an int, a string or a backed enum, which cannot be null |
 
 ## LinkedBy
 
@@ -183,7 +185,7 @@ in snake case followed by `_id`.
 ### Options
 
 ```php
-public function __construct(string $entity, string $table, ?string $column = null, ?string $targetColumn = null)
+public function __construct(string $entity, string $table, ?string $column = null, ?string $targetColumn = null, array $orderBy = [], ?string $indexBy = null)
 ```
 
 | Parameter | Type | Default | Description |
@@ -192,6 +194,8 @@ public function __construct(string $entity, string $table, ?string $column = nul
 | `$table` | `string` |  | the link table |
 | `$column` | `string\|null` | `null` | its column holding the primary key of this entity |
 | `$targetColumn` | `string\|null` | `null` | its column holding the primary key of the other entity |
+| `$orderBy` | `array<string, \SortDirection>` | `[]` | the order of the collection: properties of the other entity, with their direction. The primary key follows |
+| `$indexBy` | `string\|null` | `null` | the property of the other entity whose values are the keys of the collection: an int, a string or a backed enum, which cannot be null |
 
 ## Index
 
