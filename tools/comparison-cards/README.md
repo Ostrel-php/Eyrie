@@ -2,6 +2,7 @@
 
 - `features.json`: the feature comparison, the source of `docs/guides/eyrie-vs-doctrine.md`.
 - `cards.html`: the eight cards, one per `?c=1` to `?c=8`, 1200 by 675 pixels.
+- `social-preview.html`: the image of the repository shared on social networks, 1280 by 640 pixels, rendered at a scale of 1 into `docs/assets/social-preview.png` and uploaded in the settings of the repository (GitHub has no API for it). `docs/assets/logo.png` and `logo-dark.png` are the logos rendered with a transparent background (`--default-background-color=00000000`).
 
 To render a card, open it in a headless Chromium-based browser at twice the scale, then convert it to WebP in `docs/assets/comparison/`:
 
