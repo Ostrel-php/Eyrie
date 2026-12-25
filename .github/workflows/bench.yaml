@@ -1,0 +1,92 @@
+name: Benchmark
+
+# Eyrie against Doctrine ORM, on a runner of GitHub rather than a development machine. Runners are shared
+# virtual machines: compare the ratios of one run, not the times of two runs, which may use other processors.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds of the Symfony shop for each application (the best one is kept)
+        default: "5"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# pipefail: a failed benchmark fails its step, even when tee prints its output
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  micro:
+    name: Micro-benchmark (make bench)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - name: Run the benchmark
+        run: |
+          mkdir -p var
+          make bench | tee var/bench.txt
+      - name: Write the summary
+        run: |
+          {
+            echo '## Micro-benchmark'
+            echo
+            echo "$(nproc) processors: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo
+            echo '```'
+            grep -A 20 '^Scenario' var/bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: micro-benchmark
+          path: var/bench.txt
+      - run: make down
+        if: always()
+
+  # Both applications are measured in the same job, so that they share a machine: the runtimes run in parallel
+  shop:
+    name: Symfony shop (${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [fpm, worker]
+    steps:
+      - uses: actions/checkout@v7
+      - run: make shop
+      - run: make shop-compare
+      - name: Run the benchmark
+        env:
+          ROUNDS: ${{ inputs.rounds || '5' }}
+          RUNTIMES: ${{ matrix.runtime }}
+        run: |
+          mkdir -p bench/shop/var
+          make --silent shop-bench | tee bench/shop/var/report.md
+      - name: Write the summary
+        run: |
+          {
+            echo "## Symfony shop, ${{ matrix.runtime }}"
+            echo
+            echo "$(nproc) processors: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo
+            cat bench/shop/var/report.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shop-${{ matrix.runtime }}
+          path: |
+            bench/shop/var/report.md
+            bench/shop/var/results
+      - run: make shop-down
+        if: always()

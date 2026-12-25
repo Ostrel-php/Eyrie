@@ -1,6 +1,6 @@
 # Benchmark against Doctrine ORM
 
-Eyrie and Doctrine ORM run the same scenarios on the same PostgreSQL tables. Reproduce it with `make bench`.
+Eyrie and Doctrine ORM run the same scenarios on the same PostgreSQL tables. Reproduce it with `make bench`, or with the **Benchmark** workflow of GitHub Actions.
 
 ## Results
 
@@ -101,4 +101,4 @@ The first run of this application showed Eyrie 17 times slower than Doctrine to 
 - The requests are the same for both, from a fixed random seed, sent by a third container.
 - Eyrie 0.2.2, Doctrine ORM 3.8 and DBAL 4.6, with the production setup of their Flex recipes. PHP 8.5.13 with opcache, FrankenPHP 1.14, PostgreSQL 18 with its data in memory and `synchronous_commit` off, 4 processors, in Docker (WSL2).
 
-Reproduce it with `make shop`, then `make shop-bench`.
+Reproduce it with `make shop`, then `make shop-bench`, or with the **Benchmark** workflow of the repository, which runs both benchmarks on a runner of GitHub Actions: by hand, and for each release.

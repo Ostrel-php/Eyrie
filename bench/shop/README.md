@@ -38,6 +38,8 @@ make shop-down     # removes everything, data included
 
 `make shop SIZE=10` creates ten times more rows.
 
+The **Benchmark** workflow of GitHub Actions runs it without a development machine: by hand from the Actions tab, with the number of rounds, and for each release tag. php-fpm and the worker mode run in two parallel jobs, each one measuring both applications on its machine; the report is in the summary of the run. Runners are shared virtual machines: compare the ratios of a run, not the times of two runs.
+
 | URL | Application |
 |---|---|
 | http://localhost:8091 | Eyrie, php-fpm |
