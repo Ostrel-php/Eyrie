@@ -15,7 +15,7 @@ The comparison is made against Doctrine ORM 3.8, DBAL 4.6 and Migrations 3.9, fr
 
 ## In pictures
 
-The micro-benchmark was measured with `make bench` on 25 December 2026; the shop comes from `bench/shop`. The [benchmark page][benchmark] gives the method.
+The micro-benchmark was measured with `make bench` on 25 December 2026; the shop of `bench/shop` by the Benchmark workflow, on a runner of GitHub Actions. The [benchmark page][benchmark] gives the method.
 
 ![Writing a query: a closure against a DQL string](../assets/comparison/eyrie-vs-doctrine-1-writing-queries.webp)
 
