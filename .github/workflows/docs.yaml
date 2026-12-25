@@ -20,10 +20,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make docs-build
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:
+          name: site
           path: website/dist
+          retention-days: 1
+
+  # Published with the site: the report in /coverage/, and the JSON of the badge of the README.
+  # The minimum is checked on the pull requests, by the CI: a lower coverage does not stop the documentation.
+  coverage:
+    name: Code coverage report
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PHP_VERSION: "8.4"
+    steps:
+      - uses: actions/checkout@v7
+      - run: make install
+      - run: make coverage COVERAGE_MIN=
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            var/coverage/html
+            var/coverage/coverage.json
+          retention-days: 1
+      - run: make down
+        if: always()
 
   translations:
     name: Outdated translations
@@ -34,10 +59,30 @@ jobs:
       # Prints a warning per translation to update, never fails
       - run: make docs-translations
 
+  assemble:
+    name: Add the coverage report to the site
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [build, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          path: coverage
+      - run: mv coverage/html site/coverage && mv coverage/coverage.json site/coverage.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
   deploy:
     name: Publish on GitHub Pages
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: build
+    needs: assemble
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

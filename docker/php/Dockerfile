@@ -2,11 +2,21 @@
 ARG PHP_VERSION=8.4
 ARG VARIANT=cli
 FROM php:${PHP_VERSION}-${VARIANT}-alpine
+ARG VARIANT
 # git: the backward compatibility check clones the last tag
 RUN apk add --no-cache git libpq oniguruma icu-libs \
  && apk add --no-cache --virtual .build-deps postgresql-dev oniguruma-dev icu-dev \
  && docker-php-ext-install pdo_pgsql pdo_mysql mbstring bcmath intl \
  && apk del .build-deps
+# PCOV measures the code coverage (make coverage), in the CLI image only. It stays off unless a run enables it,
+# so that the tests and the benchmark measure PHP without it
+RUN if [ "$VARIANT" = cli ]; then \
+      apk add --no-cache --virtual .pcov-deps $PHPIZE_DEPS linux-headers \
+      && pecl install pcov \
+      && docker-php-ext-enable pcov \
+      && echo 'pcov.enabled=0' > /usr/local/etc/php/conf.d/zz-pcov.ini \
+      && apk del .pcov-deps; \
+    fi
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/zz-eyrie.ini
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
