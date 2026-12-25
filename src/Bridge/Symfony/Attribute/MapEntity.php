@@ -14,15 +14,15 @@ use Eyrie\Bridge\Symfony\ValueResolver\EntityValueResolver;
 use Symfony\Component\HttpKernel\Attribute\ValueResolver;
 
 /**
- * How an entity of a controller argument is found from the attributes of the route. Without it, its primary key is the
- * attribute named as the argument, or `id`.
+ * How an entity of a controller argument is found from the parameters of the route. Without it, its primary key is the
+ * parameter named as the argument, or `id`, and `{slug:post}` finds the argument `$post` by its property `slug`.
  */
 #[\Attribute(\Attribute::TARGET_PARAMETER)]
 final class MapEntity extends ValueResolver
 {
     /**
-     * @param string|null           $id       the attribute of the route holding the primary key, such as `post_id`
-     * @param array<string, string> $mapping  properties of the entity by attribute of the route, instead of the primary key:
+     * @param string|null           $id       the parameter of the route holding the primary key, such as `post_id`
+     * @param array<string, string> $mapping  properties of the entity by parameter of the route, instead of the primary key:
      *                                        `['slug' => 'slug']`
      * @param string|null           $message  the message of the 404 when no entity is found, shown in development
      * @param bool                  $disabled leaves the argument to the other resolvers

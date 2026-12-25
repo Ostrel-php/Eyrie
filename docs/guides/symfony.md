@@ -104,21 +104,20 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = $this->security->getUser();
-        if (!$user instanceof User) { // getUser() returns a UserInterface, or null when nobody is logged in
-            throw new \LogicException('No user of the application is logged in');
-        }
+        $user = $this->security->getUser(); // null when nobody is logged in
 
-        return $this->db->forTenant($user->tenant);
+        return $user instanceof User ? $this->db->forTenant($user->tenant) : $this->db;
     }
 }
 ```
+
+Without a user, this is the database without a tenant: the public pages work, and a query on an entity with a `#[Tenant]` throws, never returning the rows of every tenant. `$user->tenant` must be loaded: the [provider `eyrie`](#authentication) loads the relation marked with `#[Tenant]`.
 
 `forTenant()` throws `Eyrie\Exception\InvalidArgumentException` when the object is neither an entity nor a value stored as an integer or a text, such as a `Uuid` or a backed enum. Each call returns a new copy, which shares the connection: nothing passes from one request to the next in worker mode.
 
 ## Entities in controllers
 
-A controller argument typed with an entity receives the one named by the route. Its primary key is the attribute of the route with the name of the argument, or `id`:
+A controller argument typed with an entity receives the one named by the route. Its primary key is the parameter of the route with the name of the argument, or `id`:
 
 ```php
 use App\Entity\Post;
@@ -129,7 +128,14 @@ use Symfony\Component\Routing\Attribute\Route;
 public function show(Post $post): Response
 ```
 
-`#[MapEntity]` of Eyrie names another attribute, or other properties:
+Another property is named in the route, before the argument, with the [syntax of Symfony][route-mapping]:
+
+```php
+#[Route('/blog/{slug:post}')]
+public function read(Post $post): Response
+```
+
+`#[MapEntity]` of Eyrie names another parameter, or several properties:
 
 ```php
 use Eyrie\Bridge\Symfony\Attribute\MapEntity;
@@ -137,13 +143,14 @@ use Eyrie\Bridge\Symfony\Attribute\MapEntity;
 #[Route('/posts/{post_id}/comments/{id}')]
 public function comment(#[MapEntity(id: 'post_id')] Post $post, Comment $comment): Response
 
-#[Route('/blog/{address}')]
-public function read(#[MapEntity(mapping: ['address' => 'slug'])] Post $post): Response
+#[Route('/shops/{shop}/posts/{slug}')]
+public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'slug'])] Post $post): Response
 ```
 
 - An entity that is not found gives a 404, whose text in development is the `message:` of `#[MapEntity]`. An argument that can be null, `?Post $post`, receives `null`.
 - The comment above is read by its own primary key: nothing checks that it belongs to the post. Compare them in the controller when it matters.
-- An entity whose primary key has several columns needs a `mapping:`.
+- An entity whose primary key has several columns needs a `mapping:`. A relation, such as `shop` above, is given by the primary key of its entity.
+- A resolver of your own for an entity comes first when the route only has an `id`: it has a priority of 0 by default, and this one -10. When the route names the argument, as `{post}` or `{slug:post}`, or with `#[MapEntity]`, Eyrie comes first, at 110.
 - The relations are not loaded. Query the entity in the controller when it needs [`include()`](relations.md#loading-relations).
 - `#[MapEntity(disabled: true)]` leaves the argument to the other resolvers. A class that is not an entity of Eyrie is always left to them, such as an entity still mapped by Doctrine.
 
@@ -167,7 +174,13 @@ final class User
 }
 ```
 
-Several properties are unique together: `#[UniqueEntity(['shop', 'slug'], errorPath: 'slug')]`. An entity with a `null` in one of them is valid, unless `ignoreNull: false`. An entity read from the database may keep its own value.
+Several properties are unique together: `#[UniqueEntity(['shop', 'slug'], errorPath: 'slug')]`. An entity with a `null` in one of them is valid, unless `ignoreNull: false`. An entity read from the database may keep its own value: it is recognized by its primary key, which the constraint cannot check for this reason.
+
+The check reads the same rows as the unique key of the database:
+
+- the ones that a [filter](queries.md#filters-for-every-query) hides;
+- the ones deleted with a [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), unless the `#[Unique]` leaves them out, with `where: 'deleted_at IS NULL'`;
+- in the tenant of the request, or in every tenant with `allTenants: true`.
 
 Keep the [`#[Unique]`](migrations.md#describing-the-tables) of the database: two requests can run the check at the same time, before either writes.
 
@@ -190,7 +203,8 @@ security:
 
 - With a session, the user is read again on each request, by primary key.
 - `password_property` names the property holding the hash. When the algorithm or its cost changes, Symfony hashes the password again at the next login, and Eyrie writes this column alone. Without it, the previous hash is kept.
-- The provider reads the users of **every tenant**, as the tenant usually comes from the user. `property` must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`. When an address can be used by several tenants, write a [provider of your own][user-provider], which finds the tenant first, such as from the host.
+- The user is loaded with the relation marked with `#[Tenant]`, and no other one. An entity with its own `__serialize()` must keep its primary key in the session.
+- The provider reads the users of **every tenant**, as the tenant usually comes from the user. `property` must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`. Put a `#[Unique]` on this property alone, which `eyrie:schema:check` reports as it does not contain the tenant, and `#[UniqueEntity(['email'], allTenants: true)]`. When an address can be used by several tenants, write a [provider of your own][user-provider], which finds the tenant first, such as from the host.
 
 ## The database of a request
 
@@ -209,7 +223,7 @@ eyrie:
     request_database: app.request_database
 ```
 
-A post of another tenant is then a 404, and an address is unique in its tenant. The [filters](queries.md#filters-for-every-query) of `filtered()` apply in the same way.
+A post of another tenant is then a 404, and an address is unique in its tenant. The [filters](queries.md#filters-for-every-query) of `filtered()` hide the entities of the arguments in the same way; `#[UniqueEntity]` reads the rows that they hide.
 
 ## Entities in forms
 
@@ -266,5 +280,6 @@ final readonly class Deployer
 The `Database` service is also available as the public service `eyrie`, an alias of `Eyrie\Database`.
 
 [flex]: https://symfony.com/doc/current/setup/flex.html
+[route-mapping]: https://symfony.com/doc/current/routing.html#parameter-conversion
 [validation]: https://symfony.com/doc/current/validation.html
 [user-provider]: https://symfony.com/doc/current/security/user_providers.html#creating-a-custom-user-provider

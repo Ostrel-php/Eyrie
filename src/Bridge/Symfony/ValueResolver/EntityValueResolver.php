@@ -14,21 +14,25 @@ use Eyrie\Bridge\Entities;
 use Eyrie\Bridge\Symfony\Attribute\MapEntity;
 use Eyrie\Database;
 use Eyrie\Exception\LogicException;
-use Eyrie\Mapping\Metadata;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Gives a controller the entity named by the route: see MapEntity.
+ * Gives a controller the entity named by the route: see MapEntity. The bundle registers it twice: before the attributes of
+ * the request, for what the route or the controller says of the argument, and after the resolvers of the application, for
+ * the attribute `id` alone, which may be about something else.
  *
  * @internal
  */
 final readonly class EntityValueResolver implements ValueResolverInterface
 {
-    /** @param \Closure(): Database $database the database of the request, read for each argument */
-    public function __construct(private \Closure $database)
+    /**
+     * @param \Closure(): Database $database the database of the request, read for each argument
+     * @param bool                 $guess    whether the attribute `id` is the primary key of an argument that has no #[MapEntity]
+     */
+    public function __construct(private \Closure $database, private bool $guess = false)
     {
     }
 
@@ -36,28 +40,25 @@ final readonly class EntityValueResolver implements ValueResolverInterface
     public function resolve(Request $request, ArgumentMetadata $argument): iterable
     {
         $class = $argument->getType();
-        if (null === $class || !Entities::isEntity($class)) {
+        if (null === $class || $argument->isVariadic() || !Entities::isEntity($class)) {
             return [];
         }
         /** @var class-string $class */
-        $options = $argument->getAttributesOfType(MapEntity::class)[0] ?? new MapEntity();
-        $mapping = [] !== $options->mapping ? $options->mapping : self::identifier($request, $argument, $class, $options->id);
+        $options = $argument->getAttributesOfType(MapEntity::class)[0] ?? null;
+        $given = $this->given($request, $argument, $class, $options);
+        if ([] === $given) {
+            return [];
+        }
         $values = [];
-        foreach ($mapping as $attribute => $property) {
-            $value = $request->attributes->get($attribute);
-            if (!\is_int($value) && !\is_string($value)) {
-                return []; // not in the route
-            }
-            if (!isset(Metadata::for($class)->fields[$property])) {
-                throw new LogicException("#[MapEntity] maps the route to {$class}::\${$property}, which is not a property stored in a column");
+        foreach ($given as $property => $value) {
+            if (null === Entities::field($class, $property)) {
+                throw new LogicException("The route is mapped to {$class}::\${$property}, which is not a property stored in a column, nor a relation to an entity whose primary key has a single one");
             }
             $values[$property] = Entities::value($class, $property, $value);
         }
-        if ([] === $values) {
-            return [];
-        }
         // a value of another type than the one of its property matches nothing
-        $entity = \in_array(null, $values, true) ? null : Entities::find(($this->database)(), $class, $values)[0] ?? null;
+        $db = ($this->database)();
+        $entity = \in_array(null, $values, true) ? null : Entities::find($db, $db->from($class), $values)[0] ?? null;
         if (null === $entity && !$argument->isNullable()) {
             throw new NotFoundHttpException($options->message ?? "$class not found.");
         }
@@ -66,19 +67,54 @@ final readonly class EntityValueResolver implements ValueResolverInterface
     }
 
     /**
-     * The attribute of the route holding the primary key: the one given, the one named as the argument, then `id`.
+     * What the route gives for the argument.
      *
      * @param class-string $class
      *
-     * @return array<string, string> property by attribute
+     * @return array<string, mixed> values by property, empty when the route says nothing
      */
-    private static function identifier(Request $request, ArgumentMetadata $argument, string $class, ?string $id): array
+    private function given(Request $request, ArgumentMetadata $argument, string $class, ?MapEntity $options): array
     {
-        $attribute = $id ?? array_find([$argument->getName(), 'id'], $request->attributes->has(...));
-        if (null === $attribute) {
-            return [];
-        }
+        $attributes = $request->attributes;
+        /** @var array<string, mixed> $parameters by their name in the route, before `{slug:post}` groups them by argument */
+        $parameters = $attributes->get('_route_params', []);
+        $route = $parameters + $attributes->all();
+        $name = $argument->getName();
+        if (null !== $options && [] !== $options->mapping) {
+            $values = [];
+            foreach ($options->mapping as $parameter => $property) {
+                $values[$property] = $route[$parameter] ?? null;
+            }
 
-        return [$attribute => Entities::id($class) ?? throw new LogicException("The primary key of $class has several columns: map the route to its properties with #[MapEntity(mapping: [...])]")];
+            return \in_array(null, $values, true) ? [] : $values; // a parameter that is not in the route
+        }
+        if (null !== $options?->id) {
+            return isset($route[$options->id]) ? [self::id($class) => $route[$options->id]] : [];
+        }
+        if (null === $options && $this->guess) {
+            return isset($route['id']) ? [self::id($class) => $route['id']] : [];
+        }
+        $values = [];
+        /** @var array<string, string|array{string, string}> $mapping `{slug:post}` gives ['slug' => 'post'], `{s:post.slug}` ['s' => ['post', 'slug']] */
+        $mapping = $attributes->get('_route_mapping', []);
+        foreach ($mapping as $parameter => $target) {
+            [$target, $property] = \is_array($target) ? $target : [$target, $parameter];
+            if ($target === $name) {
+                $value = $attributes->get($name);
+                $values[$property] = \is_array($value) ? $value[$property] ?? null : $value;
+            }
+        }
+        if ([] !== $values) {
+            return $values;
+        }
+        $value = $attributes->get($name) ?? (null === $options ? null : $route['id'] ?? null);
+
+        return \is_scalar($value) ? [self::id($class) => $value] : [];
+    }
+
+    /** @param class-string $class */
+    private static function id(string $class): string
+    {
+        return Entities::id($class) ?? throw new LogicException("The primary key of $class has several columns: map the route to its properties with #[MapEntity(mapping: [...])]");
     }
 }

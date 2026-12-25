@@ -12,7 +12,10 @@ namespace Eyrie\Tests\Bridge\Symfony;
 
 use Eyrie\Bridge\Symfony\Attribute\MapEntity;
 use Eyrie\Tests\Fixtures\Accounts\Account;
+use Eyrie\Tests\Fixtures\Accounts\Badge;
 use Eyrie\Tests\Fixtures\Accounts\Member;
+use Eyrie\Tests\Fixtures\Accounts\Seat;
+use Eyrie\Tests\Fixtures\Accounts\Shop;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
@@ -46,6 +49,31 @@ final class EntityController
     public function wrong(#[MapEntity(mapping: ['id' => 'number'])] Account $account): Response
     {
         return new Response($account->email);
+    }
+
+    public function seat(#[MapEntity(mapping: ['account' => 'account', 'number' => 'number'])] Seat $seat): Response
+    {
+        return new Response($seat->room);
+    }
+
+    public function composite(Seat $seat): Response
+    {
+        return new Response($seat->room);
+    }
+
+    public function badge(#[MapEntity(mapping: ['token' => 'token'])] Badge $badge): Response
+    {
+        return new Response($badge->label);
+    }
+
+    public function disabled(#[MapEntity(disabled: true)] ?Account $account = null): Response
+    {
+        return new Response($account->email ?? 'left to the others');
+    }
+
+    public function shop(Shop $shop): Response
+    {
+        return new Response($shop->name);
     }
 
     public function profile(#[CurrentUser] Account $user): Response

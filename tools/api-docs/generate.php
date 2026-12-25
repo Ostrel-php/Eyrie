@@ -180,6 +180,18 @@ function method(ReflectionMethod $method, ReflectionClass $class): string
     return $out;
 }
 
+/**
+ * The short name of a class, after its framework when both have one.
+ *
+ * @param ReflectionClass<object> $class
+ */
+function title(ReflectionClass $class): string
+{
+    $shared = 1 < count(array_filter(array_merge(...array_column($GLOBALS['pages'], 'classes')), static fn (string $name) => str_ends_with($name, '\\'.$class->getShortName())));
+
+    return ($shared && 1 === preg_match('/^Eyrie\\\\Bridge\\\\(\w+)/', $class->getName(), $match) ? $match[1].': ' : '').$class->getShortName();
+}
+
 /** @param class-string $name */
 function page(string $name): string
 {
@@ -191,7 +203,7 @@ function page(string $name): string
         $class->isFinal() => 'final class',
         default => 'class',
     };
-    $out = '## '.$class->getShortName()."\n\n```php\n".$kind.' '.$name;
+    $out = '## '.title($class)."\n\n```php\n".$kind.' '.$name;
     if (false !== $parent = $class->getParentClass()) {
         $out .= ' extends \\'.$parent->getName();
     }
@@ -202,7 +214,8 @@ function page(string $name): string
         $target = $class->getAttributes(Attribute::class)[0]->newInstance()->flags;
         $out .= '**Applies to:** '.implode(', ', array_keys(array_filter([
             'a class' => $target & Attribute::TARGET_CLASS,
-            'a property' => $target & (Attribute::TARGET_PROPERTY | Attribute::TARGET_PARAMETER),
+            'a property' => $target & Attribute::TARGET_PROPERTY,
+            'a parameter' => Attribute::TARGET_PARAMETER === $target,
             'a method' => $target & Attribute::TARGET_METHOD,
         ]))).(($target & Attribute::IS_REPEATABLE) ? ', repeatable' : '')."\n\n";
     }
@@ -232,7 +245,7 @@ foreach ($pages as $file => $page) {
     $body = "---\ntitle: ".json_encode($page['title'])."\ndescription: ".json_encode($page['description'])."\n---\n\n<!-- Generated from the docblocks by `make docs-api`: edit the code, not this page. -->\n\n{$page['intro']}\n\n";
     $body .= implode("\n\n", array_map(static fn (string $class) => rtrim(page($class)), $page['classes']));
     file_put_contents("$directory/$file.md", rtrim($body)."\n");
-    $index .= "| [{$page['title']}]($file.md) | ".implode(', ', array_map(static fn (string $c) => '`'.substr($c, (int) strrpos($c, '\\') + 1).'`', $page['classes']))." |\n";
+    $index .= "| [{$page['title']}]($file.md) | ".implode(', ', array_map(static fn (string $c) => '`'.title(new ReflectionClass($c)).'`', $page['classes']))." |\n";
 }
 file_put_contents("$directory/index.md", $index."\n[adr]: https://github.com/Ostrel-php/Eyrie/blob/main/docs/adr/0014-public-api-and-compatibility.md\n");
 echo count($pages)." pages written in docs/api\n";

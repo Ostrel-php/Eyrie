@@ -115,7 +115,10 @@ final class EyrieBundle extends AbstractBundle
 
         $services->set(EntityValueResolver::class)
             ->args([service_closure($config['request_database'])])
-            ->tag('controller.argument_value_resolver', ['priority' => 110, 'name' => EntityValueResolver::class]); // before the attributes of the request, as Doctrine
+            ->tag('controller.argument_value_resolver', ['priority' => 110, 'name' => EntityValueResolver::class]); // before the attributes of the request
+        $services->set('eyrie.id_value_resolver', EntityValueResolver::class)
+            ->args([service_closure($config['request_database']), true])
+            ->tag('controller.argument_value_resolver', ['priority' => -10, 'name' => 'eyrie.id']); // after the resolvers of the application
         if (class_exists(Constraint::class)) {
             $services->set(UniqueEntityValidator::class)
                 ->args([service_closure($config['request_database'])])
