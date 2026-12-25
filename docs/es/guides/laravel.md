@@ -1,14 +1,28 @@
 ---
 title: Laravel
 description: Usa Eyrie en una aplicación Laravel, incluido Octane, con el precalentamiento de la caché en php artisan optimize.
-source_blob: 88591249c855
+source_blob: f04c7c267f11
 ---
 
-Eyrie incluye un service provider para Laravel 13. Laravel lo descubre al instalar el paquete.
+Eyrie incluye un service provider para Laravel 13.
+
+## Instalación
+
+```bash
+composer require ostrel-php/eyrie
+```
+
+Laravel descubre el service provider, `Eyrie\Bridge\Laravel\EyrieServiceProvider`, a través de la entrada `extra.laravel.providers` del `composer.json` de Eyrie: no hay nada que registrar. Si tu aplicación desactiva el descubrimiento de paquetes, añade el provider a `bootstrap/providers.php`.
 
 ## Configuración
 
-Eyrie usa la conexión a la base de datos de `config/database.php`, que debe ser una conexión `pgsql`, [`mysql`](mysql.md), `mariadb` o [`sqlite`](sqlite.md): la conexión por defecto, o la indicada por `EYRIE_CONNECTION`. `EYRIE_DATABASE_URL` define en su lugar una URL.
+Eyrie usa una conexión de base de datos de `config/database.php`, que debe ser una conexión `pgsql`, [`mysql`](mysql.md), `mariadb` o [`sqlite`](sqlite.md). Se elige en este orden:
+
+1. `EYRIE_DATABASE_URL`, una URL como `postgresql://app:secret@localhost:5432/app`, cuando está definida.
+2. Si no, la conexión nombrada por `EYRIE_CONNECTION`, o la conexión por defecto de Laravel. Cuando esta conexión tiene una `url`, se usa la URL.
+3. Si no, su `driver`, `host`, `port`, `database`, `username` y `password`. Sus demás claves, como `charset` u `options`, no se leen.
+
+Una URL acepta los esquemas `postgresql://`, `mysql://`, `mariadb://` y `sqlite://`. Su query string se ignora, salvo para la detección de MariaDB por `serverVersion`: `?sslmode=require` no tiene ningún efecto. Consulta [URLs de conexión](configuration.md#urls-de-conexión).
 
 Para cambiar los demás ajustes, publica la configuración:
 
@@ -21,20 +35,26 @@ php artisan vendor:publish --tag=eyrie-config
 return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
-    'persistent' => env('EYRIE_PERSISTENT', false),        // keeps the connection on php-fpm
-    'paths' => [app_path()],                              // where the warm-up searches the queries
+    'persistent' => env('EYRIE_PERSISTENT', false),        // keeps the connection of each php-fpm process
+    'paths' => [app_path()],                              // the entities, and the queries to warm up
     'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
-    'migrations' => database_path('eyrie'),
-    'ignored_tables' => ['telescope_*'],
-    'ignored_columns' => ['users.legacy_code'],
-    'functions' => database_path('functions'),
+    'migrations' => database_path('eyrie'),               // directory of the SQL migrations
+    'ignored_tables' => ['telescope_*'],                  // default: []
+    'ignored_columns' => ['users.legacy_code'],           // default: []
+    'functions' => database_path('functions'),            // functions and procedures, one .sql file each
     'ignored_functions' => [],
 ];
 ```
 
+- **`paths`** es donde `eyrie:warm` busca las consultas, y también donde las migraciones y `eyrie:schema:check` encuentran las entidades. Una entidad fuera de estas rutas es invisible para las migraciones: su tabla nunca se crea.
+- **`EYRIE_PERSISTENT=true`** en `.env` activa las conexiones persistentes: Laravel lee `true` y `false` como booleanos. Consulta [Conexiones persistentes](runtimes.md#conexiones-persistentes).
+- **`APP_DEBUG`** decide si una consulta se vuelve a traducir cuando cambia su archivo: consulta [Caché](#caché).
+
+La [referencia de configuración](configuration.md#service-provider-de-laravel) da el tipo y el valor por defecto de cada clave.
+
 ## Usar la base de datos
 
-Inyecta `Eyrie\Database`, u obtenlo con `app(Eyrie\Database::class)`:
+Inyecta `Eyrie\Database`, o resuélvelo con `app(Eyrie\Database::class)`:
 
 ```php
 use Eyrie\Database;
@@ -48,13 +68,14 @@ final class UserController
 }
 ```
 
-`Database` es un singleton que no guarda ningún estado ligado a una petición: se puede usar sin riesgo con Octane.
+`Database` es un singleton que no guarda ningún estado ligado a una petición: es seguro con Octane.
 
 ## Filtrar por el usuario actual
 
-El [tenant](queries.md#soft-delete-y-tenants) y los [filtros](queries.md#filtros-para-todas-las-consultas) dependen de la petición: construye la base de datos de la petición cuando la necesites, a partir del usuario actual, en lugar de guardarla en un singleton.
+El [tenant](soft-delete-and-tenants.md#tenants) y los [filtros](queries.md#filtros-para-todas-las-consultas) dependen de la petición: construye la base de datos de la petición cuando se necesite, a partir del usuario actual, en lugar de guardarla en un singleton.
 
 ```php
+use App\Models\User;
 use Eyrie\Database;
 use Illuminate\Support\Facades\Auth;
 
@@ -66,21 +87,29 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = Auth::user() ?? throw new \LogicException('No user is logged in');
+        $user = Auth::user();
+        if (!$user instanceof User) { // Auth::user() returns an Authenticatable, or null when nobody is logged in
+            throw new \LogicException('No user of the application is logged in');
+        }
 
         return $this->db->forTenant($user->tenant);
     }
 }
 ```
 
-Cada llamada devuelve una copia nueva, que comparte la conexión: nada pasa de una petición a la siguiente con Octane.
+Cada llamada devuelve una nueva copia, que comparte la conexión: con Octane no pasa nada de una petición a la siguiente.
 
 ## Caché
 
-- Con `APP_DEBUG=true`, una consulta se vuelve a traducir cuando su archivo cambia. En los demás casos se confía en la caché.
-- `php artisan eyrie:warm` traduce todas las consultas de `paths` y enumera las que no se pueden traducir, con su archivo y su línea. Falla cuando encuentra alguna: ejecútalo en la CI.
+- Con `APP_DEBUG=true`, una consulta se vuelve a traducir cuando cambia su archivo. Si no, se confía en la caché.
+- `php artisan eyrie:warm` traduce cada consulta de `paths` en `cache_path`, y enumera las que no se pueden traducir, con su archivo y su línea. Termina con un código distinto de cero cuando encuentra una: ejecútalo en la CI y en el despliegue.
 - `php artisan optimize` ejecuta `eyrie:warm`, y `php artisan optimize:clear` ejecuta `eyrie:clear`, que elimina las consultas traducidas.
+- Laravel no tiene `eyrie:lint`: `eyrie:warm` también comprueba las consultas. La [referencia de configuración](configuration.md#comandos) relaciona los comandos de cada integración.
+
+El service provider no define ningún [`QueryLogger`](../api/extension.md#querylogger).
 
 ## Migraciones
 
-`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` y `eyrie:schema:check` gestionan las tablas de las entidades: véase [Migraciones](migrations.md).
+`eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` y `eyrie:schema:check` gestionan las tablas de las entidades: consulta [Migraciones](migrations.md). Son independientes de las migraciones de Laravel, `php artisan migrate`, y guardan sus archivos en `database/eyrie` por defecto.
+
+El service provider también registra `Eyrie\Schema\Migrations` como singleton, construido a partir de la configuración: resuélvelo para ejecutar las migraciones desde PHP, con `app(Eyrie\Schema\Migrations::class)->run()`.

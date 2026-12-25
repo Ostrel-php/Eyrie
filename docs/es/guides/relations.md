@@ -1,10 +1,10 @@
 ---
 title: Relaciones
-description: Mapea las relaciones entre entidades, navega por ellas en las consultas y cárgalas.
-source_blob: 7f1312b324c9
+description: Mapea relaciones entre entidades, navégalas en las consultas y cárgalas.
+source_blob: 2d6e11aea9ed
 ---
 
-Eyrie mapea las relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas navegan por ellas con PHP simple, e `include()` las carga.
+Eyrie mapea relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas las navegan con PHP simple, e `include()` las carga.
 
 ## Mapear relaciones
 
@@ -33,13 +33,39 @@ final class User
 }
 ```
 
-- **Many-to-one:** una propiedad tipada con una entidad. Su columna es el nombre de la propiedad en snake case seguido de `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` define otra columna. Un tipo nullable, como `?Country`, se mapea a una columna que admite `NULL`.
-- **One-to-many:** una propiedad `array` con `#[ReferencedBy]`, que indica la entidad de la colección y la propiedad many-to-one de esa entidad que apunta de vuelta.
-- **Clave primaria:** la propiedad `id`, o la propiedad marcada con `#[PrimaryKey]`.
+`Country` es otra entidad, con un `id` y un `code`.
+
+- **Many-to-one:** una propiedad tipada con una entidad. Su columna es el nombre de la propiedad en snake case seguido de `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` define otra columna. Un tipo nullable, como `?Country`, mapea una columna que acepta `null`.
+- **One-to-many:** una propiedad `array` con `#[ReferencedBy]`, que nombra la entidad de la colección y su propiedad many-to-one que apunta de vuelta.
+- **Clave primaria:** la propiedad `id`, o la propiedad marcada con `#[PrimaryKey]`. Una entidad sin ninguna de las dos lanza una `Eyrie\Exception\MappingException` (`User has no primary key: add an $id property or mark one with #[PrimaryKey]`).
+
+El mapeo de una clase se lee y se comprueba la primera vez que Eyrie la usa, en una consulta o una escritura: una relación incorrecta lanza una `Eyrie\Exception\MappingException` en ese momento. La [regla de PHPStan](code-tools.md#phpstan) y `eyrie:lint` la señalan antes, allí donde una consulta usa la entidad. Los atributos se describen en la [referencia del mapeo](../api/mapping.md).
 
 Los otros dos tipos de relaciones:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public int $id;
+    public User $user;
+}
+
+#[Entity(table: 'tags')]
+final class Tag
+{
+    public int $id;
+    public string $name;
+
+    /** @var list<User> */
+    #[LinkedBy(User::class, table: 'user_tags')]
+    public array $users;
+}
+
 #[Entity(table: 'users')]
 final class User
 {
@@ -54,16 +80,19 @@ final class User
 }
 ```
 
-- **One-to-one:** la entidad que contiene la clave foránea la mapea como una relación many-to-one, aquí `public User $user;` en `Profile`. La otra tiene una propiedad nullable con `#[ReferencedBy]`, que indica esa propiedad.
-- **Many-to-many:** una propiedad `array` con `#[LinkedBy]`, que indica la entidad de la colección y la tabla de enlace. Las columnas de esta tabla son los nombres de las clases en snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` y `targetColumn:` definen otras. Una tabla de enlace que contiene algo más que las dos claves se mapea como una entidad.
+- **One-to-one:** la entidad que tiene la clave foránea la mapea como una relación many-to-one, aquí `public User $user;` en `Profile`. La otra tiene una propiedad nullable con `#[ReferencedBy]`, que nombra esa propiedad. La migración generada hace único el índice de la clave foránea, para que un usuario tenga un solo perfil: consulta [Migraciones](migrations.md#describir-las-tablas).
+- **Many-to-many:** una propiedad `array` con `#[LinkedBy]`, que nombra la entidad de la colección y la tabla de enlace. Las columnas de esta tabla son los nombres de las clases en snake case seguidos de `_id`: `user_id`, `tag_id`. `column:` y `targetColumn:` definen otras. Una tabla de enlace que contiene algo más que las dos claves se mapea como una entidad. La misma tabla se puede mapear desde ambos lados, como `$users` en `Tag` más arriba.
 
-Una sola clave foránea basta para navegar una relación en ambos sentidos: la propiedad tipada en un lado, `#[ReferencedBy]` en el otro. Dos entidades también pueden tener cada una una clave foránea hacia la otra, con una propiedad tipada en cada una: son entonces dos relaciones independientes, cuya coherencia nada garantiza, y una de ellas debe ser nullable para insertar la primera fila.
+Una sola clave foránea basta para navegar una relación en ambos sentidos: la propiedad tipada en un lado, `#[ReferencedBy]` en el otro. Dos entidades también pueden tener una clave foránea la una hacia la otra, con una propiedad tipada en cada una: son dos relaciones independientes, que nada mantiene coherentes, y una de ellas debe aceptar `null` para insertar la primera fila.
 
 ### Claves primarias compuestas
 
-`#[PrimaryKey]` en varias propiedades forma una clave compuesta. Una propiedad tipada con una entidad puede ser una de ellas, o la única, lo que conviene a una tabla de enlace con más columnas:
+`#[PrimaryKey]` en varias propiedades crea una clave compuesta. Una propiedad tipada con una entidad puede ser una de ellas, o la única, lo que conviene a una tabla de enlace con más columnas:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\PrimaryKey;
+
 #[Entity(table: 'order_lines')]
 final class OrderLine
 {
@@ -82,11 +111,14 @@ echo $line->product->id;   // known without include()
 $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 ```
 
-Las relaciones de la clave se cargan como [referencias](writes.md): se conoce su propia clave, e `include()` carga el resto.
+Las relaciones de la clave se cargan como [referencias](writes.md#hacer-referencia-a-una-entidad-sin-cargarla): se conoce su propia clave, e `include()` carga el resto.
 
 Una relación hacia una entidad así tiene una columna por cada una de las de su clave:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ForeignKey;
+
 #[Entity(table: 'shipments')]
 final class Shipment
 {
@@ -98,19 +130,21 @@ final class Shipment
 }
 ```
 
-`#[ForeignKey]` da otros nombres, por propiedad de la clave. Dos relaciones pueden compartir una columna, como un `tenant_id` que empieza cada clave: se escribe una vez, y se rechazan dos valores diferentes. Una clave almacenada en un tipo especial, como `uuid`, lo declara con `#[Column(type: 'uuid')]`.
+`#[ForeignKey]` da otros nombres, por propiedad de la clave. Dos relaciones pueden compartir una columna, como un `tenant_id` con el que empieza cada clave: se escribe una vez, y dos valores distintos se rechazan. Una clave almacenada en un tipo especial, como `uuid`, lo declara con `#[Column(type: 'uuid')]`.
 
 ## Navegar en las consultas
 
-Una closure sigue una relación hacia una sola entidad con `->` o `?->`. Eyrie añade un `LEFT JOIN` por cada relación de la ruta:
+Una closure sigue una relación hacia una entidad con `->` o `?->`. Eyrie añade un `LEFT JOIN` por cada relación de la ruta:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB');
 ```
 
-Varias closures que navegan por la misma relación comparten un único join. `$u->country === null` compara la columna `country_id`.
+Varias closures que navegan la misma relación comparten un join. `$u->country === null` compara la columna `country_id`.
 
-Una colección se lee con las funciones de array de PHP:
+`->` y `?->` dan el mismo `LEFT JOIN`. Cuando falta la fila relacionada, sus propiedades son `NULL` en SQL, igual que `?->` da `null` en PHP. Escribe `?->` sobre una relación nullable, como `$u->country?->code`, para que la closure conserve su significado en PHP y el análisis estático la acepte. Las reglas de `null` están en [Reglas de traducción](translation.md#valores-nulos).
+
+Una colección se lee con las funciones de arrays de PHP:
 
 | PHP | Significado | SQL |
 |---|---|---|
@@ -118,7 +152,7 @@ Una colección se lee con las funciones de array de PHP:
 | `array_all($u->orders, fn(Order $o) => $o->amount < 100)` | Todos los pedidos coinciden, o no hay ninguno | `NOT EXISTS (...)` |
 | `count($u->orders)` | Número de pedidos | `(SELECT COUNT(*) ...)` |
 
-La closure que se pasa a `array_any()` y `array_all()` puede leer las entidades que la rodean:
+La closure pasada a `array_any()` y `array_all()` puede leer las entidades que la rodean:
 
 ```php
 $db->from(User::class)->where(fn(User $u) => array_any($u->orders, fn(Order $o) => $o->amount > $u->age));
@@ -130,7 +164,7 @@ Las relaciones también se pueden usar en `orderBy()` y `select()`:
 $db->from(User::class)->select(fn(User $u) => ['email' => $u->email, 'orders' => count($u->orders)]);
 ```
 
-Una relación se compara con una entidad, o con una referencia, por clave primaria:
+Una relación se compara con una entidad, o una referencia, por clave primaria:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user === $user);
@@ -139,9 +173,9 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Cargar relaciones
 
-Eyrie nunca carga una relación por sí solo. Una relación que no está cargada permanece sin inicializar, incluso con un valor por defecto, y leerla lanza un `Error`: no puede producirse una consulta oculta por entidad (el problema "N+1").
+Eyrie nunca carga una relación por sí mismo. Una relación que no se ha cargado queda sin inicializar, aunque tenga un valor por defecto o sea nullable. Leerla lanza un `Error` de PHP, `Typed property User::$country must not be accessed before initialization`: no puede producirse una consulta oculta por entidad (el problema "N+1").
 
-`include()` carga las relaciones junto con las entidades:
+`include()` carga relaciones con las entidades:
 
 ```php
 // One query: the user and the country are joined
@@ -154,20 +188,20 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Una colección se carga mediante una segunda consulta, `WHERE user_id = ANY(...)`, ordenada por clave primaria, sea cual sea el número de usuarios. Una relación many-to-one ausente vale `null`.
+Una colección se carga con una segunda consulta, `WHERE user_id = ANY(?)` en PostgreSQL y `WHERE user_id IN (...)` en las demás bases de datos, ordenada por clave primaria, sea cual sea el número de usuarios. Una relación many-to-one que falta es `null`.
 
-`select()` ignora `include()`, ya que solo lee las columnas que necesita.
+`include()` se ignora con `select()`, que solo lee las columnas que necesita.
 
-Para atravesar una colección, pasa una segunda closure: parte de las entidades alcanzadas por la primera, y así sucesivamente.
+Para recorrer una colección, pasa una segunda closure: parte de las entidades alcanzadas por la primera, y así sucesivamente.
 
 ```php
 // Three queries: the tags, their users, and the orders of these users
 $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
 ```
 
-Cada colección requiere una consulta más, sea cual sea el número de entidades. Para cargar varias relaciones desde la misma colección, devuelve un array o llama a `include()` varias veces: la colección se carga una sola vez.
+Cada colección cuesta una consulta más, sea cual sea el número de entidades. Para cargar varias relaciones desde la misma colección, devuelve un array, o llama a `include()` varias veces: la colección se carga una sola vez.
 
-Para cargar una parte de una colección, fíltrala con `array_filter()`. La condición puede usar las relaciones de sus entidades, pero no el propietario de la colección:
+Para cargar una parte de una colección, fíltrala con `array_filter()`. La condición puede usar las relaciones de sus entidades, y no el propietario de la colección:
 
 ```php
 $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
@@ -175,5 +209,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Límites actuales
 
-- Una relación many-to-many no puede enlazar una entidad cuya clave primaria es compuesta, o es a su vez una relación: declara su tabla de enlace como una entidad.
-- Una entidad relacionada compartida por varias filas, o por varias colecciones, es un objeto diferente en cada una de ellas.
+- Una relación many-to-many no puede enlazar una entidad cuya clave primaria es compuesta, o es en sí misma una relación: mapea su tabla de enlace con una entidad.
+- Una entidad relacionada compartida por varias filas, o por varias colecciones, es un objeto distinto en cada una de ellas.

@@ -1,7 +1,7 @@
 ---
 title: Werkzeuge für die Codequalität
-description: "Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
-source_blob: 27dac3a179bd
+description: "Die Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
+source_blob: d80725f890d7
 ---
 
 Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Rector mit. Es muss kein weiteres Paket installiert werden, und jede Regel wird nur von ihrem Werkzeug geladen.
@@ -14,7 +14,7 @@ Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Recto
 
 ## PHPStan
 
-Mit [phpstan/extension-installer][installer] ist nichts zu tun. Ohne ihn binde die Erweiterung ein:
+Mit [phpstan/extension-installer][installer] ist nichts zu tun. Ohne ihn bindest du die Erweiterung ein:
 
 ```yaml
 # phpstan.neon
@@ -28,13 +28,23 @@ Die Fehler der Abfragen erscheinen dann im Editor und in der CI, ohne die Anwend
 Query closure: Expression cannot be translated to SQL: `$u->fullName()`
 ```
 
-Die Closures werden vom selben Code übersetzt wie beim Ausführen der Abfrage. Auch eine falsch deklarierte Entität wird gemeldet, dort wo eine Abfrage sie verwendet.
+Die Closures werden vom selben Code übersetzt wie beim Ausführen der Abfrage. Eine Entität mit fehlerhaftem Mapping, die zur Laufzeit `Eyrie\Exception\MappingException` auslöst, wird ebenfalls gemeldet, dort, wo eine Abfrage sie verwendet, mit demselben Präfix `Query closure:` in der Meldung.
 
-Wie bei `eyrie:lint` muss die Closure im Aufruf stehen und ihr Parameter mit der Entität typisiert sein: `->where(fn(User $u) => ...)`. Um einen Fehler zu ignorieren, lautet sein Bezeichner `eyrie.untranslatable`.
+- **Die Entitäten müssen für PHPStan per Autoload ladbar sein:** Die Regel liest ihre Attribute per Reflection. Das ist der Fall, wenn PHPStan den Autoloader von Composer verwendet, was der Standard ist.
+- **Wie bei `eyrie:lint`** muss die Closure im Aufruf geschrieben und ihr Parameter mit der Entität typisiert sein: `->where(fn(User $u) => ...)`.
+- **Der Identifier** beider Fehlerarten, nicht übersetzbare Closures und fehlerhafte Mappings, ist `eyrie.untranslatable`: Verwende ihn, um einen Fehler zu ignorieren oder in einer Baseline.
+
+```yaml
+# phpstan.neon
+parameters:
+    ignoreErrors:
+        - identifier: eyrie.untranslatable
+          path: src/Legacy/*
+```
 
 ## PHP-CS-Fixer
 
-PHP nennt nur die Zeile einer Closure: Zwei Abfragen in derselben Zeile lassen sich nicht immer unterscheiden ([Grenzen](translation.md#fehler)). Die Regel bricht die Zeile bei jedem Aufruf um, wenn sich die Closures zweier Aufrufe eine Zeile teilen. Die anderen Abfragen bleiben, wie sie geschrieben sind.
+PHP gibt nur die Zeile einer Closure an: Zwei Abfragen in derselben Zeile lassen sich nicht immer unterscheiden ([Einschränkungen](translation.md#fehler)). Die Regel bricht die Zeile bei jedem Aufruf um, wenn sich die Closures zweier Aufrufe eine Zeile teilen. Die anderen Abfragen bleiben, wie sie geschrieben sind.
 
 ```php
 // .php-cs-fixer.dist.php
@@ -54,7 +64,7 @@ return (new PhpCsFixer\Config())
 +    ->toList();
 ```
 
-PHP-CS-Fixer kennt die Typen nicht: Auch eine Kette einer anderen Bibliothek mit denselben Methoden, etwa `->where(fn ...)->sum(fn ...)`, wird formatiert.
+PHP-CS-Fixer kennt die Typen nicht: Eine Kette einer anderen Bibliothek mit denselben Methoden, etwa `->where(fn ...)->sum(fn ...)`, wird ebenfalls formatiert.
 
 ## Rector
 
@@ -69,22 +79,28 @@ return RectorConfig::configure()
     ->withRules([OneQueryClosurePerLineRector::class]);
 ```
 
-Rector kennt die Typen: Nur die Abfragen von Eyrie ändern sich. Führe danach dein Werkzeug für den Codestil aus: Rector schreibt `fn(` ohne Leerzeichen. Zwischen einer Variablen und ihrem ersten Aufruf kann es nicht umbrechen: PHPStan meldet die Abfragen, die mehrdeutig bleiben.
+Rector kennt die Typen, daher ändern sich nur die Abfragen von Eyrie. Führe danach deinen Coding Standard aus: Rector schreibt `fn(` ohne Leerzeichen. Es kann die Zeile nicht zwischen einer Variablen und ihrem ersten Aufruf umbrechen: PHPStan meldet die Abfragen, die mehrdeutig bleiben.
 
-`TranslatableClosureRector` schreibt um, was eine Closure nicht übersetzen kann, wenn es ein Gegenstück gibt:
+`TranslatableClosureRector` schreibt um, was eine Closure nicht übersetzen kann, wenn es eine Entsprechung gibt:
 
 ```php
-->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Eyrie\Bridge\Rector\TranslatableClosureRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
 ```
 
 | Vorher | Nachher |
 |---|---|
-| `$u->getEmail()`, wenn sie die öffentliche Eigenschaft unverändert zurückgibt | `$u->email` |
+| `$u->getEmail()`, wenn es die öffentliche Eigenschaft unverändert zurückgibt | `$u->email` |
 | `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
 | `isset($u->country->code)` | `$u->country?->code !== null` |
 | `is_null($u->nickname)` | `$u->nickname === null` |
 
-Was PHP vor der Abfrage berechnet, etwa `substr($search, 0, 3)`, ändert sich nicht. PHPStan meldet die Closures ohne Gegenstück.
+Was PHP vor der Abfrage berechnet, etwa `substr($search, 0, 3)`, ändert sich nicht. PHPStan meldet die Closures, für die es keine Entsprechung gibt.
 
 Eine weitere Regel wandelt die Entitäten von Doctrine um: siehe [Von Doctrine kommend](doctrine.md).
 

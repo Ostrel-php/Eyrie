@@ -1,4 +1,4 @@
-<!-- source_blob: c81eab5a6172 -->
+<!-- source_blob: e3e8bcde94c1 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -16,7 +16,7 @@ Eyrie est un ORM pour PHP dans l'esprit de LINQ to Entities : les requêtes sont
 
 - **Les requêtes sont du PHP :** aucune chaîne DQL. `fn(User $u) => $u->age >= $min` bénéficie de l'autocomplétion, du refactoring et de la vérification des types.
 - **Rapide par défaut :** chaque closure est traduite une seule fois, puis servie depuis la mémoire (mode worker) ou depuis un cache de fichiers adossé à opcache (php-fpm).
-- **Des échecs explicites :** une expression impossible à traduire lève une exception à la compilation, avec son fichier et sa ligne. Rien n'est évalué en mémoire à votre insu.
+- **Des échecs explicites :** une expression impossible à traduire lève une `UntranslatableExpression` avec son fichier et sa ligne, à la première exécution de la requête ou lors du préchauffage du cache. La règle PHPStan et la commande `eyrie:lint` du bundle Symfony la signalent avant même l'exécution du code. Rien n'est évalué en mémoire à votre insu.
 - **La sémantique de PHP est conservée :** `$u->nickname !== 'ada'` correspond aussi aux lignes dont `nickname` vaut `NULL`, comme en PHP.
 - **Vos entités sont le schéma :** des migrations SQL générées à partir d'elles, et une vérification de la base de données pour la CI. Aucun autre outil n'est nécessaire.
 - **Indépendant du runtime :** fonctionne avec [FrankenPHP][frankenphp] (y compris en mode worker) et avec php-fpm + nginx.
@@ -33,6 +33,8 @@ $users = $db->from(User::class)
     ->toList();
 ```
 
+`$min`, `$prefix` et la classe `UserSummary` sont vos propres valeurs et votre propre classe : le [guide de démarrage][getting-started] construit un exemple complet, de l'entité à la première requête.
+
 À partir de PHP 8.5, l'opérateur pipe fonctionne aussi dans les requêtes :
 
 ```php
@@ -42,7 +44,7 @@ $users = $db->from(User::class)
 ## Prérequis
 
 - PHP 8.4.28 ou supérieur sur la branche 8.4, 8.5.13 ou supérieur sur la branche 8.5, ou PHP 8.6
-- PostgreSQL avec l'extension `pdo_pgsql`, [MySQL](https://ostrel-php.github.io/Eyrie/fr/guides/mysql/) 8.4 ou MariaDB 10.11 avec `pdo_mysql`, ou [SQLite](https://ostrel-php.github.io/Eyrie/fr/guides/sqlite/) 3.40 avec `pdo_sqlite`
+- PostgreSQL avec l'extension `pdo_pgsql`, [MySQL][mysql] 8.4 ou MariaDB 10.11 avec `pdo_mysql`, ou [SQLite][sqlite] 3.40 avec `pdo_sqlite`
 - L'extension `mbstring`
 - Optionnel : Symfony 8.2, Laravel 13 ou Ostrel 1.0
 
@@ -60,17 +62,17 @@ Tout s'exécute dans Docker. `PHP_VERSION` choisit la version de PHP (par défau
 
 ```bash
 make install
-make up                     # RUNTIME=fpm (default), frankenphp or frankenphp-worker
+make up                     # RUNTIME=fpm (par défaut), frankenphp ou frankenphp-worker
 make test
 make smoke
 PHP_VERSION=8.6 make up test
 docker compose run --rm php php bench/compile.php
-make help                   # every target
+make help                   # toutes les cibles
 ```
 
 ## Documentation
 
-Les guides sont sur le [site de documentation][site]. Les documents de conception sont disponibles en anglais uniquement.
+Les guides sont sur le [site de documentation][site]. Les documents de conception sont en anglais :
 
 - [Roadmap][roadmap]
 - [Benchmark face à Doctrine][benchmark]
@@ -88,6 +90,9 @@ Eyrie est distribué sous [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[getting-started]: https://ostrel-php.github.io/Eyrie/fr/getting-started/
+[mysql]: https://ostrel-php.github.io/Eyrie/fr/guides/mysql/
+[sqlite]: https://ostrel-php.github.io/Eyrie/fr/guides/sqlite/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: ../roadmap.md
 [adr]: ../adr/

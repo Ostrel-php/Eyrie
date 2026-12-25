@@ -1,4 +1,4 @@
-<!-- source_blob: c81eab5a6172 -->
+<!-- source_blob: e3e8bcde94c1 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -16,7 +16,7 @@ Eyrie è un ORM per PHP nello spirito di LINQ to Entities: le query sono semplic
 
 - **Le query sono PHP:** nessuna stringa DQL. `fn(User $u) => $u->age >= $min` ha l'autocompletamento, si può rifattorizzare ed è verificata nei tipi.
 - **Veloce per impostazione predefinita:** ogni closure viene tradotta una sola volta, poi servita dalla memoria (modalità worker) o da una cache su file sfruttata da opcache (php-fpm).
-- **Errori espliciti:** un'espressione che non può essere tradotta solleva un'eccezione in fase di compilazione, con il suo file e la sua riga. Nulla viene valutato in memoria di nascosto.
+- **Errori espliciti:** un'espressione che non può essere tradotta lancia una `UntranslatableExpression` con il suo file e la sua riga, la prima volta che la query viene eseguita o quando la cache viene riscaldata. La regola PHPStan, e il comando `eyrie:lint` del bundle Symfony, la segnalano prima che il codice venga eseguito. Nulla viene valutato in memoria di nascosto.
 - **Semantica di PHP preservata:** `$u->nickname !== 'ada'` trova anche i nickname `NULL`, come in PHP.
 - **Le tue entità sono lo schema:** migrazioni SQL generate a partire da esse e una verifica del database per la CI. Non serve nessun altro strumento.
 - **Indipendente dal runtime:** funziona con [FrankenPHP][frankenphp] (inclusa la modalità worker) e con php-fpm + nginx.
@@ -32,6 +32,8 @@ $users = $db->from(User::class)
     ->take(20)
     ->toList();
 ```
+
+`$min`, `$prefix` e la classe `UserSummary` sono valori e una classe tuoi: la [guida introduttiva](https://ostrel-php.github.io/Eyrie/it/getting-started/) costruisce un esempio completo, dall'entità alla prima query.
 
 Da PHP 8.5 in poi, anche l'operatore pipe funziona nelle query:
 
@@ -70,7 +72,7 @@ make help                   # every target
 
 ## Documentazione
 
-Le guide sono sul [sito di documentazione][site]. I documenti di progettazione sono disponibili solo in inglese.
+Le guide sono sul [sito di documentazione][site]. I documenti di progettazione sono in inglese:
 
 - [Roadmap][roadmap]
 - [Benchmark rispetto a Doctrine][benchmark]

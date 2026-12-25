@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 657868646e6d
+source_blob: 95b0b58cad64
 ---
 
 ```php
@@ -32,9 +32,12 @@ $users = $db->from(User::class)
 ```
 
 - **Las consultas son PHP:** con autocompletado, refactorizables y comprobadas por el análisis estático, sin ningún lenguaje de consultas en cadenas.
+- **Cuatro bases de datos:** PostgreSQL, MySQL 8.4, MariaDB 10.11 y SQLite 3.40, o versiones posteriores.
 - **Rápido:** cada closure se traduce una sola vez y después se sirve desde memoria o desde opcache.
-- **Errores explícitos:** lo que no se puede traducir lanza una excepción, con su archivo y su línea.
+- **Errores explícitos:** lo que no se puede traducir lanza una excepción, con su archivo y su línea. Nada se evalúa en memoria en su lugar.
+- **Carga explícita:** las relaciones solo se cargan cuando la consulta las pide, así que no se ejecuta ninguna consulta oculta por entidad (sin el problema "N+1").
+- **Escrituras explícitas:** cada llamada escribe en el momento, varias entidades se escriben en una sola transacción, y `transaction()` agrupa tus propias sentencias.
 - **Migraciones incluidas:** archivos SQL generados a partir de tus entidades.
 - **Independiente del runtime:** php-fpm, FrankenPHP y su modo worker.
 
-¿Eres nuevo en Eyrie? [Escribe una primera consulta](getting-started.md).
+¿Eres nuevo en Eyrie? [Escribe una primera consulta](getting-started.md) y después lee [cómo funciona Eyrie](guides/concepts.md).

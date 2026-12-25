@@ -1,10 +1,10 @@
 ---
 title: Relationen
-description: Relationen zwischen Entitäten mappen, in Abfragen navigieren und laden.
-source_blob: 7f1312b324c9
+description: Relationen zwischen Entitäten mappen, in Abfragen darin navigieren und sie laden.
+source_blob: 2d6e11aea9ed
 ---
 
-Eyrie mappt Many-to-One-, One-to-Many-, One-to-One- und Many-to-Many-Relationen. Abfragen navigieren sie mit einfachem PHP, und `include()` lädt sie.
+Eyrie mappt Many-to-one-, One-to-many-, One-to-one- und Many-to-many-Relationen. Abfragen navigieren darin mit einfachem PHP, und `include()` lädt sie.
 
 ## Relationen mappen
 
@@ -33,13 +33,39 @@ final class User
 }
 ```
 
-- **Many-to-One:** eine Eigenschaft, deren Typ eine Entität ist. Ihre Spalte ist der Eigenschaftsname in Snake Case, gefolgt von `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` legt eine andere Spalte fest. Ein nullable Typ wie `?Country` wird auf eine nullable Spalte gemappt.
-- **One-to-Many:** eine `array`-Eigenschaft mit `#[ReferencedBy]`, das die Entität der Collection und ihre zurückverweisende Many-to-One-Eigenschaft angibt.
-- **Primärschlüssel:** die Eigenschaft `id` oder die mit `#[PrimaryKey]` markierte Eigenschaft.
+`Country` ist eine weitere Entität mit einer `id` und einem `code`.
+
+- **Many-to-one:** eine mit einer Entität typisierte Eigenschaft. Ihre Spalte ist der Eigenschaftsname in Snake Case, gefolgt von `_id`: `user_id`, `country_id`. `#[ForeignKey('owner_id')]` legt eine andere Spalte fest. Ein nullbarer Typ wie `?Country` mappt eine nullbare Spalte.
+- **One-to-many:** eine `array`-Eigenschaft mit `#[ReferencedBy]`, das die Entität der Collection und ihre zurückverweisende Many-to-one-Eigenschaft nennt.
+- **Primärschlüssel:** die Eigenschaft `id` oder die mit `#[PrimaryKey]` markierte Eigenschaft. Eine Entität ohne beides löst eine `Eyrie\Exception\MappingException` aus (`User has no primary key: add an $id property or mark one with #[PrimaryKey]`).
+
+Das Mapping einer Klasse wird gelesen und geprüft, wenn Eyrie sie zum ersten Mal verwendet, in einer Abfrage oder einem Schreibvorgang: Eine fehlerhafte Relation löst in diesem Moment eine `Eyrie\Exception\MappingException` aus. Die [PHPStan-Regel](code-tools.md#phpstan) und `eyrie:lint` melden sie früher, dort, wo eine Abfrage die Entität verwendet. Die Attribute werden in der [Mapping-Referenz](../api/mapping.md) beschrieben.
 
 Die beiden anderen Arten von Relationen:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'profiles')]
+final class Profile
+{
+    public int $id;
+    public User $user;
+}
+
+#[Entity(table: 'tags')]
+final class Tag
+{
+    public int $id;
+    public string $name;
+
+    /** @var list<User> */
+    #[LinkedBy(User::class, table: 'user_tags')]
+    public array $users;
+}
+
 #[Entity(table: 'users')]
 final class User
 {
@@ -54,16 +80,19 @@ final class User
 }
 ```
 
-- **One-to-One:** Die Entität mit dem Fremdschlüssel mappt ihn als Many-to-One-Relation, hier `public User $user;` in `Profile`. Die andere hat eine Eigenschaft mit nullable Typ und `#[ReferencedBy]`, das diese Eigenschaft benennt.
-- **Many-to-Many:** eine `array`-Eigenschaft mit `#[LinkedBy]`, das die Entität der Collection und die Verknüpfungstabelle benennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle, die mehr als die beiden Schlüssel enthält, wird als Entität gemappt.
+- **One-to-one:** Die Entität mit dem Fremdschlüssel mappt ihn als Many-to-one-Relation, hier `public User $user;` in `Profile`. Die andere hat eine nullbare Eigenschaft mit `#[ReferencedBy]`, das diese Eigenschaft nennt. Die generierte Migration macht den Index des Fremdschlüssels eindeutig, sodass ein Benutzer ein einziges Profil hat: siehe [Migrationen](migrations.md#die-tabellen-beschreiben).
+- **Many-to-many:** eine `array`-Eigenschaft mit `#[LinkedBy]`, das die Entität der Collection und die Verknüpfungstabelle nennt. Die Spalten dieser Tabelle sind die Klassennamen in Snake Case, gefolgt von `_id`: `user_id`, `tag_id`. `column:` und `targetColumn:` legen andere fest. Eine Verknüpfungstabelle mit mehr als den beiden Schlüsseln wird als Entität gemappt. Dieselbe Tabelle kann von beiden Seiten gemappt werden, wie `$users` in `Tag` oben.
 
-Ein einziger Fremdschlüssel genügt, um eine Relation in beide Richtungen zu navigieren: die typisierte Eigenschaft auf der einen Seite, `#[ReferencedBy]` auf der anderen. Zwei Entitäten können auch jeweils einen Fremdschlüssel aufeinander haben, mit je einer typisierten Eigenschaft: Das sind dann zwei unabhängige Relationen, deren Konsistenz nichts sicherstellt, und eine davon muss nullable sein, um die erste Zeile einzufügen.
+Ein Fremdschlüssel genügt, um eine Relation in beide Richtungen zu navigieren: die typisierte Eigenschaft auf der einen Seite, `#[ReferencedBy]` auf der anderen. Zwei Entitäten können auch gegenseitig einen Fremdschlüssel halten, mit einer typisierten Eigenschaft in jeder: Das sind zwei unabhängige Relationen, die nichts konsistent hält, und eine davon muss nullbar sein, um die erste Zeile einzufügen.
 
 ### Zusammengesetzte Primärschlüssel
 
-`#[PrimaryKey]` an mehreren Eigenschaften bildet einen zusammengesetzten Schlüssel. Eine mit einer Entität typisierte Eigenschaft kann dazugehören oder die einzige sein, was für eine Verknüpfungstabelle mit weiteren Spalten passt:
+`#[PrimaryKey]` an mehreren Eigenschaften ergibt einen zusammengesetzten Schlüssel. Eine mit einer Entität typisierte Eigenschaft kann eine davon sein oder die einzige, was zu einer Verknüpfungstabelle mit weiteren Spalten passt:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\PrimaryKey;
+
 #[Entity(table: 'order_lines')]
 final class OrderLine
 {
@@ -82,11 +111,14 @@ echo $line->product->id;   // known without include()
 $db->delete($db->reference(OrderLine::class, ['order' => 42, 'product' => 7]));
 ```
 
-Die Relationen des Schlüssels werden als [Referenzen](writes.md) geladen: Ihr eigener Schlüssel ist bekannt, und `include()` lädt den Rest.
+Die Relationen des Schlüssels werden als [Referenzen](writes.md#auf-eine-entität-verweisen-ohne-sie-zu-laden) geladen: Ihr eigener Schlüssel ist bekannt, und `include()` lädt den Rest.
 
-Eine Relation zu einer solchen Entität hat eine Spalte für jede Spalte ihres Schlüssels:
+Eine Relation zu einer solchen Entität hat eine Spalte für jeden Teil ihres Schlüssels:
 
 ```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ForeignKey;
+
 #[Entity(table: 'shipments')]
 final class Shipment
 {
@@ -98,11 +130,11 @@ final class Shipment
 }
 ```
 
-`#[ForeignKey]` gibt andere Namen, nach Eigenschaft des Schlüssels. Zwei Relationen können sich eine Spalte teilen, etwa eine `tenant_id`, mit der jeder Schlüssel beginnt: Sie wird einmal geschrieben, und zwei verschiedene Werte werden abgelehnt. Ein in einem besonderen Typ wie `uuid` gespeicherter Schlüssel gibt ihn mit `#[Column(type: 'uuid')]` an.
+`#[ForeignKey]` gibt andere Namen an, pro Eigenschaft des Schlüssels. Zwei Relationen können eine Spalte teilen, etwa eine `tenant_id`, mit der jeder Schlüssel beginnt: Sie wird einmal geschrieben, und zwei verschiedene Werte werden abgelehnt. Ein in einem speziellen Typ gespeicherter Schlüssel, etwa `uuid`, deklariert ihn mit `#[Column(type: 'uuid')]`.
 
 ## In Abfragen navigieren
 
-Eine Closure folgt einer Relation zu einer einzelnen Entität mit `->` oder `?->`. Eyrie fügt für jede Relation des Pfads einen `LEFT JOIN` hinzu:
+Eine Closure folgt einer Relation zu einer Entität mit `->` oder `?->`. Eyrie fügt für jede Relation des Pfads einen `LEFT JOIN` hinzu:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB');
@@ -110,12 +142,14 @@ $db->from(Order::class)->where(fn(Order $o) => $o->user->country?->code === 'GB'
 
 Mehrere Closures, die dieselbe Relation navigieren, teilen sich einen Join. `$u->country === null` vergleicht die Spalte `country_id`.
 
+`->` und `?->` ergeben denselben `LEFT JOIN`. Wenn die verknüpfte Zeile fehlt, sind ihre Eigenschaften in SQL `NULL`, so wie `?->` in PHP `null` ergibt. Schreibe `?->` bei einer nullbaren Relation, etwa `$u->country?->code`, damit die Closure ihre Bedeutung in PHP behält und die statische Analyse sie akzeptiert. Die Regeln für `null` stehen in den [Übersetzungsregeln](translation.md#null-werte).
+
 Eine Collection wird mit den Array-Funktionen von PHP gelesen:
 
 | PHP | Bedeutung | SQL |
 |---|---|---|
-| `array_any($u->orders, fn(Order $o) => $o->amount > 100)` | Mindestens eine Bestellung trifft zu | `EXISTS (...)` |
-| `array_all($u->orders, fn(Order $o) => $o->amount < 100)` | Jede Bestellung trifft zu, oder es gibt keine | `NOT EXISTS (...)` |
+| `array_any($u->orders, fn(Order $o) => $o->amount > 100)` | Mindestens eine Bestellung passt | `EXISTS (...)` |
+| `array_all($u->orders, fn(Order $o) => $o->amount < 100)` | Jede Bestellung passt, oder es gibt keine | `NOT EXISTS (...)` |
 | `count($u->orders)` | Anzahl der Bestellungen | `(SELECT COUNT(*) ...)` |
 
 Die an `array_any()` und `array_all()` übergebene Closure kann die umgebenden Entitäten lesen:
@@ -130,7 +164,7 @@ Relationen können auch in `orderBy()` und `select()` verwendet werden:
 $db->from(User::class)->select(fn(User $u) => ['email' => $u->email, 'orders' => count($u->orders)]);
 ```
 
-Eine Relation wird über den Primärschlüssel mit einer Entität oder einer Referenz verglichen:
+Eine Relation wird mit einer Entität oder einer Referenz über den Primärschlüssel verglichen:
 
 ```php
 $db->from(Order::class)->where(fn(Order $o) => $o->user === $user);
@@ -139,9 +173,9 @@ $db->from(Order::class)->where(fn(Order $o) => in_array($o->user, $users, true))
 
 ## Relationen laden
 
-Eyrie lädt eine Relation nie von selbst. Eine nicht geladene Relation bleibt auch mit einem Standardwert nicht initialisiert, und sie zu lesen löst einen `Error` aus: Eine versteckte Abfrage pro Entität (das „N+1“-Problem) kann nicht auftreten.
+Eyrie lädt eine Relation nie von selbst. Eine nicht geladene Relation bleibt uninitialisiert, selbst wenn sie einen Standardwert hat oder nullbar ist. Das Lesen löst einen `Error` von PHP aus, `Typed property User::$country must not be accessed before initialization`: Eine versteckte Abfrage pro Entität (das „N+1“-Problem) kann nicht auftreten.
 
-`include()` lädt Relationen zusammen mit den Entitäten:
+`include()` lädt Relationen mit den Entitäten:
 
 ```php
 // One query: the user and the country are joined
@@ -154,20 +188,20 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Eine Collection wird unabhängig von der Anzahl der Benutzer durch eine zweite Abfrage geladen, `WHERE user_id = ANY(...)`, sortiert nach Primärschlüssel. Eine fehlende Many-to-One-Relation ist `null`.
+Eine Collection wird durch eine zweite Abfrage geladen, `WHERE user_id = ANY(?)` unter PostgreSQL und `WHERE user_id IN (...)` unter den anderen Datenbanken, nach Primärschlüssel sortiert, unabhängig von der Anzahl der Benutzer. Eine fehlende Many-to-one-Relation ist `null`.
 
 `include()` wird von `select()` ignoriert, das nur die benötigten Spalten liest.
 
-Um durch eine Collection zu navigieren, übergib eine zweite Closure: Sie beginnt bei den Entitäten, die die erste erreicht, und so weiter.
+Um eine Collection zu durchlaufen, gib eine zweite Closure an: Sie beginnt bei den Entitäten, die die erste erreicht, und so weiter.
 
 ```php
 // Three queries: the tags, their users, and the orders of these users
 $tags = $db->from(Tag::class)->include(fn(Tag $t) => $t->users, fn(User $u) => $u->orders)->toList();
 ```
 
-Jede Collection benötigt eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen derselben Collection zu laden, gib ein Array zurück oder rufe `include()` mehrmals auf: Die Collection wird nur einmal geladen.
+Jede Collection kostet eine weitere Abfrage, unabhängig von der Anzahl der Entitäten. Um mehrere Relationen aus derselben Collection zu laden, gib ein Array zurück oder rufe `include()` mehrmals auf: Die Collection wird einmal geladen.
 
-Um einen Teil einer Collection zu laden, filtere sie mit `array_filter()`. Die Bedingung kann die Relationen ihrer Entitäten verwenden, aber nicht den Besitzer der Collection:
+Um einen Teil einer Collection zu laden, filtere sie mit `array_filter()`. Die Bedingung kann die Relationen ihrer Entitäten verwenden, nicht aber den Besitzer der Collection:
 
 ```php
 $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
@@ -175,5 +209,5 @@ $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders,
 
 ## Aktuelle Einschränkungen
 
-- Eine Many-to-Many-Relation kann keine Entität verknüpfen, deren Primärschlüssel zusammengesetzt oder selbst eine Relation ist: Bilde ihre Verknüpfungstabelle mit einer Entität ab.
-- Eine verknüpfte Entität, die mehrere Zeilen oder mehrere Collections gemeinsam haben, ist in jeder von ihnen ein anderes Objekt.
+- Eine Many-to-many-Relation kann keine Entität verknüpfen, deren Primärschlüssel zusammengesetzt oder selbst eine Relation ist: Mappe ihre Verknüpfungstabelle mit einer Entität.
+- Eine verknüpfte Entität, die von mehreren Zeilen oder mehreren Collections geteilt wird, ist in jeder davon ein anderes Objekt.

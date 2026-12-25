@@ -1,7 +1,7 @@
 ---
 title: Ferramentas de qualidade do código
 description: "Verificar e formatar as consultas com PHPStan, PHP-CS-Fixer e Rector."
-source_blob: 27dac3a179bd
+source_blob: d80725f890d7
 ---
 
 O Eyrie traz uma regra para o PHPStan, uma para o PHP-CS-Fixer e uma para o Rector. Não há outro pacote para instalar, e cada regra só é carregada pela sua ferramenta.
@@ -28,13 +28,23 @@ Os erros das consultas aparecem então no editor e na CI, sem iniciar a aplicaç
 Query closure: Expression cannot be translated to SQL: `$u->fullName()`
 ```
 
-As closures são traduzidas pelo mesmo código usado na execução da consulta. Uma entidade mal declarada também é apontada, onde uma consulta a utiliza.
+As closures são traduzidas pelo mesmo código usado na execução da consulta. Uma entidade com um mapeamento incorreto, que lança `Eyrie\Exception\MappingException` em tempo de execução, também é apontada, onde uma consulta a utiliza, com o mesmo prefixo de mensagem `Query closure:`.
 
-Como no `eyrie:lint`, a closure deve estar escrita na chamada, e seu parâmetro tipado com a entidade: `->where(fn(User $u) => ...)`. Para ignorar um erro, seu identificador é `eyrie.untranslatable`.
+- **As entidades devem poder ser carregadas pelo autoloader** do PHPStan: a regra lê seus atributos por reflexão. Elas podem quando o PHPStan usa o autoloader do Composer, que é o padrão.
+- **Como no `eyrie:lint`,** a closure deve estar escrita na chamada, e seu parâmetro tipado com a entidade: `->where(fn(User $u) => ...)`.
+- **O identificador** dos dois tipos de erros, closures intraduzíveis e mapeamentos incorretos, é `eyrie.untranslatable`: use-o para ignorar um erro ou em uma baseline.
+
+```yaml
+# phpstan.neon
+parameters:
+    ignoreErrors:
+        - identifier: eyrie.untranslatable
+          path: src/Legacy/*
+```
 
 ## PHP-CS-Fixer
 
-O PHP informa apenas a linha de uma closure: nem sempre é possível distinguir duas consultas na mesma linha ([limites](translation.md#erros)). A regra quebra a linha a cada chamada quando as closures de duas chamadas dividem uma linha. As outras consultas ficam como foram escritas.
+O PHP informa apenas a linha de uma closure: nem sempre é possível distinguir duas consultas na mesma linha ([limitações](translation.md#erros)). A regra quebra a linha a cada chamada quando as closures de duas chamadas dividem uma linha. As outras consultas ficam como foram escritas.
 
 ```php
 // .php-cs-fixer.dist.php
@@ -69,12 +79,18 @@ return RectorConfig::configure()
     ->withRules([OneQueryClosurePerLineRector::class]);
 ```
 
-O Rector conhece os tipos: só as consultas do Eyrie mudam. Execute sua ferramenta de estilo depois dele: o Rector escreve `fn(` sem espaço. Ele não consegue quebrar a linha entre uma variável e sua primeira chamada: o PHPStan aponta as consultas que continuam ambíguas.
+O Rector conhece os tipos, então só as consultas do Eyrie mudam. Execute sua ferramenta de estilo depois dele: o Rector escreve `fn(` sem espaço. Ele não consegue quebrar a linha entre uma variável e sua primeira chamada: o PHPStan aponta as consultas que continuam ambíguas.
 
 `TranslatableClosureRector` reescreve o que uma closure não consegue traduzir, quando existe um equivalente:
 
 ```php
-->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Eyrie\Bridge\Rector\TranslatableClosureRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
 ```
 
 | Antes | Depois |

@@ -1,4 +1,4 @@
-<!-- source_blob: c81eab5a6172 -->
+<!-- source_blob: e3e8bcde94c1 -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -16,7 +16,7 @@ Eyrie é um ORM para PHP no espírito do LINQ to Entities: as consultas são clo
 
 - **Consultas são PHP:** nada de strings DQL. `fn(User $u) => $u->age >= $min` tem autocompletar, pode ser refatorado e tem os tipos verificados.
 - **Rápido por padrão:** cada closure é traduzida uma única vez e, depois, servida da memória (modo worker) ou de um cache em arquivos apoiado no opcache (php-fpm).
-- **Falhas explícitas:** uma expressão que não pode ser traduzida lança uma exceção na compilação, com seu arquivo e sua linha. Nada é avaliado silenciosamente em memória.
+- **Falhas explícitas:** uma expressão que não pode ser traduzida lança uma `UntranslatableExpression` com seu arquivo e sua linha, na primeira execução da consulta ou quando o cache é aquecido. A regra do PHPStan e o comando `eyrie:lint` do bundle Symfony a relatam antes que o código seja executado. Nada é avaliado silenciosamente em memória.
 - **Semântica do PHP preservada:** `$u->nickname !== 'ada'` também corresponde aos nicknames `NULL`, como no PHP.
 - **Suas entidades são o esquema:** migrações SQL geradas a partir delas e uma verificação do banco de dados para a CI. Nenhuma outra ferramenta é necessária.
 - **Independente do runtime:** funciona com [FrankenPHP][frankenphp] (incluindo o modo worker) e com php-fpm + nginx.
@@ -33,6 +33,8 @@ $users = $db->from(User::class)
     ->toList();
 ```
 
+`$min`, `$prefix` e a classe `UserSummary` são seus próprios valores e sua própria classe: o [guia de primeiros passos][getting-started] monta um exemplo completo, da entidade até a primeira consulta.
+
 No PHP 8.5 e posteriores, o operador pipe também funciona dentro das consultas:
 
 ```php
@@ -42,7 +44,7 @@ No PHP 8.5 e posteriores, o operador pipe também funciona dentro das consultas:
 ## Requisitos
 
 - PHP 8.4.28 ou superior no ramo 8.4, 8.5.13 ou superior no ramo 8.5, ou PHP 8.6
-- PostgreSQL com a extensão `pdo_pgsql`, [MySQL](https://ostrel-php.github.io/Eyrie/pt-br/guides/mysql/) 8.4 ou MariaDB 10.11 com `pdo_mysql`, ou [SQLite](https://ostrel-php.github.io/Eyrie/pt-br/guides/sqlite/) 3.40 com `pdo_sqlite`
+- PostgreSQL com a extensão `pdo_pgsql`, [MySQL][mysql] 8.4 ou MariaDB 10.11 com `pdo_mysql`, ou [SQLite][sqlite] 3.40 com `pdo_sqlite`
 - A extensão `mbstring`
 - Opcional: Symfony 8.2, Laravel 13 ou Ostrel 1.0
 
@@ -70,7 +72,7 @@ make help                   # every target
 
 ## Documentação
 
-Os guias estão no [site de documentação][site]. Os documentos de design estão disponíveis apenas em inglês.
+Os guias estão no [site de documentação][site]. Os documentos de design estão em inglês:
 
 - [Roadmap][roadmap]
 - [Benchmark em comparação com o Doctrine][benchmark]
@@ -88,6 +90,9 @@ O Eyrie é distribuído sob a [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[getting-started]: https://ostrel-php.github.io/Eyrie/pt-br/getting-started/
+[mysql]: https://ostrel-php.github.io/Eyrie/pt-br/guides/mysql/
+[sqlite]: https://ostrel-php.github.io/Eyrie/pt-br/guides/sqlite/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: ../roadmap.md
 [adr]: ../adr/
