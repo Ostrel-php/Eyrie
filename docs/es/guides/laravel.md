@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Usa Eyrie en una aplicación Laravel, incluido Octane, con el precalentamiento de la caché en php artisan optimize.
-source_blob: f04c7c267f11
+source_blob: 12145fe61314
 ---
 
 Eyrie incluye un service provider para Laravel 13.
@@ -70,6 +70,8 @@ final class UserController
 
 `Database` es un singleton que no guarda ningún estado ligado a una petición: es seguro con Octane.
 
+En `php artisan tinker`, una consulta lanza `Eyrie\Exception\UntranslatableExpression`: Eyrie lee las closures desde su archivo, y las de tinker no tienen, porque vienen de `eval()`. Llama en su lugar a un método de una clase de la aplicación, como `app(UserRepository::class)->adults()`.
+
 ## Filtrar por el usuario actual
 
 El [tenant](soft-delete-and-tenants.md#tenants) y los [filtros](queries.md#filtros-para-todas-las-consultas) dependen de la petición: construye la base de datos de la petición cuando se necesite, a partir del usuario actual, en lugar de guardarla en un singleton.
@@ -103,7 +105,7 @@ Cada llamada devuelve una nueva copia, que comparte la conexión: con Octane no 
 
 - Con `APP_DEBUG=true`, una consulta se vuelve a traducir cuando cambia su archivo. Si no, se confía en la caché.
 - `php artisan eyrie:warm` traduce cada consulta de `paths` en `cache_path`, y enumera las que no se pueden traducir, con su archivo y su línea. Termina con un código distinto de cero cuando encuentra una: ejecútalo en la CI y en el despliegue.
-- `php artisan optimize` ejecuta `eyrie:warm`, y `php artisan optimize:clear` ejecuta `eyrie:clear`, que elimina las consultas traducidas.
+- `php artisan optimize` ejecuta `eyrie:warm`, y `php artisan optimize:clear` ejecuta `eyrie:clear`, que elimina las consultas traducidas. `optimize` puede mostrar el precalentamiento como terminado aunque una consulta no se pueda traducir: en CI y en los scripts de despliegue, ejecuta `php artisan eyrie:warm` solo, que sí falla.
 - Laravel no tiene `eyrie:lint`: `eyrie:warm` también comprueba las consultas. La [referencia de configuración](configuration.md#comandos) relaciona los comandos de cada integración.
 
 El service provider no define ningún [`QueryLogger`](../api/extension.md#querylogger).

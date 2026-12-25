@@ -21,6 +21,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:migrations:status', description: 'List the SQL migrations and their state')]
 final class MigrationStatusCommand extends Command
 {
+    /**
+     * Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Migrations $migrations the command lists the state of the migrations of this object
+     */
     public function __construct(private readonly Migrations $migrations)
     {
         parent::__construct();

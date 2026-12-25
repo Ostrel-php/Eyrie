@@ -1,7 +1,7 @@
 ---
 title: Erste Schritte
 description: Eyrie installieren, eine Entität mappen, ihre Tabelle erstellen, eine Zeile einfügen und eine erste Abfrage schreiben.
-source_blob: 108b337e1cbe
+source_blob: 0b7a25052472
 ---
 
 Diese Seite baut ein kleines Projekt von Grund auf: Sie installiert Eyrie, mappt eine Klasse auf eine Tabelle, erstellt die Tabelle, fügt eine Zeile ein und fragt sie anschließend ab. Der Reihe nach befolgt, funktioniert jeder Schritt wie beschrieben. Die Beispiele verwenden PostgreSQL; die Anleitungen [MySQL](guides/mysql.md) und [SQLite](guides/sqlite.md) nennen die Unterschiede der anderen Datenbanken.
@@ -54,6 +54,8 @@ var/eyrie/               the cache of the translated queries, generated
 Eine Entität ist eine Klasse mit dem Attribut `#[Entity]`. Ihre Eigenschaften werden auf Spalten gemappt, deren Name in Snake Case steht: `createdAt` wird aus `created_at` gelesen.
 
 ```php
+<?php
+
 // src/Entity/User.php
 namespace App\Entity;
 
@@ -79,6 +81,8 @@ final class User
 Der Status ist ein Backed Enum. Eyrie speichert den Wert seiner Cases, hier einen String, und wandelt ihn beim Lesen der Zeile wieder in den Case um:
 
 ```php
+<?php
+
 // src/Entity/UserStatus.php
 namespace App\Entity;
 
@@ -103,6 +107,8 @@ Eyrie erstellt die Entitäten, die es liest, ohne ihren Konstruktor aufzurufen, 
 `Database` ist der Einstiegspunkt von Eyrie. Es erhält eine Verbindung und ein Cache-Verzeichnis, in dem die übersetzten Abfragen gespeichert werden. Erstelle es in einer Datei, die der restliche Code einbindet:
 
 ```php
+<?php
+
 // bootstrap.php
 use Eyrie\Database;
 
@@ -137,6 +143,8 @@ Eyrie schreibt die Tabelle als SQL-Migration, ausgehend von den Entitäten. Die 
 `eyrie.php` gibt ein `Eyrie\Schema\Migrations`-Objekt zurück: die Datenbank, das Verzeichnis der Migrationen und die Verzeichnisse der Entitäten:
 
 ```php
+<?php
+
 // eyrie.php
 use Eyrie\Schema\Migrations;
 
@@ -175,6 +183,8 @@ Der zweite führt sie aus. Die Anleitung [Migrationen](guides/migrations.md) bes
 `insert()` schreibt die Entität sofort. Nach dem Aufruf ist der Entität die von der Datenbank generierte `id` zugewiesen:
 
 ```php
+<?php
+
 // index.php
 use App\Entity\User;
 use App\Entity\UserStatus;

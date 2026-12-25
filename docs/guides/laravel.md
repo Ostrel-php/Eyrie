@@ -69,6 +69,8 @@ final class UserController
 
 `Database` is a singleton that keeps no state tied to a request: it is safe with Octane.
 
+In `php artisan tinker`, a query throws `Eyrie\Exception\UntranslatableExpression`: Eyrie reads the closures from their file, and the closures of tinker have none, as they come from `eval()`. Call a method of a class of the application instead, such as `app(UserRepository::class)->adults()`.
+
 ## Filtering by the current user
 
 The [tenant](soft-delete-and-tenants.md#tenants) and the [filters](queries.md#filters-for-every-query) depend on the request: build the database of the request when it is needed, from the current user, instead of storing it in a singleton.
@@ -102,7 +104,7 @@ Each call returns a new copy, which shares the connection: nothing passes from o
 
 - With `APP_DEBUG=true`, a query is translated again when its file changes. Otherwise the cache is trusted.
 - `php artisan eyrie:warm` translates every query of `paths` into `cache_path`, and lists those that cannot be translated, with their file and line. It exits with a non-zero code when one is found: run it in CI and on deployment.
-- `php artisan optimize` runs `eyrie:warm`, and `php artisan optimize:clear` runs `eyrie:clear`, which removes the translated queries.
+- `php artisan optimize` runs `eyrie:warm`, and `php artisan optimize:clear` runs `eyrie:clear`, which removes the translated queries. `optimize` may show the warm-up as done even when a query cannot be translated: in CI and in deployment scripts, run `php artisan eyrie:warm` on its own, which fails.
 - Laravel has no `eyrie:lint`: `eyrie:warm` checks the queries too. The [configuration reference](configuration.md#commands) maps the commands of each integration.
 
 The service provider sets no [`QueryLogger`](../api/extension.md#querylogger).

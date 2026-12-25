@@ -48,7 +48,7 @@ By default, Eyrie connects to the PostgreSQL, [MySQL](mysql.md), MariaDB or [SQL
 ```yaml
 # config/packages/eyrie.yaml
 eyrie:
-    url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(DATABASE_URL)%'
+    url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true: keeps the connection of each php-fpm process
     paths: ['%kernel.project_dir%/src']          # the entities, and the queries to warm up and lint
     migrations: '%kernel.project_dir%/migrations' # directory of the SQL migrations

@@ -14,6 +14,7 @@ After the update, as after every update, clear the cache directory of Eyrie and 
 
 ## Other changes
 
+- **Symfony:** the default `url` is `%env(resolve:DATABASE_URL)%`: a parameter such as `%kernel.project_dir%` in `DATABASE_URL` is now replaced. A configured `url` is unchanged.
 - Raw SQL converts its parameters: `fetchAll()`, `iterate()` and `execute()` accept enums, value objects and dates. A date is sent as an instant, in UTC on MySQL, MariaDB and SQLite: format it for a `DATE` column.
 
 The [upgrading guide][guide] explains each change with examples, and the [changelog](CHANGELOG.md) lists every version.

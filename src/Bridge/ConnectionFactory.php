@@ -37,7 +37,7 @@ final class ConnectionFactory
     }
 
     /**
-     * `postgresql://user:password@host:5432/database?...` or `mysql://user:password@host:3306/database?...`; the query string,
+     * `postgresql://user:password@host:5432/database?...` or `mysql://user:password@host:3306/database?...`; the query string
      * is otherwise ignored.
      * `sqlite:///relative/path.db`, `sqlite:////absolute/path.db` or `sqlite:///:memory:`, as for Doctrine.
      *

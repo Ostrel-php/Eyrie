@@ -1,10 +1,6 @@
 <?php
 
-/*
- * This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/.
- */
+// Configuration of Eyrie, copied into the application by php artisan vendor:publish --tag=eyrie-config.
 
 declare(strict_types=1);
 
@@ -14,7 +10,7 @@ return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
 
-    // Keep the connection of a php-fpm process for its next requests: PostgreSQL then holds one for each process.
+    // Keep the connection of a php-fpm process for its next requests: the database then holds one for each process.
     'persistent' => env('EYRIE_PERSISTENT', false),
 
     // Directories or files holding the entities, and the queries translated into the cache by php artisan eyrie:warm (and optimize).

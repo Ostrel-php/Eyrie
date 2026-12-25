@@ -1,7 +1,7 @@
 ---
 title: Referencia de configuración
 description: "Cada ajuste de Eyrie en un solo lugar: los constructores de Database y Migrations, las claves de Symfony y Laravel, las URLs de conexión y los comandos."
-source_blob: 1985cf961620
+source_blob: e7fb81485777
 ---
 
 Esta página enumera cada ajuste de Eyrie, con su tipo y su valor por defecto, para las tres formas de usarlo: PHP simple, el bundle de Symfony y el service provider de Laravel. Las guías explican cuándo cambiarlos: [Symfony](symfony.md), [Laravel](laravel.md), [Migraciones](migrations.md), [Caché y runtimes](runtimes.md).
@@ -66,7 +66,7 @@ Las claves de `config/packages/eyrie.yaml`. `bin/console config:dump-reference e
 
 | Clave | Tipo | Por defecto | Descripción |
 |---|---|---|---|
-| `url` | `string` | `'%env(DATABASE_URL)%'` | URL de conexión: consulta [URLs de conexión](#urls-de-conexión). No puede estar vacía. |
+| `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | URL de conexión: consulta [URLs de conexión](#urls-de-conexión). No puede estar vacía. |
 | `persistent` | `bool` | `false` | Conserva la conexión de un proceso php-fpm para sus siguientes peticiones: consulta [Conexiones persistentes](runtimes.md#conexiones-persistentes). |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Dónde están las entidades, para las migraciones y la comprobación del esquema, y dónde buscan las consultas el precalentamiento de la caché y `eyrie:lint`. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Directorio de las migraciones SQL. No puede estar vacío. |
@@ -120,7 +120,7 @@ La `url` de Symfony, la `url` de Laravel y `Eyrie\Bridge\ConnectionFactory::from
 | MySQL | `mysql://user:password@host:3306/database` | El puerto es 3306 por defecto. |
 | MariaDB | `mariadb://user:password@host:3306/database` | O una URL `mysql://` cuya query string tiene un `serverVersion` que contiene `mariadb`, como `?serverVersion=11.8.10-MariaDB`, tal como lo escribe Doctrine. |
 | SQLite, archivo relativo | `sqlite:///var/app.db` | Tres barras: la ruta `var/app.db` es relativa al directorio de trabajo actual del proceso. |
-| SQLite, archivo absoluto | `sqlite:////srv/app/var/app.db` | Cuatro barras: la ruta es `/srv/app/var/app.db`. En Symfony, `sqlite:///%kernel.project_dir%/var/app.db` también da una ruta absoluta, ya que el parámetro empieza por una barra. |
+| SQLite, archivo absoluto | `sqlite:////srv/app/var/app.db` | Cuatro barras: la ruta es `/srv/app/var/app.db`. En Symfony, `sqlite:///%kernel.project_dir%/var/app.db` también da una ruta absoluta: el valor por defecto `%env(resolve:DATABASE_URL)%` sustituye el parámetro, que empieza por una barra. |
 | SQLite, en memoria | `sqlite:///:memory:` | La base de datos termina con su conexión. |
 
 - **El host** es `localhost` cuando la URL no tiene ninguno.

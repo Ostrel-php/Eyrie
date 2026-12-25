@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Usare Eyrie in un'applicazione Laravel, Octane incluso, con il riscaldamento della cache in php artisan optimize.
-source_blob: f04c7c267f11
+source_blob: 12145fe61314
 ---
 
 Eyrie include un service provider per Laravel 13.
@@ -70,6 +70,8 @@ final class UserController
 
 `Database` è un singleton che non conserva alcuno stato legato a una richiesta: è sicuro con Octane.
 
+In `php artisan tinker`, una query lancia `Eyrie\Exception\UntranslatableExpression`: Eyrie legge le closure dal loro file, e quelle di tinker non ne hanno, perché vengono da `eval()`. Chiama invece un metodo di una classe dell'applicazione, come `app(UserRepository::class)->adults()`.
+
 ## Filtrare in base all'utente corrente
 
 Il [tenant](soft-delete-and-tenants.md#tenant) e i [filtri](queries.md#filtri-per-ogni-query) dipendono dalla richiesta: costruisci il database della richiesta quando serve, a partire dall'utente corrente, invece di memorizzarlo in un singleton.
@@ -103,7 +105,7 @@ Ogni chiamata restituisce una nuova copia, che condivide la connessione: nulla p
 
 - Con `APP_DEBUG=true`, una query viene tradotta di nuovo quando il suo file cambia. Altrimenti la cache è considerata affidabile.
 - `php artisan eyrie:warm` traduce ogni query di `paths` in `cache_path`, ed elenca quelle che non possono essere tradotte, con il loro file e la loro riga. Termina con un codice diverso da zero quando ne trova una: eseguilo in CI e al deploy.
-- `php artisan optimize` esegue `eyrie:warm`, e `php artisan optimize:clear` esegue `eyrie:clear`, che rimuove le query tradotte.
+- `php artisan optimize` esegue `eyrie:warm`, e `php artisan optimize:clear` esegue `eyrie:clear`, che rimuove le query tradotte. `optimize` può mostrare il riscaldamento come riuscito anche quando una query non può essere tradotta: in CI e negli script di deploy, esegui `php artisan eyrie:warm` da solo, che fallisce.
 - Laravel non ha `eyrie:lint`: anche `eyrie:warm` verifica le query. Il [riferimento della configurazione](configuration.md#comandi) fa corrispondere i comandi di ogni integrazione.
 
 Il service provider non imposta alcun [`QueryLogger`](../api/extension.md#querylogger).

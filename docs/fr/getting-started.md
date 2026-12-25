@@ -1,7 +1,7 @@
 ---
 title: Démarrage
 description: Installer Eyrie, mapper une entité, créer sa table, insérer une ligne et écrire une première requête.
-source_blob: 108b337e1cbe
+source_blob: 0b7a25052472
 ---
 
 Cette page construit un petit projet à partir de zéro : elle installe Eyrie, mappe une classe sur une table, crée la table, insère une ligne, puis l'interroge. Suivie dans l'ordre, chaque étape fonctionne telle qu'elle est écrite. Les exemples utilisent PostgreSQL ; les guides [MySQL](guides/mysql.md) et [SQLite](guides/sqlite.md) donnent les différences des autres bases de données.
@@ -54,6 +54,8 @@ var/eyrie/               le cache des requêtes traduites, généré
 Une entité est une classe portant l'attribut `#[Entity]`. Ses propriétés sont mappées sur des colonnes nommées en snake case : `createdAt` est lue depuis `created_at`.
 
 ```php
+<?php
+
 // src/Entity/User.php
 namespace App\Entity;
 
@@ -79,6 +81,8 @@ final class User
 Le statut est une backed enum. Eyrie stocke la valeur de ses cas, ici une chaîne, et la reconvertit en cas lorsqu'il lit la ligne :
 
 ```php
+<?php
+
 // src/Entity/UserStatus.php
 namespace App\Entity;
 
@@ -103,6 +107,8 @@ Eyrie crée les entités qu'il lit sans appeler leur constructeur, puis affecte 
 `Database` est le point d'entrée d'Eyrie. Il prend une connexion et un répertoire de cache, où sont stockées les requêtes traduites. Créez-le dans un fichier que le reste du code inclut :
 
 ```php
+<?php
+
 // bootstrap.php
 use Eyrie\Database;
 
@@ -137,6 +143,8 @@ Eyrie écrit la table sous forme de migration SQL, à partir des entités. Les c
 `eyrie.php` retourne un objet `Eyrie\Schema\Migrations` : la base de données, le répertoire des migrations, et les répertoires des entités :
 
 ```php
+<?php
+
 // eyrie.php
 use Eyrie\Schema\Migrations;
 
@@ -175,6 +183,8 @@ La seconde l'exécute. Le guide [Migrations](guides/migrations.md) décrit les a
 `insert()` écrit l'entité immédiatement. Après l'appel, l'`id` généré par la base de données est affecté à l'entité :
 
 ```php
+<?php
+
 // index.php
 use App\Entity\User;
 use App\Entity\UserStatus;

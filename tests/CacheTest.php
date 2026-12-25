@@ -30,8 +30,24 @@ final class CacheTest extends TestCase
         self::assertSame(['memory' => 0, 'file' => 1, 'compiled' => 0], $other->compiler->stats);
     }
 
+    public function testTheNameOfTheSourceCannotBreakTheCompiledFile(): void
+    {
+        // laravel/serializable-closure gives its closures a name that holds their code, new lines included
+        @mkdir(static::cacheDir());
+        $source = static::cacheDir()."/route\n}?>\n.php";
+        file_put_contents($source, "<?php return fn(\\App\\User \$u) => \$u->age > 21;\n");
+        /** @var \Closure(User): bool $closure */
+        $closure = require $source;
+        foreach ([true, false] as $autoReload) {
+            $sql = new Database(static fn () => throw new \LogicException('not connected'), static::cacheDir(), autoReload: $autoReload)->from(User::class)->where($closure)->toSql()[0];
+            self::assertStringEndsWith('(t0."age" > 21)', $sql, 'read back from the compiled file');
+        }
+        unlink($source);
+    }
+
     public function testSourceChangeIsRecompiledOnlyWithAutoReload(): void
     {
+        @mkdir(static::cacheDir()); // another test class may have removed it
         $source = static::cacheDir().'/source.php';
         $write = static function (string $body, int $mtime) use ($source): void {
             file_put_contents($source, "<?php return fn(\\App\\User \$u) => $body;\n");

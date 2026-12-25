@@ -28,13 +28,19 @@ if (!class_exists(Application::class)) {
 }
 
 $config = getcwd().'/eyrie.php';
-$migrations = is_file($config) ? require $config : null;
+$example = "return new Eyrie\\Schema\\Migrations(\$database, __DIR__.'/migrations', [__DIR__.'/src']);";
+if (!is_file($config)) {
+    fwrite(\STDERR, 'No eyrie.php in '.getcwd().": run the commands from the directory of this file, which ends with $example\n");
+    exit(1);
+}
+$migrations = require $config;
 if (!$migrations instanceof Migrations) {
-    fwrite(\STDERR, "$config must return the migrations: return new Eyrie\\Schema\\Migrations(\$database, __DIR__.'/migrations', [__DIR__.'/src']);\n");
+    fwrite(\STDERR, "$config must return the migrations: $example\n");
     exit(1);
 }
 
-$application = new Application('Eyrie');
+$version = class_exists(Composer\InstalledVersions::class) ? Composer\InstalledVersions::getPrettyVersion('ostrel-php/eyrie') : null;
+$application = new Application('Eyrie', $version ?? 'UNKNOWN');
 foreach ([new GenerateMigrationCommand($migrations), new RunMigrationsCommand($migrations), new MigrationStatusCommand($migrations), new CheckSchemaCommand($migrations)] as $command) {
     $command->setName(str_replace('eyrie:', '', (string) $command->getName()));
     $application->addCommands([$command]);

@@ -18,7 +18,8 @@ final class QueryClosureRuleTest extends TestCase
     public function testUntranslatableClosuresAreReported(): void
     {
         $file = __DIR__.'/Fixtures/Queries.php';
-        exec(implode(' ', array_map(escapeshellarg(...), [\PHP_BINARY, 'vendor/bin/phpstan', 'analyse', '--configuration='.__DIR__.'/phpstan.neon', '--error-format=json', '--no-progress', '--memory-limit=1G', $file])).' 2>&1', $output);
+        // SHELL_VERBOSITY: a console command tested before may have set it, and PHPStan would print diagnostics
+        exec('SHELL_VERBOSITY=0 '.implode(' ', array_map(escapeshellarg(...), [\PHP_BINARY, 'vendor/bin/phpstan', 'analyse', '--configuration='.__DIR__.'/phpstan.neon', '--error-format=json', '--no-progress', '--memory-limit=1G', $file])).' 2>&1', $output);
 
         $report = json_decode((string) end($output), true);
         self::assertIsArray($report, implode("\n", $output));

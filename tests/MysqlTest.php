@@ -293,6 +293,9 @@ final class MysqlTest extends TestCase
         }
         $this->database->transaction(static fn (Database $db) => $db->insert(new Shelf('again')));
         self::assertSame(1, $this->database->from(Shelf::class)->count());
+
+        $this->expectException(TransactionCancelledException::class);
+        $this->database->call('deadlock'); // the same exception outside of a transaction
     }
 
     public function testJsonIsComparedByValue(): void

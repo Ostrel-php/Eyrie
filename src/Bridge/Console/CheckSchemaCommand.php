@@ -22,6 +22,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:schema:check', description: 'Check that the database matches the entities')]
 final class CheckSchemaCommand extends Command
 {
+    /**
+     * Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Migrations $migrations the command compares the database with the entities of this object
+     */
     public function __construct(private readonly Migrations $migrations)
     {
         parent::__construct();

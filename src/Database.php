@@ -814,9 +814,11 @@ final class Database
             $statement->execute();
         } catch (\PDOException $e) {
             $this->state->suspect = true;
-            $this->state->isCancelled = 0 < $this->state->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
+            // MySQL and MariaDB roll back the whole transaction after a deadlock, or the statement when there is none
+            $deadlock = '40001' === $e->getCode() && $this->dialect instanceof Mysql;
+            $this->state->isCancelled = 0 < $this->state->depth && $deadlock;
             throw match (true) {
-                $this->state->isCancelled => new TransactionCancelledException('The database cancelled the transaction after a deadlock: run it again from its beginning', $e),
+                $deadlock => new TransactionCancelledException('The database cancelled the transaction after a deadlock: run it again from its beginning', $e),
                 $this->dialect->lockNotAvailable($e, $sql) => new LockNotAvailableException($e),
                 default => $e,
             };
@@ -832,7 +834,7 @@ final class Database
         $pdo = $connect();
         $driver = self::driver($pdo);
         if ($this->dialect->driver() !== $driver) {
-            throw new LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s')", \is_string($driver) ? $driver : '?'));
+            throw new LogicException(\sprintf("The connection uses the driver %s: give it to the constructor, new Database(..., driver: '%1\$s'). In Symfony or Laravel, use a URL of this database, such as mariadb:// or ?serverVersion=11.8-MariaDB", \is_string($driver) ? $driver : '?'));
         }
         try {
             $this->dialect->connect($pdo, opened: true);

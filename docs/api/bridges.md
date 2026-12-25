@@ -1,11 +1,11 @@
 ---
 title: "Bridges"
-description: "The classes of the integrations: connection URLs and Ostrel."
+description: "The classes of the integrations: connection URLs, Ostrel and the console commands."
 ---
 
 <!-- Generated from the docblocks by `make docs-api`: edit the code, not this page. -->
 
-The bundle of Symfony and the provider of Laravel are configured, not called: see their guides. These classes can be used directly.
+The bundle of Symfony and the provider of Laravel are configured, not called: see their guides. These classes can be used directly: the commands of migrations, for instance, in an application of the Symfony console.
 
 ## ConnectionFactory
 
@@ -19,7 +19,7 @@ parameters of a connection, as in the database configuration of Laravel.
 ### driver()
 
 ```php
-public function static driver(string $url): string
+public static function driver(string $url): string
 ```
 
 The driver of a URL, to give to Database before the connection is opened. MariaDB has its own scheme, or the one of MySQL
@@ -34,10 +34,10 @@ with `serverVersion=11.8.10-MariaDB`, as for Doctrine.
 ### fromUrl()
 
 ```php
-public function static fromUrl(string $url, bool $persistent = false): \PDO
+public static function fromUrl(string $url, bool $persistent = false): \PDO
 ```
 
-`postgresql://user:password@host:5432/database?...` or `mysql://user:password@host:3306/database?...`; the query string,
+`postgresql://user:password@host:5432/database?...` or `mysql://user:password@host:3306/database?...`; the query string
 is otherwise ignored.
 `sqlite:///relative/path.db`, `sqlite:////absolute/path.db` or `sqlite:///:memory:`, as for Doctrine.
 
@@ -53,7 +53,7 @@ is otherwise ignored.
 ### fromParameters()
 
 ```php
-public function static fromParameters(array $parameters, bool $persistent = false): \PDO
+public static function fromParameters(array $parameters, bool $persistent = false): \PDO
 ```
 
 Opens a connection from its parameters, as in the database configuration of Laravel. PDO throws on errors, and a
@@ -151,3 +151,83 @@ Text operators ignore the case.
 | `$filter` | `object` |  | the filter DTO of the request |
 
 **Returns** `Query<E, R>`
+
+## GenerateMigrationCommand
+
+```php
+final class Eyrie\Bridge\Console\GenerateMigrationCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel, whose console is built on the one of Symfony, and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Schema\Migrations $migrations)
+```
+
+Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$migrations` | `Migrations` |  | the command writes the migrations of this object |
+
+## RunMigrationsCommand
+
+```php
+final class Eyrie\Bridge\Console\RunMigrationsCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel, whose console is built on the one of Symfony, and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Schema\Migrations $migrations)
+```
+
+Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$migrations` | `Migrations` |  | the command runs the pending migrations of this object |
+
+## MigrationStatusCommand
+
+```php
+final class Eyrie\Bridge\Console\MigrationStatusCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel, whose console is built on the one of Symfony, and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Schema\Migrations $migrations)
+```
+
+Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$migrations` | `Migrations` |  | the command lists the state of the migrations of this object |
+
+## CheckSchemaCommand
+
+```php
+final class Eyrie\Bridge\Console\CheckSchemaCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel, whose console is built on the one of Symfony, and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Schema\Migrations $migrations)
+```
+
+Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$migrations` | `Migrations` |  | the command compares the database with the entities of this object |

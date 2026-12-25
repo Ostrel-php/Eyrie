@@ -21,6 +21,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:migrations:run', description: 'Run the pending SQL migrations')]
 final class RunMigrationsCommand extends Command
 {
+    /**
+     * Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Migrations $migrations the command runs the pending migrations of this object
+     */
     public function __construct(private readonly Migrations $migrations)
     {
         parent::__construct();

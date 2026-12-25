@@ -76,3 +76,6 @@
 
 # Working notes, kept out of the repository
 /work/
+
+# Cache of a code analysis tool
+/.token-savior-cache.json

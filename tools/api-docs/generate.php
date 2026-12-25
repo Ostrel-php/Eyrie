@@ -29,7 +29,7 @@ $pages = [
     'migrations' => ['title' => 'Migrations', 'description' => 'Generating, running and checking the SQL migrations from PHP.', 'intro' => 'The commands `eyrie:migrations:*` and `eyrie:schema:check`, and `vendor/bin/eyrie`, call this class. An application can call it too, such as in a deployment script.', 'classes' => [Eyrie\Schema\Migrations::class]],
     'mapping' => ['title' => 'Mapping attributes', 'description' => 'Every attribute of the mapping, with its options.', 'intro' => 'The attributes are in the namespace `Eyrie\Mapping`. A mapping that breaks a rule throws a `MappingException` the first time that its entity is used, and the PHPStan rule reports it before.', 'classes' => $mapping],
     'exceptions' => ['title' => 'Exceptions', 'description' => 'The exceptions that Eyrie throws, and when.', 'intro' => 'Every exception that Eyrie throws implements `Eyrie\Exception\EyrieException`: `catch (EyrieException $e)` catches all of them. The errors of PDO and of the database, such as a duplicate key, are `\PDOException`.', 'classes' => $exceptions],
-    'bridges' => ['title' => 'Bridges', 'description' => 'The classes of the integrations: connection URLs and Ostrel.', 'intro' => 'The bundle of Symfony and the provider of Laravel are configured, not called: see their guides. These classes can be used directly.', 'classes' => [Eyrie\Bridge\ConnectionFactory::class, Eyrie\Bridge\Ostrel\QueryPaginator::class, Eyrie\Bridge\Ostrel\QueryFilter::class]],
+    'bridges' => ['title' => 'Bridges', 'description' => 'The classes of the integrations: connection URLs, Ostrel and the console commands.', 'intro' => 'The bundle of Symfony and the provider of Laravel are configured, not called: see their guides. These classes can be used directly: the commands of migrations, for instance, in an application of the Symfony console.', 'classes' => [Eyrie\Bridge\ConnectionFactory::class, Eyrie\Bridge\Ostrel\QueryPaginator::class, Eyrie\Bridge\Ostrel\QueryFilter::class, Eyrie\Bridge\Console\GenerateMigrationCommand::class, Eyrie\Bridge\Console\RunMigrationsCommand::class, Eyrie\Bridge\Console\MigrationStatusCommand::class, Eyrie\Bridge\Console\CheckSchemaCommand::class]],
 ];
 
 /**
@@ -112,9 +112,7 @@ function signature(ReflectionMethod $method): string
         return $p->isDefaultValueAvailable() ? $text.' = '.value($p) : $text;
     }, $method->getParameters());
     $return = $method->hasReturnType() ? ': '.typeName($method->getReturnType()) : '';
-    $name = ($method->isStatic() ? 'static ' : '').$method->getName();
-
-    return 'public function '.$name.'('.implode(', ', $params).')'.$return;
+    return 'public '.($method->isStatic() ? 'static ' : '').'function '.$method->getName().'('.implode(', ', $params).')'.$return;
 }
 
 function value(ReflectionParameter $p): string

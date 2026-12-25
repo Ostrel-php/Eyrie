@@ -81,32 +81,46 @@ final class Hydrator
     }
 
     /**
-     * The initialized properties of each entity, to put back with restore() when a transaction fails. A reference keeps
-     * nothing: its properties are not read.
+     * The properties that a write gives to each entity (its version, its date of deletion, its values computed by the
+     * database), to put back with restore() when the transaction fails. A reference keeps nothing.
      *
      * @param list<object> $entities
      *
-     * @return list<array<string, mixed>|null>
+     * @return list<array<string, mixed>>
      */
     public static function snapshot(array $entities): array
     {
-        return array_map(static fn (object $entity) => new \ReflectionClass($entity)->isUninitializedLazyObject($entity) ? null : self::values($entity), $entities);
+        return array_map(static function (object $entity): array {
+            if (new \ReflectionClass($entity)->isUninitializedLazyObject($entity)) {
+                return [];
+            }
+            $meta = Metadata::for($entity::class);
+            $written = array_flip(array_filter([$meta->version, $meta->softDelete, ...$meta->generated]));
+
+            return array_intersect_key(self::values($entity), $written);
+        }, $entities);
     }
 
     /**
-     * Puts back the properties that changed since snapshot(), such as a version or a date of deletion that a rolled back
-     * write had given.
+     * Puts back the properties of snapshot() that a rolled back write changed. It never throws: the error of the write is
+     * the one to report.
      *
-     * @param list<object>                    $entities
-     * @param list<array<string, mixed>|null> $snapshot
+     * @param list<object>               $entities
+     * @param list<array<string, mixed>> $snapshot
      */
     public static function restore(array $entities, array $snapshot): void
     {
         foreach ($entities as $i => $entity) {
-            $now = null === ($snapshot[$i] ?? null) ? [] : self::values($entity);
+            $now = [] === ($snapshot[$i] ?? []) ? [] : self::values($entity);
             foreach ($snapshot[$i] ?? [] as $property => $value) {
-                if (!\array_key_exists($property, $now) || $now[$property] !== $value) {
+                $current = $now[$property] ?? null;
+                if ($current === $value || (\is_float($current) && \is_float($value) && is_nan($current) && is_nan($value))) {
+                    continue;
+                }
+                try {
                     self::assign($entity, $property, $value);
+                } catch (\Throwable) {
+                    // the entity keeps the value of the rolled back write, as before
                 }
             }
         }

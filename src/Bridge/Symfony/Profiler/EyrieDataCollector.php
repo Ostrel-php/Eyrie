@@ -22,6 +22,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class EyrieDataCollector extends AbstractDataCollector
 {
+    /** The id of the tag data_collector: the profiler finds the panel by it. */
+    public function getName(): string
+    {
+        return 'eyrie';
+    }
+
     public function __construct(private readonly QueryLog $log, private readonly Database $database)
     {
     }

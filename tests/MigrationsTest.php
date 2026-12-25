@@ -400,7 +400,7 @@ final class MigrationsTest extends TestCase
         mkdir($this->directory);
         [$code, $output] = $this->command('migrations:status');
         self::assertSame(1, $code);
-        self::assertStringContainsString('/eyrie.php must return the migrations', $output);
+        self::assertStringContainsString('No eyrie.php in ', $output);
 
         file_put_contents($this->directory.'/eyrie.php', \sprintf(<<<'PHP'
             <?php

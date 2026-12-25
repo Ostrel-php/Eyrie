@@ -1,7 +1,7 @@
 ---
 title: Per iniziare
 description: Installa Eyrie, mappa un'entità, crea la sua tabella, inserisci una riga e scrivi una prima query.
-source_blob: 108b337e1cbe
+source_blob: 0b7a25052472
 ---
 
 Questa pagina costruisce un piccolo progetto da zero: installa Eyrie, mappa una classe su una tabella, crea la tabella, inserisce una riga, poi la interroga. Seguiti nell'ordine, tutti i passaggi funzionano così come sono scritti. Gli esempi usano PostgreSQL; le guide [MySQL](guides/mysql.md) e [SQLite](guides/sqlite.md) indicano le differenze degli altri database.
@@ -54,6 +54,8 @@ var/eyrie/               the cache of the translated queries, generated
 Un'entità è una classe con l'attributo `#[Entity]`. Le sue proprietà vengono mappate su colonne con il nome in snake case: `createdAt` viene letta da `created_at`.
 
 ```php
+<?php
+
 // src/Entity/User.php
 namespace App\Entity;
 
@@ -79,6 +81,8 @@ final class User
 Lo stato è una backed enum. Eyrie salva il valore dei suoi casi, qui una stringa, e lo riconverte nel caso quando legge la riga:
 
 ```php
+<?php
+
 // src/Entity/UserStatus.php
 namespace App\Entity;
 
@@ -103,6 +107,8 @@ Eyrie crea le entità che legge senza chiamarne il costruttore, poi ne assegna l
 `Database` è il punto di ingresso di Eyrie. Riceve una connessione e una directory di cache, in cui vengono salvate le query tradotte. Crealo in un file richiesto dal resto del codice:
 
 ```php
+<?php
+
 // bootstrap.php
 use Eyrie\Database;
 
@@ -137,6 +143,8 @@ Eyrie scrive la tabella come migrazione SQL, a partire dalle entità. I comandi 
 `eyrie.php` restituisce un oggetto `Eyrie\Schema\Migrations`: il database, la directory delle migrazioni e le directory delle entità:
 
 ```php
+<?php
+
 // eyrie.php
 use Eyrie\Schema\Migrations;
 
@@ -175,6 +183,8 @@ Il secondo lo esegue. La guida [Migrazioni](guides/migrations.md) descrive gli a
 `insert()` scrive l'entità immediatamente. Dopo la chiamata, l'`id` generato dal database viene assegnato all'entità:
 
 ```php
+<?php
+
 // index.php
 use App\Entity\User;
 use App\Entity\UserStatus;

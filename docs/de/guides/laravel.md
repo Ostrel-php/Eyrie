@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Eyrie in einer Laravel-Anwendung verwenden, einschließlich Octane, mit dem Aufwärmen des Caches in php artisan optimize.
-source_blob: f04c7c267f11
+source_blob: 12145fe61314
 ---
 
 Eyrie liefert einen Service-Provider für Laravel 13 mit.
@@ -70,6 +70,8 @@ final class UserController
 
 `Database` ist ein Singleton, das keinen an eine Anfrage gebundenen Zustand hält: Es ist mit Octane sicher.
 
+In `php artisan tinker` löst eine Abfrage `Eyrie\Exception\UntranslatableExpression` aus: Eyrie liest die Closures aus ihrer Datei, und die von tinker haben keine, da sie aus `eval()` stammen. Rufe stattdessen eine Methode einer Klasse der Anwendung auf, etwa `app(UserRepository::class)->adults()`.
+
 ## Nach dem aktuellen Benutzer filtern
 
 Der [Mandant](soft-delete-and-tenants.md#mandanten) und die [Filter](queries.md#filter-für-jede-abfrage) hängen von der Anfrage ab: Baue die Datenbank der Anfrage bei Bedarf aus dem aktuellen Benutzer auf, anstatt sie in einem Singleton zu speichern.
@@ -103,7 +105,7 @@ Jeder Aufruf gibt eine neue Kopie zurück, die die Verbindung teilt: Mit Octane 
 
 - Mit `APP_DEBUG=true` wird eine Abfrage erneut übersetzt, wenn sich ihre Datei ändert. Andernfalls wird dem Cache vertraut.
 - `php artisan eyrie:warm` übersetzt jede Abfrage aus `paths` in `cache_path` und listet die auf, die nicht übersetzt werden können, mit ihrer Datei und Zeile. Es beendet sich mit einem Code ungleich null, wenn eine gefunden wird: Führe es in der CI und beim Deployment aus.
-- `php artisan optimize` führt `eyrie:warm` aus, und `php artisan optimize:clear` führt `eyrie:clear` aus, das die übersetzten Abfragen entfernt.
+- `php artisan optimize` führt `eyrie:warm` aus, und `php artisan optimize:clear` führt `eyrie:clear` aus, das die übersetzten Abfragen entfernt. `optimize` kann das Vorwärmen als erledigt anzeigen, auch wenn eine Abfrage nicht übersetzt werden kann: Führe in der CI und in Deployment-Skripten `php artisan eyrie:warm` allein aus, das fehlschlägt.
 - Laravel hat kein `eyrie:lint`: `eyrie:warm` prüft die Abfragen ebenfalls. Die [Konfigurationsreferenz](configuration.md#befehle) ordnet die Befehle jeder Integration zu.
 
 Der Service-Provider setzt keinen [`QueryLogger`](../api/extension.md#querylogger).

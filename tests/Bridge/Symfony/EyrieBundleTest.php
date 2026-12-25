@@ -117,6 +117,7 @@ final class EyrieBundleTest extends TestCase
 
         self::assertSame(1, $collector->getCount());
         self::assertStringContainsString('WHERE (t0."age" > 30)', $collector->getQueries()[0]['sql']);
+        self::assertSame('eyrie', $collector->getName(), 'the id of its tag, by which the profiler finds the panel');
     }
 
     public function testProfilerDoesNotNeedTheDatabase(): void

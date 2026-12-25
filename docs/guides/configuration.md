@@ -65,7 +65,7 @@ The keys of `config/packages/eyrie.yaml`. `bin/console config:dump-reference eyr
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `url` | `string` | `'%env(DATABASE_URL)%'` | Connection URL: see [Connection URLs](#connection-urls). It cannot be empty. |
+| `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | Connection URL: see [Connection URLs](#connection-urls). It cannot be empty. |
 | `persistent` | `bool` | `false` | Keeps the connection of a php-fpm process for its next requests: see [Persistent connections](runtimes.md#persistent-connections). |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Where the entities are, for the migrations and the schema check, and where the cache warm-up and `eyrie:lint` search the queries. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Directory of the SQL migrations. It cannot be empty. |
@@ -119,7 +119,7 @@ The Symfony `url`, the Laravel `url` and `Eyrie\Bridge\ConnectionFactory::fromUr
 | MySQL | `mysql://user:password@host:3306/database` | The port is 3306 by default. |
 | MariaDB | `mariadb://user:password@host:3306/database` | Or a `mysql://` URL whose query string has a `serverVersion` that contains `mariadb`, such as `?serverVersion=11.8.10-MariaDB`, as Doctrine writes it. |
 | SQLite, relative file | `sqlite:///var/app.db` | Three slashes: the path `var/app.db` is relative to the current working directory of the process. |
-| SQLite, absolute file | `sqlite:////srv/app/var/app.db` | Four slashes: the path is `/srv/app/var/app.db`. In Symfony, `sqlite:///%kernel.project_dir%/var/app.db` gives an absolute path too, since the parameter starts with a slash. |
+| SQLite, absolute file | `sqlite:////srv/app/var/app.db` | Four slashes: the path is `/srv/app/var/app.db`. In Symfony, `sqlite:///%kernel.project_dir%/var/app.db` gives an absolute path too: the default `%env(resolve:DATABASE_URL)%` replaces the parameter, which starts with a slash. |
 | SQLite, in memory | `sqlite:///:memory:` | The database ends with its connection. |
 
 - **The host** is `localhost` when the URL has none.

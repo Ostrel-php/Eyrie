@@ -189,7 +189,8 @@ final class LambdaCompiler
             return $this->translate($source, $purpose, $class, $results)['sql'] + ['mtime' => false, 'bind' => false, 'queries' => false, 'extract' => static fn (): array => []];
         }
         $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
-        $mtime = $this->autoReload ? filemtime($source->file) : 0;
+        // false for a closure without a file, such as one of eval() in tinker, which translate() then refuses
+        $mtime = $this->autoReload ? (is_file($source->file) ? filemtime($source->file) : false) : 0;
 
         if (is_file($path)) {
             /** @var Artifact $artifact written by write() */
@@ -276,7 +277,8 @@ final class LambdaCompiler
         $lambda = $compiled['lambda'];
         $code = \sprintf(
             "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'queries' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
-            $source->file,
+            // a comment: the name of a closure rebuilt by laravel/serializable-closure holds its code, new lines included
+            preg_replace('/[\r\n]+|\?>/', ' ', $source->file),
             $source->startLine,
             var_export($compiled['sql'], true),
             var_export($mtime, true),

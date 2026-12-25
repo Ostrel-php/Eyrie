@@ -18,9 +18,9 @@ The public API is what the user documentation describes:
 | Querying | `Database`, `Query`, `Groups` and `Tracker`: their public methods and arguments, apart from the constructors of `Query`, `Groups` and `Tracker`. `Page` and its constructor |
 | Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Generated`, `Trigger`, `SqlFunction`, `ValueObject`, `NotMapped`, `SoftDelete` and `Tenant` |
 | Schema | `Eyrie\Schema\Migrations`, the format and the names of the migrations, `vendor/bin/eyrie` and its `eyrie.php` file |
-| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `MigrationException`, `InvalidCursorException` and `LockNotAvailableException`, with their interface `EyrieException` |
+| Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `MigrationException`, `InvalidCursorException`, `LockNotAvailableException`, `TransactionCancelledException`, `LogicException`, `InvalidArgumentException` and `RuntimeException` of `Eyrie\Exception`, with their interface `EyrieException` |
 | Extension | The interfaces `QueryLogger` and `Filter` |
-| Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm`, `eyrie:clear`, `eyrie:migrations:*` and `eyrie:schema:check`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory` |
+| Bridges | `EyrieBundle` and its configuration, `EyrieServiceProvider` and its configuration, the commands `eyrie:lint`, `eyrie:warm`, `eyrie:clear`, `eyrie:migrations:*` and `eyrie:schema:check`, `QueryPaginator`, `QueryFilter` and `ConnectionFactory`, the classes of the commands of migrations and schema check in `Eyrie\Bridge\Console` (`GenerateMigrationCommand`, `RunMigrationsCommand`, `MigrationStatusCommand`, `CheckSchemaCommand`) |
 | Code tools | `extension.neon` and the `eyrie.untranslatable` identifier, `OneQueryClosurePerLineFixer` and its name, the Rector rules `OneQueryClosurePerLineRector`, `DoctrineEntityRector` and `TranslatableClosureRector`, the PHPStan rule `QueryClosureRule` |
 
 Everything else is marked `@internal`: the expression tree, the parser, the compiler and its cache format, the SQL translator, the hydrator, the persister and the classes behind the commands and the profiler. PHPStan reports their use in applications.
@@ -46,6 +46,7 @@ The public classes were reviewed on 24 December 2026, before the API is frozen:
 - `new Database()` refuses a `driver` that differs from the one of a connection given as is, instead of ignoring it. Without a driver, a closure still opens a PostgreSQL connection.
 - Every exception that Eyrie throws implements `Eyrie\Exception\EyrieException`. The misuses, such as a query without its tenant, throw `Eyrie\Exception\LogicException` or `InvalidArgumentException`, which extend the classes of PHP that they replace: code that catches `\LogicException` still works. The errors of PDO and of the database stay `\PDOException`.
 - `fetchAll()`, `iterate()`, `execute()` and `$pdo` stay public: they are the way to raw SQL, documented as such.
+- The commands of migrations and schema check of `Eyrie\Bridge\Console` stay public: an application of the Symfony console can register them, as `vendor/bin/eyrie` does. The other classes behind the commands are internal.
 - Kept as they are: the internal methods of `Database` and `Query`, marked `@internal` rather than moved, the public constructor of `Page` for the tests of applications, and `orderByDescending()` next to `orderBy()`.
 
 ## Consequences

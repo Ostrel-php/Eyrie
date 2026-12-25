@@ -1,7 +1,7 @@
 ---
 title: Errores y resolución de problemas
 description: Cada excepción que lanza Eyrie, cuándo se lanza y qué hacer, y las soluciones a los problemas frecuentes.
-source_blob: e2f3a8dc8aac
+source_blob: bacb4b461172
 ---
 
 Eyrie falla pronto y de forma visible: una closure que no se puede traducir, un mapeo incorrecto o un mal uso lanza una excepción con un mensaje que nombra la clase, la propiedad o la línea responsable. Nada se evalúa en PHP de forma silenciosa en su lugar, y nada se carga a tus espaldas.
@@ -139,6 +139,7 @@ Una `Eyrie\Exception\RuntimeException`. El usuario que ejecuta PHP no puede crea
 ### "eyrie.php must return the migrations"
 
 ```
+No eyrie.php in /app: run the commands from the directory of this file, which ends with return new Eyrie\Schema\Migrations($database, __DIR__.'/migrations', [__DIR__.'/src']);
 /app/eyrie.php must return the migrations: return new Eyrie\Schema\Migrations($database, __DIR__.'/migrations', [__DIR__.'/src']);
 ```
 
@@ -163,7 +164,7 @@ The connection uses the driver mysql, not pgsql: the driver is only needed with 
 Una `Eyrie\Exception\InvalidArgumentException` del constructor: se ha pasado un `\PDO` con un argumento `driver:` distinto de él. Elimina el argumento, ya que el driver se lee de la conexión.
 
 ```
-The connection uses the driver mysql: give it to the constructor, new Database(..., driver: 'mysql')
+The connection uses the driver mysql: give it to the constructor, new Database(..., driver: 'mysql'). In Symfony or Laravel, use a URL of this database, such as mariadb:// or ?serverVersion=11.8-MariaDB
 ```
 
 Una `Eyrie\Exception\LogicException` en la primera sentencia: la conexión la abre una closure, y falta el argumento `driver:` (su valor por defecto es `pgsql`) o es incorrecto. Indica el driver de la conexión: `pgsql`, `mysql`, `mariadb` o `sqlite`. Para un servidor MariaDB, el driver es `mariadb`, no `mysql`.

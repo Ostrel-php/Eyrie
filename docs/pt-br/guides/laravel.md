@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Use o Eyrie em uma aplicação Laravel, incluindo o Octane, com o aquecimento do cache no php artisan optimize.
-source_blob: f04c7c267f11
+source_blob: 12145fe61314
 ---
 
 O Eyrie traz um service provider para o Laravel 13.
@@ -70,6 +70,8 @@ final class UserController
 
 `Database` é um singleton que não guarda nenhum estado ligado a uma requisição: ele é seguro com o Octane.
 
+No `php artisan tinker`, uma consulta lança `Eyrie\Exception\UntranslatableExpression`: o Eyrie lê as closures a partir do arquivo delas, e as do tinker não têm arquivo, pois vêm de `eval()`. Chame em vez disso um método de uma classe da aplicação, como `app(UserRepository::class)->adults()`.
+
 ## Filtrando pelo usuário atual
 
 O [tenant](soft-delete-and-tenants.md#tenants) e os [filtros](queries.md#filtros-para-todas-as-consultas) dependem da requisição: construa o banco de dados da requisição quando ele for necessário, a partir do usuário atual, em vez de guardá-lo em um singleton.
@@ -103,7 +105,7 @@ Cada chamada retorna uma nova cópia, que compartilha a conexão: nada passa de 
 
 - Com `APP_DEBUG=true`, uma consulta é traduzida novamente quando o arquivo dela muda. Caso contrário, o cache é considerado confiável.
 - `php artisan eyrie:warm` traduz todas as consultas de `paths` para `cache_path` e lista as que não podem ser traduzidas, com seu arquivo e sua linha. Ele termina com um código diferente de zero quando encontra uma: execute-o na CI e na implantação.
-- `php artisan optimize` executa `eyrie:warm`, e `php artisan optimize:clear` executa `eyrie:clear`, que remove as consultas traduzidas.
+- `php artisan optimize` executa `eyrie:warm`, e `php artisan optimize:clear` executa `eyrie:clear`, que remove as consultas traduzidas. O `optimize` pode mostrar o aquecimento como concluído mesmo quando uma consulta não pode ser traduzida: na CI e nos scripts de deploy, execute `php artisan eyrie:warm` sozinho, que falha.
 - O Laravel não tem `eyrie:lint`: o `eyrie:warm` também verifica as consultas. A [referência de configuração](configuration.md#comandos) faz a correspondência entre os comandos de cada integração.
 
 O service provider não define nenhum [`QueryLogger`](../api/extension.md#querylogger).

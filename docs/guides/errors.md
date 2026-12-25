@@ -138,6 +138,7 @@ An `Eyrie\Exception\RuntimeException`. The user that runs PHP cannot create file
 ### "eyrie.php must return the migrations"
 
 ```
+No eyrie.php in /app: run the commands from the directory of this file, which ends with return new Eyrie\Schema\Migrations($database, __DIR__.'/migrations', [__DIR__.'/src']);
 /app/eyrie.php must return the migrations: return new Eyrie\Schema\Migrations($database, __DIR__.'/migrations', [__DIR__.'/src']);
 ```
 
@@ -162,7 +163,7 @@ The connection uses the driver mysql, not pgsql: the driver is only needed with 
 An `Eyrie\Exception\InvalidArgumentException` from the constructor: a `\PDO` was given with a `driver:` argument that differs from it. Remove the argument, since the driver is read from the connection.
 
 ```
-The connection uses the driver mysql: give it to the constructor, new Database(..., driver: 'mysql')
+The connection uses the driver mysql: give it to the constructor, new Database(..., driver: 'mysql'). In Symfony or Laravel, use a URL of this database, such as mariadb:// or ?serverVersion=11.8-MariaDB
 ```
 
 An `Eyrie\Exception\LogicException` on the first statement: the connection is opened by a closure, and the `driver:` argument is missing (it defaults to `pgsql`) or wrong. Give the driver of the connection: `pgsql`, `mysql`, `mariadb` or `sqlite`. For a MariaDB server, the driver is `mariadb`, not `mysql`.

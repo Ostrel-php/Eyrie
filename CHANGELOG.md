@@ -13,6 +13,9 @@ The public API is frozen: see [UPGRADE-1.0.md](UPGRADE-1.0.md) to come from 0.12
 
 ### Changed
 
+- **Symfony:** the default `url` is `%env(resolve:DATABASE_URL)%`, as for Doctrine: a parameter such as `%kernel.project_dir%` is replaced in it, for a SQLite file.
+- `vendor/bin/eyrie --version` gives the version of Eyrie, and the command tells when the current directory has no `eyrie.php`.
+- The configuration file that Laravel publishes has no license header any more: it is a file of the application.
 - `new Database()` throws when its `driver` differs from the one of a connection given as is: it was ignored. With a closure, the driver is still `pgsql` by default.
 - The constructors of `Query` and `Tracker`, and `UntranslatableExpression::at()`, are internal: Eyrie creates them.
 - `insert()`, `update()`, `delete()`, `softDelete()` and `restore()` of several entities, and `Tracker::save()`, run in a transaction: all the entities are written or none. On PostgreSQL and MySQL, several statements could leave a part of them written. After a failure, the properties that the rolled back writes had changed, such as a version, are put back (ADR 0010).
@@ -20,6 +23,9 @@ The public API is frozen: see [UPGRADE-1.0.md](UPGRADE-1.0.md) to come from 0.12
 ### Fixed
 
 - `wherePath()` with an unknown operator throws an `InvalidArgumentException` instead of an `\UnhandledMatchError`.
+- **Laravel:** with the routes in cache (`php artisan optimize`), a route that runs a query no longer fails with a `ParseError`: the name that laravel/serializable-closure gives its closures, which holds their code, broke the translated file.
+- **Symfony:** the panel of Eyrie is shown in the profiler and its toolbar again: its collector had no name.
+- A closure of `eval()`, such as one of tinker, no longer raises a warning of `filemtime()` before its `UntranslatableExpression`.
 
 ## [0.12.2] - 2026-12-24
 

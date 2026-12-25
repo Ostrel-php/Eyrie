@@ -23,6 +23,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:migrations:generate', description: 'Write the SQL migration from the database to the entities')]
 final class GenerateMigrationCommand extends Command
 {
+    /**
+     * Register it with Symfony or Laravel, or in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Migrations $migrations the command writes the migrations of this object
+     */
     public function __construct(private readonly Migrations $migrations)
     {
         parent::__construct();

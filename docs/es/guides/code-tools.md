@@ -1,7 +1,7 @@
 ---
 title: Herramientas de calidad de código
 description: "Comprueba y formatea las consultas con PHPStan, PHP-CS-Fixer y Rector."
-source_blob: d80725f890d7
+source_blob: 3f808cc3548f
 ---
 
 Eyrie incluye una regla para PHPStan, una para PHP-CS-Fixer y una para Rector. No hay ningún otro paquete que instalar, y cada regla solo la carga su herramienta.
@@ -32,6 +32,7 @@ Las closures se traducen con el mismo código que cuando se ejecuta la consulta.
 
 - **Las entidades deben poder cargarse con el autoloader** de PHPStan: la regla lee sus atributos mediante reflexión. Lo son cuando PHPStan usa el autoloader de Composer, que es lo predeterminado.
 - **Igual que con `eyrie:lint`,** la closure debe escribirse en la llamada, y su parámetro tiparse con la entidad: `->where(fn(User $u) => ...)`.
+- **PHPStan debe saber que la consulta es de Eyrie.** Basta con un `Database` inyectado o tipado. Uno leído desde un archivo, como `$db = require __DIR__.'/bootstrap.php'`, es `mixed` para PHPStan, que entonces no comprueba nada: tipalo con `/** @var \Eyrie\Database $db */`.
 - **El identificador** de ambos tipos de errores, closures que no se pueden traducir y mapeos incorrectos, es `eyrie.untranslatable`: úsalo para ignorar un error o en una baseline.
 
 ```yaml

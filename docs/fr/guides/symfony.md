@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Utiliser Eyrie dans une application Symfony, avec le préchauffage du cache, une commande de lint et un panneau du profiler.
-source_blob: cd69dd634559
+source_blob: db2b1f348256
 ---
 
 Eyrie fournit un bundle Symfony, pour Symfony 8.2 et plus.
@@ -49,7 +49,7 @@ Par défaut, Eyrie se connecte à la base de données PostgreSQL, [MySQL](mysql.
 ```yaml
 # config/packages/eyrie.yaml
 eyrie:
-    url: '%env(EYRIE_DATABASE_URL)%'             # par défaut : '%env(DATABASE_URL)%'
+    url: '%env(EYRIE_DATABASE_URL)%'             # par défaut : '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true : conserve la connexion de chaque processus php-fpm
     paths: ['%kernel.project_dir%/src']          # les entités, et les requêtes à préchauffer et à vérifier
     migrations: '%kernel.project_dir%/migrations' # répertoire des migrations SQL

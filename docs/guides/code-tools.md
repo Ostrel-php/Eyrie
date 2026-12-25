@@ -31,6 +31,7 @@ The closures are translated by the same code as when the query runs. An entity w
 
 - **The entities must be autoloadable** by PHPStan: the rule reads their attributes with reflection. They are when PHPStan uses the autoloader of Composer, which is the default.
 - **As for `eyrie:lint`,** the closure must be written in the call, and its parameter typed with the entity: `->where(fn(User $u) => ...)`.
+- **PHPStan must know that the query is one of Eyrie.** A `Database` injected or typed is enough. One read from a file, such as `$db = require __DIR__.'/bootstrap.php'`, is `mixed` for PHPStan, which then checks nothing: type it with `/** @var \Eyrie\Database $db */`.
 - **The identifier** of both kinds of errors, untranslatable closures and wrong mappings, is `eyrie.untranslatable`: use it to ignore an error or in a baseline.
 
 ```yaml
