@@ -1,10 +1,26 @@
 ---
 title: Ostrel
-description: Pagina, filtra e ordina le liste di un'API Ostrel con le query di Eyrie.
-source_blob: fa0faf609944
+description: Paginare, filtrare e ordinare le liste di un'API Ostrel con le query di Eyrie.
+source_blob: e4243655f027
 ---
 
-[Ostrel](https://github.com/Ostrel-php/ostrel) è un framework per API basato su Symfony. Le sue liste ricevono una `Pagination`, un `Sort` e un DTO di filtro, e restituiscono una `Page`. Eyrie fornisce per le sue query gli stessi servizi che il bridge Doctrine di Ostrel fornisce per un `QueryBuilder`.
+[Ostrel][ostrel] è un framework per API basato su Symfony. Le sue liste ricevono una `Pagination`, un `Sort` e un DTO di filtro, e restituiscono una `Page`. Eyrie fornisce per le sue query gli stessi servizi che il bridge Doctrine di Ostrel fornisce per un `QueryBuilder`.
+
+Le classi `Page` e `CursorPage` di questa pagina sono le classi di Ostrel, in `Ostrel\Pagination`. Non sono `Eyrie\Page`, che [`Query::page()`](queries.md#paginare) restituisce senza Ostrel.
+
+## Registrare i servizi
+
+`QueryPaginator` e `QueryFilter` non vengono registrati dal bundle di Eyrie: dichiarali nei tuoi servizi. `QueryPaginator` riceve l'`ObjectMapperInterface` di Symfony tramite autowiring, per mappare gli elementi su un DTO.
+
+```yaml
+# config/services.yaml
+services:
+    _defaults:
+        autowire: true
+
+    Eyrie\Bridge\Ostrel\QueryFilter: ~
+    Eyrie\Bridge\Ostrel\QueryPaginator: ~
+```
 
 ## Paginare
 
@@ -26,20 +42,47 @@ public function list(Pagination $pagination, Sort $sort, #[MapFilter] BookFilter
 }
 ```
 
+```php
+public function paginate(
+    Query $query,                 // the query of the list, with its own conditions and order
+    Pagination $pagination,       // the page number and size requested by the client
+    ?Sort $sort = null,           // the sort requested by the client
+    ?string $map = null,          // the class of the DTO of each item; null returns the results of the query
+    array $sortFields = [],       // paths of the sorted fields that are not properties, such as ['author' => 'author.name']
+    bool $count = true,           // false: no COUNT query, and no total in the Page
+): Page
+```
+
 `QueryPaginator::paginate()`:
 
 - ordina per i campi del `Sort`, dopo l'ordinamento della query, poi per chiave primaria, in modo che le pagine non si sovrappongano;
 - legge i campi ordinati come proprietà dell'entità; `sortFields` fornisce il percorso degli altri, come `author.name`;
 - conta le righe per il totale della `Page`, a meno di `count: false`;
-- mappa gli elementi su un DTO con l'ObjectMapper di Symfony quando viene indicata una classe, e altrimenti restituisce i risultati della query.
+- mappa gli elementi su un DTO con l'ObjectMapper di Symfony quando viene fornita una classe, e altrimenti restituisce i risultati della query.
 
-Registra entrambe le classi come servizi: `QueryPaginator` riceve l'`ObjectMapperInterface` di Symfony per mappare gli elementi.
+Con una classe `$map`, `QueryPaginator` lancia `Eyrie\Exception\LogicException` ("Mapping the items needs the ObjectMapper of Symfony") quando è stato creato senza ObjectMapper, e ("Only objects can be mapped") quando la query seleziona valori che non sono oggetti, come `select(fn(Book $b) => $b->title)`. Vedi il [riferimento dell'API](../api/bridges.md#paginate).
 
 ## Paginare con un cursore
 
-`paginateByCursor()` accetta gli stessi argomenti, con un `CursorPagination`, e restituisce una `CursorPage`. Una pagina inizia dopo l'ultimo elemento della precedente: è veloce in fondo alla lista quanto sulla prima pagina, purché un indice segua l'ordinamento. Un cursore creato per un altro ordinamento viene rifiutato con un errore 400. Senza Ostrel, [`page()`](queries.md#paginare) dà le stesse pagine.
+```php
+public function paginateByCursor(
+    Query $query,
+    CursorPagination $pagination, // the cursor and the size requested by the client
+    ?Sort $sort = null,
+    ?string $map = null,
+    array $sortFields = [],
+): CursorPage
+```
+
+`paginateByCursor()` riceve gli stessi argomenti di `paginate()`, a parte `count`: una pagina con cursore non ha totale. Restituisce una `CursorPage`, con i cursori della pagina successiva e di quella precedente. Una pagina inizia dopo l'ultimo elemento della precedente: è veloce in fondo alla lista quanto sulla prima pagina, a condizione che un indice segua l'ordinamento. Un cursore malformato, o costruito per un altro ordinamento, lancia la `InvalidPaginationException` di Ostrel, un errore 400 per il client. Senza Ostrel, [`page()`](queries.md#paginare) fornisce le stesse pagine.
 
 ```php
+use Eyrie\Bridge\Ostrel\QueryPaginator;
+use Ostrel\Attribute\GetList;
+use Ostrel\Pagination\CursorPage;
+use Ostrel\Pagination\CursorPagination;
+use Ostrel\Sorting\Sort;
+
 #[GetList('/events', sortable: ['date'], defaultSort: '-date')]
 public function list(CursorPagination $pagination, Sort $sort): CursorPage
 {
@@ -49,7 +92,7 @@ public function list(CursorPagination $pagination, Sort $sort): CursorPage
 
 ## Filtrare
 
-`QueryFilter::apply()` riceve gli stessi DTO di filtro del bridge Doctrine di Ostrel, con `#[FilterBy]`, e restituisce la query filtrata. Una proprietà senza valore viene ignorata, una lista diventa `= ANY(...)`, e gli operatori di testo ignorano maiuscole e minuscole. Il `field` di `#[FilterBy]` è un percorso di proprietà, come `author.name`.
+`QueryFilter::apply()` riceve gli stessi DTO di filtro del bridge Doctrine di Ostrel, con `#[FilterBy]`, e restituisce la query filtrata. Una proprietà `null`, una lista vuota o un testo vuoto per un operatore di testo vengono ignorati. Una lista con l'operatore `Equal` diventa una condizione `IN`; una lista con un altro operatore lancia `Eyrie\Exception\LogicException`. Gli operatori di testo, `Contains` e `StartsWith`, ignorano le maiuscole. Il `field` di `#[FilterBy]` è un percorso di proprietà, come `author.name`.
 
 ```php
 use Ostrel\Bridge\Doctrine\FilterBy;
@@ -88,4 +131,6 @@ final class BookFilter
 
 ## Limiti attuali
 
-- Un numero fuori dai limiti della sua colonna, come 3.000.000.000 per un `INTEGER`, è un errore del database. Le colonne create da Eyrie contengono tutti gli interi di PHP.
+- **I valori dei filtri non vengono verificati rispetto all'intervallo della loro colonna.** Il bridge Doctrine di Ostrel rifiuta un numero troppo grande per la sua colonna prima della query. `QueryFilter` no: un valore di filtro come 3.000.000.000 su una colonna `INTEGER` raggiunge il database, che lancia una `\PDOException`, un errore 500 invece di un 400. Le colonne che Eyrie crea per un `int` contengono qualsiasi intero PHP: sono interessate solo le colonne create da un altro strumento. Valida tu l'intervallo di una tale proprietà di filtro quando necessario.
+
+[ostrel]: https://github.com/Ostrel-php/ostrel

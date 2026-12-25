@@ -1,7 +1,7 @@
 ---
 title: SQLite
 description: "Usar o Eyrie no SQLite, para uma aplicação pequena ou para testes sem servidor."
-source_blob: 5381bbdbff54
+source_blob: f2093f9363a0
 ---
 
 O Eyrie funciona no SQLite 3.40 ou posterior, com a extensão `pdo_sqlite`. As entidades e as closures são as mesmas do PostgreSQL, e significam o mesmo:
@@ -16,20 +16,30 @@ $db = new Database(\PDO::connect('sqlite:'.__DIR__.'/var/app.db'), __DIR__.'/var
 Quando uma closure abre a conexão, informe o driver:
 
 ```php
-$db = new Database(fn() => \PDO::connect('sqlite:app.db'), __DIR__.'/var/eyrie', driver: 'sqlite');
+$db = new Database(fn() => \PDO::connect('sqlite:'.__DIR__.'/var/app.db'), __DIR__.'/var/eyrie', driver: 'sqlite');
 ```
 
-Em um framework, o driver vem da configuração: uma URL `sqlite:///%kernel.project_dir%/var/app.db` para o [Symfony](symfony.md), uma conexão `sqlite` para o [Laravel](laravel.md).
+Sem `driver: 'sqlite'`, a closure é lida como uma conexão PostgreSQL, e a primeira instrução lança `Eyrie\Exception\LogicException`. Construa o caminho do arquivo a partir de `__DIR__`: um caminho relativo como `sqlite:app.db` é resolvido a partir do diretório de trabalho atual do processo, que difere entre uma requisição web, um comando e um teste.
+
+Em um framework, o driver vem da configuração: uma URL `sqlite:///%kernel.project_dir%/var/app.db` para o [Symfony](symfony.md), uma conexão `sqlite` para o [Laravel](laravel.md). Uma URL com três barras contém um caminho relativo, e uma com quatro barras um caminho absoluto: veja [URLs de conexão](configuration.md#urls-de-conexão).
 
 ## Testes sem servidor
 
-`createTables()` cria as tabelas das entidades, sem migrações. Também funciona no PostgreSQL:
+`createTables()` cria as tabelas das entidades, sem migrações. Ele também funciona no PostgreSQL, no MySQL e no MariaDB. Ele lança `Eyrie\Exception\LogicException` quando nenhuma entidade é encontrada nos caminhos informados:
 
 ```php
-protected function setUp(): void
+use Eyrie\Database;
+use PHPUnit\Framework\TestCase;
+
+final class UserRepositoryTest extends TestCase
 {
-    $this->db = new Database(\PDO::connect('sqlite::memory:'), sys_get_temp_dir().'/eyrie-tests');
-    $this->db->createTables([__DIR__.'/../src/Entity']);
+    private Database $db;
+
+    protected function setUp(): void
+    {
+        $this->db = new Database(\PDO::connect('sqlite::memory:'), sys_get_temp_dir().'/eyrie-tests');
+        $this->db->createTables([__DIR__.'/../src/Entity']);
+    }
 }
 ```
 
@@ -44,7 +54,7 @@ when@test:
 
 Um banco de dados em memória termina com sua conexão. O cliente de teste do Symfony abre uma nova a cada requisição: chame `$client->disableReboot()`, ou use um arquivo.
 
-Esses testes são um primeiro passo rápido. Mantenha alguns no banco de dados de produção, como explica a próxima seção.
+Esses testes são um primeiro passo rápido. Mantenha alguns no banco de dados de produção, como explica a próxima seção. [Testes](testing.md) descreve as outras opções, como uma transação revertida após cada teste.
 
 ## O que difere do PostgreSQL
 

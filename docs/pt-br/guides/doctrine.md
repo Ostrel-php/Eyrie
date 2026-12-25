@@ -1,8 +1,10 @@
 ---
 title: Vindo do Doctrine
 description: "Converter as entidades do Doctrine em entidades do Eyrie com o Rector, nas mesmas tabelas."
-source_blob: 966fd753017d
+source_blob: 55ba13ffee5b
 ---
+
+Para comparar os dois ORMs antes de escolher, leia [Eyrie vs Doctrine](eyrie-vs-doctrine.md).
 
 O Eyrie funciona nas tabelas que o Doctrine criou. Uma regra para o [Rector][rector], 2.9.3 ou posterior, converte as entidades mapeadas com atributos:
 
@@ -17,7 +19,7 @@ return RectorConfig::configure()
     ->withImportNames(removeUnusedImports: true);
 ```
 
-Mantenha o `doctrine/orm` instalado durante a execução, e converta ao mesmo tempo as entidades relacionadas entre si. Depois, execute sua ferramenta de formatação.
+Mantenha o `doctrine/orm` instalado durante a execução, e converta ao mesmo tempo as entidades que fazem referência umas às outras. Depois, execute sua ferramenta de estilo.
 
 ```diff
 -#[ORM\Entity(repositoryClass: ArticleRepository::class)]
@@ -52,7 +54,7 @@ Mantenha o `doctrine/orm` instalado durante a execução, e converta ao mesmo te
  }
 ```
 
-- **Colunas:** elas mantêm o nome e o tipo. Os nomes sem argumento são os da estratégia `underscore`, a da receita Symfony do Doctrine.
+- **Colunas:** elas mantêm o nome e o tipo. Uma coluna sem `name` explícito recebe o nome que o Doctrine lhe dá com sua [estratégia de nomenclatura][naming] `underscore`, que a receita Symfony do Doctrine define: `createdAt` é armazenada em `created_at`, e a classe `BlogPost` na tabela `blog_post`. O Eyrie também nomeia as colunas e as tabelas em snake case por padrão, então esses nomes não precisam de nenhum atributo. Um `name` informado para `ORM\Column` ou `ORM\Table` é mantido.
 - **Visibilidade:** uma closure lê as propriedades, então `private` vira `public private(set)`. Só a classe continua podendo escrevê-las.
 - **Null:** o tipo segue a coluna. Uma propriedade obrigatória que começava em `null` agora fica não inicializada até ter um valor.
 - **Coleções:** elas viram arrays, também no construtor.
@@ -65,18 +67,22 @@ O que não tem equivalente mantém seu atributo do Doctrine, com os argumentos q
 | Doctrine | Com o Eyrie |
 |---|---|
 | `cascade: ['persist']` | passe todas as entidades para [`insert()`](writes.md), que as ordena |
-| `cascade: ['remove']`, `orphanRemoval`, `onDelete` | as chaves estrangeiras do banco mantêm seu `ON DELETE`; caso contrário, exclua você mesmo as entidades |
+| `cascade: ['remove']`, `orphanRemoval`, `onDelete` | as chaves estrangeiras do banco de dados mantêm seu `ON DELETE`; caso contrário, exclua você mesmo as entidades |
 | `fetch` | [`include()`](relations.md#carregando-relações), em cada consulta |
 | `#[OrderBy]` | uma coleção é ordenada pela chave primária: ordene o array, ou escreva uma consulta |
-| `repositoryClass` | uma classe sua, que recebe a `Database` |
+| `repositoryClass` | uma classe sua, que recebe o `Database` |
 | `#[PrePersist]` e os outros callbacks | o construtor, ou um [trigger](database.md) |
 | um gerador de identificadores | `Uuid::v7()` no construtor |
 | `simple_array` e seus próprios tipos | um `array` armazenado como [JSON](types.md#json), ou um [objeto de valor](types.md#objetos-de-valor) |
-| a herança (`#[InheritanceType]`) | sem equivalente: essas entidades não são convertidas |
+| herança (`#[InheritanceType]`) | sem equivalente: essas entidades não são convertidas |
 
 Os métodos que usam uma coleção, como `$this->comments->add($comment)`, não são alterados: o PHPStan os aponta.
 
 Uma coluna cuja propriedade não tem tipo não é convertida: execute antes o conjunto `doctrineCodeQuality` do Rector, que adiciona os tipos.
+
+## Conectando ao mesmo banco de dados
+
+O Eyrie lê a mesma `DATABASE_URL` que o Doctrine no Symfony. Uma URL escrita para o Doctrine, como `postgresql://app:secret@127.0.0.1:5432/app?serverVersion=16&charset=utf8`, é aceita, mas sua query string é ignorada: `serverVersion` serve apenas para reconhecer o MariaDB, e `charset`, `sslmode` e as outras opções não têm efeito. Veja [URLs de conexão](configuration.md#urls-de-conexão).
 
 ## Verificando o resultado
 
@@ -90,4 +96,5 @@ Uma coluna cuja propriedade não tem tipo não é convertida: execute antes o co
 public private(set) int $id;
 ```
 
+[naming]: https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/namingstrategy.html
 [rector]: https://getrector.com

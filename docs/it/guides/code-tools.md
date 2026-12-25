@@ -1,7 +1,7 @@
 ---
 title: Strumenti di qualità del codice
 description: "Controllare e formattare le query con PHPStan, PHP-CS-Fixer e Rector."
-source_blob: 27dac3a179bd
+source_blob: d80725f890d7
 ---
 
 Eyrie include una regola per PHPStan, una per PHP-CS-Fixer e una per Rector. Non c'è nessun altro pacchetto da installare, e ogni regola viene caricata solo dal suo strumento.
@@ -28,13 +28,23 @@ Gli errori delle query appaiono allora nell'editor e in CI, senza avviare l'appl
 Query closure: Expression cannot be translated to SQL: `$u->fullName()`
 ```
 
-Le closure sono tradotte dallo stesso codice usato all'esecuzione della query. Anche un'entità dichiarata male viene segnalata, dove una query la usa.
+Le closure vengono tradotte dallo stesso codice usato quando la query viene eseguita. Anche un'entità con un mapping errato, che lancia `Eyrie\Exception\MappingException` a runtime, viene segnalata, dove una query la usa, con lo stesso prefisso di messaggio `Query closure:`.
 
-Come per `eyrie:lint`, la closure deve essere scritta nella chiamata, e il suo parametro tipizzato con l'entità: `->where(fn(User $u) => ...)`. Per ignorare un errore, il suo identificatore è `eyrie.untranslatable`.
+- **Le entità devono poter essere caricate dall'autoloader** di PHPStan: la regola legge i loro attributi tramite reflection. Lo sono quando PHPStan usa l'autoloader di Composer, che è il comportamento predefinito.
+- **Come per `eyrie:lint`,** la closure deve essere scritta nella chiamata, e il suo parametro tipizzato con l'entità: `->where(fn(User $u) => ...)`.
+- **L'identificatore** di entrambi i tipi di errore, closure non traducibili e mapping errati, è `eyrie.untranslatable`: usalo per ignorare un errore o in una baseline.
+
+```yaml
+# phpstan.neon
+parameters:
+    ignoreErrors:
+        - identifier: eyrie.untranslatable
+          path: src/Legacy/*
+```
 
 ## PHP-CS-Fixer
 
-PHP indica solo la riga di una closure: due query sulla stessa riga non si possono sempre distinguere ([limiti](translation.md#errori)). La regola va a capo a ogni chiamata quando le closure di due chiamate condividono una riga. Le altre query restano come sono scritte.
+PHP fornisce solo la riga di una closure: due query sulla stessa riga non sempre possono essere distinte ([limiti](translation.md#errori)). La regola va a capo a ogni chiamata quando le closure di due chiamate condividono una riga. Le altre query restano come sono scritte.
 
 ```php
 // .php-cs-fixer.dist.php
@@ -69,12 +79,18 @@ return RectorConfig::configure()
     ->withRules([OneQueryClosurePerLineRector::class]);
 ```
 
-Rector conosce i tipi: cambiano solo le query di Eyrie. Esegui dopo il tuo strumento di stile: Rector scrive `fn(` senza spazio. Non può andare a capo tra una variabile e la sua prima chiamata: PHPStan segnala le query che restano ambigue.
+Rector conosce i tipi, quindi cambiano solo le query di Eyrie. Esegui il tuo coding standard dopo di esso: Rector scrive `fn(` senza spazio. Non può andare a capo tra una variabile e la sua prima chiamata: PHPStan segnala le query che restano ambigue.
 
 `TranslatableClosureRector` riscrive ciò che una closure non può tradurre, quando esiste un equivalente:
 
 ```php
-->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Eyrie\Bridge\Rector\TranslatableClosureRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
 ```
 
 | Prima | Dopo |
@@ -84,7 +100,7 @@ Rector conosce i tipi: cambiano solo le query di Eyrie. Esegui dopo il tuo strum
 | `isset($u->country->code)` | `$u->country?->code !== null` |
 | `is_null($u->nickname)` | `$u->nickname === null` |
 
-Ciò che PHP calcola prima della query, come `substr($search, 0, 3)`, non cambia. PHPStan segnala le closure senza equivalente.
+Ciò che PHP calcola prima della query, come `substr($search, 0, 3)`, non cambia. PHPStan segnala le closure che non hanno equivalente.
 
 Un'altra regola converte le entità di Doctrine: vedi [Venire da Doctrine](doctrine.md).
 

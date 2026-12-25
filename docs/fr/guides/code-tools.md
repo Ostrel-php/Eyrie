@@ -1,7 +1,7 @@
 ---
 title: Outils de qualité du code
 description: "Vérifier et formater les requêtes avec PHPStan, PHP-CS-Fixer et Rector."
-source_blob: 27dac3a179bd
+source_blob: d80725f890d7
 ---
 
 Eyrie fournit une règle pour PHPStan, une pour PHP-CS-Fixer et une pour Rector. Il n'y a pas d'autre paquet à installer, et chaque règle n'est chargée que par son outil.
@@ -28,13 +28,23 @@ Les erreurs des requêtes apparaissent alors dans l'éditeur et en CI, sans dém
 Query closure: Expression cannot be translated to SQL: `$u->fullName()`
 ```
 
-Les closures sont traduites par le même code qu'à l'exécution de la requête. Une entité mal déclarée est signalée aussi, là où une requête l'utilise.
+Les closures sont traduites par le même code que lors de l'exécution de la requête. Une entité dont le mapping est incorrect, qui lève `Eyrie\Exception\MappingException` à l'exécution, est signalée elle aussi, là où une requête l'utilise, avec le même préfixe de message `Query closure:`.
 
-Comme pour `eyrie:lint`, la closure doit être écrite dans l'appel, et son paramètre typé avec l'entité : `->where(fn(User $u) => ...)`. Pour ignorer une erreur, son identifiant est `eyrie.untranslatable`.
+- **Les entités doivent pouvoir être chargées par l'autoloader** de PHPStan : la règle lit leurs attributs par réflexion. C'est le cas lorsque PHPStan utilise l'autoloader de Composer, ce qui est le comportement par défaut.
+- **Comme pour `eyrie:lint`,** la closure doit être écrite dans l'appel, et son paramètre typé avec l'entité : `->where(fn(User $u) => ...)`.
+- **L'identifiant** des deux types d'erreurs, closures non traduisibles et mappings incorrects, est `eyrie.untranslatable` : utilisez-le pour ignorer une erreur ou dans une baseline.
+
+```yaml
+# phpstan.neon
+parameters:
+    ignoreErrors:
+        - identifier: eyrie.untranslatable
+          path: src/Legacy/*
+```
 
 ## PHP-CS-Fixer
 
-PHP n'indique que la ligne d'une closure : deux requêtes sur la même ligne ne peuvent pas toujours être distinguées ([limites](translation.md#erreurs)). La règle va à la ligne à chaque appel quand les closures de deux appels partagent une ligne. Les autres requêtes restent telles quelles.
+PHP n'indique que la ligne d'une closure : deux requêtes sur la même ligne ne peuvent pas toujours être distinguées ([limites](translation.md#erreurs)). La règle coupe la ligne à chaque appel lorsque les closures de deux appels en partagent une. Les autres requêtes restent telles qu'elles sont écrites.
 
 ```php
 // .php-cs-fixer.dist.php
@@ -54,7 +64,7 @@ return (new PhpCsFixer\Config())
 +    ->toList();
 ```
 
-PHP-CS-Fixer ne connaît pas les types : un enchaînement d'une autre bibliothèque avec les mêmes méthodes, comme `->where(fn ...)->sum(fn ...)`, est formaté aussi.
+PHP-CS-Fixer ne connaît pas les types : une chaîne d'une autre bibliothèque ayant les mêmes méthodes, comme `->where(fn ...)->sum(fn ...)`, est formatée elle aussi.
 
 ## Rector
 
@@ -69,17 +79,23 @@ return RectorConfig::configure()
     ->withRules([OneQueryClosurePerLineRector::class]);
 ```
 
-Rector connaît les types : seules les requêtes d'Eyrie changent. Lancez votre outil de style après lui : Rector écrit `fn(` sans espace. Il ne peut pas aller à la ligne entre une variable et son premier appel : PHPStan signale les requêtes qui restent ambiguës.
+Rector connaît les types : seules les requêtes d'Eyrie changent donc. Exécutez votre standard de code après lui : Rector écrit `fn(` sans espace. Il ne peut pas couper la ligne entre une variable et son premier appel : PHPStan signale les requêtes qui restent ambiguës.
 
-`TranslatableClosureRector` réécrit ce qu'une closure ne peut pas traduire, quand il existe un équivalent :
+`TranslatableClosureRector` réécrit ce qu'une closure ne peut pas traduire, lorsqu'il existe un équivalent :
 
 ```php
-->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
+// rector.php
+use Eyrie\Bridge\Rector\OneQueryClosurePerLineRector;
+use Eyrie\Bridge\Rector\TranslatableClosureRector;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()
+    ->withRules([OneQueryClosurePerLineRector::class, TranslatableClosureRector::class]);
 ```
 
 | Avant | Après |
 |---|---|
-| `$u->getEmail()`, quand elle renvoie la propriété publique telle quelle | `$u->email` |
+| `$u->getEmail()`, lorsqu'elle retourne la propriété publique telle quelle | `$u->email` |
 | `substr($u->name, 0, 3)`, `strpos($u->name, 'a')` | `mb_substr($u->name, 0, 3)`, `mb_strpos($u->name, 'a')` |
 | `isset($u->country->code)` | `$u->country?->code !== null` |
 | `is_null($u->nickname)` | `$u->nickname === null` |

@@ -1,17 +1,89 @@
 ---
 title: Escrevendo consultas
-description: Filtre, ordene, pagine e projete com o Eyrie.
-source_blob: ce2cac4bc5fe
+description: Filtre, ordene, pagine, projete, agrupe e bloqueie linhas com o Eyrie.
+source_blob: 1d6ff0ebba7a
 ---
 
-Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta: uma consulta pode ser guardada e reutilizada como base.
+Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta e deixa inalterada aquela em que foi chamado: uma consulta pode ser guardada e reutilizada como base.
 
 ```php
+use App\Entity\User;
+use App\Entity\UserStatus;
+use Eyrie\Database;
+
 $active = $db->from(User::class)->where(fn(User $u) => $u->status === UserStatus::Active);
 
 $recent = $active->orderByDescending(fn(User $u) => $u->createdAt)->take(10);
 $adults = $active->where(fn(User $u) => $u->age >= 18);
 ```
+
+`$db` é o `Eyrie\Database` criado em [Primeiros passos](../getting-started.md#criando-o-objeto-de-banco-de-dados). `$query->entity()` retorna a classe que uma consulta lê, como `User::class`. Todos os métodos estão listados na [referência da API](../api/query.md).
+
+## As entidades desta página
+
+Os exemplos usam estas entidades. As outras, como `Product` ou `Job`, são entidades simples com as propriedades que o exemplo lê.
+
+```php
+namespace App\Entity;
+
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ReferencedBy;
+
+enum UserStatus: string
+{
+    case Active = 'active';
+    case Disabled = 'disabled';
+}
+
+#[Entity(table: 'countries')]
+final class Country
+{
+    public int $id;
+    public string $code;
+}
+
+#[Entity(table: 'users')]
+final class User
+{
+    public int $id;
+    public string $email;
+    public string $firstName;
+    public string $lastName;
+    public int $age;
+    public UserStatus $status;
+    public ?Country $country;
+    public \DateTimeImmutable $createdAt;
+
+    /** @var list<Order> */
+    #[ReferencedBy(Order::class, 'user')]
+    public array $orders;
+}
+
+#[Entity(table: 'orders')]
+final class Order
+{
+    public int $id;
+    public int $amount;
+    public User $user;
+    public \DateTimeImmutable $placedAt;
+}
+```
+
+[Relações](relations.md) explica como `$country`, `$user` e `$orders` são mapeados.
+
+## Quando a consulta é executada
+
+Construir uma consulta não executa nenhum SQL. Os operadores (`where()`, `orderBy()`, `select()`, `include()`...) apenas registram o que a consulta deve fazer. O SQL é executado quando um método terminal é chamado:
+
+| Método terminal | Executa |
+|---|---|
+| `toList()`, `first()` | Um `SELECT` dos resultados |
+| `foreach ($query as $result)` | Um `SELECT` lido em lotes |
+| `page()` | Um `SELECT` de uma página |
+| `count()`, `any()`, `sum()`, `average()`, `min()`, `max()` | Um `SELECT` de um único valor |
+| `delete()`, `update()`, `softDelete()` | Um `DELETE` ou um `UPDATE` das linhas correspondentes |
+
+As closures também são traduzidas para SQL nesse momento: uma closure que não pode ser traduzida lança uma `Eyrie\Exception\UntranslatableExpression` quando a consulta é executada pela primeira vez, e não quando `where()` é chamado. `toSql()` traduz sem executar, e o PHPStan ou o `eyrie:lint` apontam o erro antes que o código seja executado (veja [Regras de tradução](translation.md#erros)). [Conceitos](concepts.md) explica esse ciclo de vida.
 
 ## Filtragem
 
@@ -39,6 +111,8 @@ Quando o número de condições só é conhecido em tempo de execução, `array_
 
 As variáveis usadas pela closure são lidas quando a consulta é executada e enviadas como parâmetros SQL: elas nunca são concatenadas ao SQL.
 
+O que uma closure pode conter, e o SQL em que ela se transforma, está listado em [Regras de tradução](translation.md).
+
 ## Ordenação
 
 `orderBy()` ordena em ordem crescente, `orderByDescending()` em ordem decrescente. Cada chamada adiciona uma chave de ordenação:
@@ -49,11 +123,15 @@ $db->from(User::class)
     ->orderBy(fn(User $u) => strtolower($u->email));
 ```
 
+Os valores `null` vêm primeiro em ordem crescente e por último em ordem decrescente, em todos os bancos de dados, como no PHP.
+
 `orderBy()` também aceita um `SortDirection`, o enum do PHP 8.6, disponível no PHP 8.4 e 8.5 por meio do `symfony/polyfill-php86`:
 
 ```php
 ->orderBy(fn(User $u) => $u->age, \SortDirection::Descending)
 ```
+
+Sem `orderBy()`, o banco de dados retorna as linhas em qualquer ordem, que pode mudar de uma execução para outra.
 
 ## Paginação
 
@@ -63,7 +141,7 @@ $db->from(User::class)
 $page = $db->from(User::class)->orderBy(fn(User $u) => $u->id)->skip(40)->take(20)->toList();
 ```
 
-`page()` lê uma página por cursor: ela começa depois da última linha da página anterior, que o banco encontra em um índice. Uma página no fim da lista é tão rápida quanto a primeira, enquanto `OFFSET` lê todas as linhas anteriores.
+`page()` lê uma página por cursor: ela começa depois da última linha da página anterior, que o banco de dados encontra em um índice. Uma página longe na lista é tão rápida quanto a primeira, enquanto `OFFSET` lê todas as linhas anteriores.
 
 ```php
 $page = $db->from(User::class)
@@ -75,11 +153,15 @@ $page->next;     // cursor da próxima página, null na última
 $page->previous; // cursor da página anterior, null na primeira
 ```
 
-A primeira página não recebe cursor. A chave primária termina a ordenação: dois usuários criados no mesmo momento nunca ficam em duas páginas. Um índice nas colunas ordenadas, depois na chave primária, atende a consulta.
+`page()` retorna uma [`Eyrie\Page`](../api/page.md). A primeira página não recebe cursor, ou recebe `null`. A chave primária termina a ordenação: dois usuários criados no mesmo momento nunca ficam em duas páginas. Um índice nas colunas ordenadas e, depois, na chave primária atende a consulta.
 
-Um cursor malformado, ou criado para uma consulta com outra ordenação, lança uma `InvalidCursorException`: responda com um erro 400. `page()` não pode vir depois de `take()`, `skip()` ou `distinct()`.
+`page()` lança:
 
-O cursor contém os valores ordenados de uma linha, em base64, que qualquer pessoa pode ler: não pagine por cursor com uma ordenação cujo valor deve permanecer privado.
+- uma `Eyrie\Exception\InvalidCursorException` quando o cursor está malformado, ou foi criado para uma consulta com outra ordenação: responda com um erro 400;
+- uma `Eyrie\Exception\InvalidArgumentException` quando o tamanho é menor que 1;
+- uma `Eyrie\Exception\LogicException` quando a consulta tem `take()`, `skip()` ou `distinct()`.
+
+O cursor contém os valores ordenados de uma linha, em base64, que qualquer pessoa pode ler: não pagine por cursor com uma ordenação sobre um valor que deve permanecer privado.
 
 ## Projeções
 
@@ -88,6 +170,13 @@ O cursor contém os valores ordenados de uma linha, em base64, que qualquer pess
 Em uma classe, com argumentos posicionais ou nomeados:
 
 ```php
+final readonly class UserSummary
+{
+    public function __construct(public int $id, public string $label)
+    {
+    }
+}
+
 $summaries = $db->from(User::class)
     ->select(fn(User $u) => new UserSummary($u->id, label: $u->firstName . ' ' . $u->lastName))
     ->toList();
@@ -100,7 +189,7 @@ $rows = $db->from(User::class)->select(fn(User $u) => ['id' => $u->id, 'email' =
 $emails = $db->from(User::class)->select(fn(User $u) => $u->email)->toList();
 ```
 
-Uma propriedade selecionada como está mantém seu tipo PHP: uma data é um `DateTimeImmutable`, um enum é um case do enum. Um valor que não depende da entidade, como uma variável, é passado ao resultado sem passar pelo banco de dados.
+Uma propriedade selecionada como está mantém seu tipo PHP: uma data é um `DateTimeImmutable`, um enum é um case do enum. Um valor que não depende da entidade, como uma variável, é passado ao resultado sem passar pelo banco de dados. `include()` é ignorado com `select()`.
 
 `distinct()` mantém apenas um dos resultados iguais:
 
@@ -114,11 +203,13 @@ Estes métodos executam a consulta e retornam um único valor. Eles levam em con
 
 | Método | Retorna |
 |---|---|
-| `count()` | O número de linhas |
-| `any()`, `any(fn(Order $o) => ...)` | Se alguma linha corresponde |
+| `count()` | O número de linhas. Após `distinct()`, o número de resultados distintos |
+| `any()`, `any(fn(Order $o) => ...)` | Se alguma linha corresponde. A closure é uma condição adicional, como em `where()` |
 | `sum(fn(Order $o) => $o->amount)` | A soma, `0` sem linhas, como `array_sum([])` |
 | `average(fn(Order $o) => $o->amount)` | A média como `float`, ou `null` sem linhas |
 | `min(...)`, `max(...)` | O menor ou o maior valor, ou `null` sem linhas. Uma propriedade mantém seu tipo PHP, como uma data |
+
+A closure de `sum()`, `average()`, `min()` e `max()` deve retornar um único valor. Um array ou um objeto lança uma `Eyrie\Exception\LogicException`.
 
 ## Agrupando
 
@@ -146,11 +237,31 @@ $totals = $db->from(Order::class)->groupBy(
 
 A closure de resultado mantém seu significado em PHP: com os mesmos grupos em memória, ela retorna os mesmos resultados.
 
+`groupBy()` lança uma `Eyrie\Exception\LogicException` quando `orderBy()`, `take()` ou `skip()` vêm antes dele (eles se aplicam aos grupos: chame-os depois), ou quando a consulta tem `distinct()`, `forUpdate()` ou `forShare()`.
+
 ### Filtrando e ordenando os grupos
 
-Depois de `groupBy()`, os operadores se aplicam aos grupos: `where()`, `orderBy()`, `take()`, `skip()` e `count()`, cujas closures recebem o resultado de cada grupo. Um `where()` antes de `groupBy()` filtra as linhas.
+`groupBy()` retorna um [`Eyrie\Groups`](../api/groups.md). Seus métodos se aplicam aos grupos, e suas closures recebem o resultado de cada grupo:
+
+| Método | Faz |
+|---|---|
+| `where()` | Mantém os grupos cujo resultado corresponde (`HAVING` em SQL) |
+| `orderBy()`, `orderByDescending()` | Ordena os grupos pelo resultado deles |
+| `take()`, `skip()` | Mantém os primeiros grupos, ou os deixa de fora |
+| `count()` | Executa a consulta e retorna o número de grupos |
+| `toList()`, `first()` | Executa a consulta e retorna os resultados, ou o primeiro ou `null` |
+| `toSql()` | Retorna o SQL e seus parâmetros, sem executar a consulta |
+
+Um `where()` antes de `groupBy()` filtra as linhas, um `where()` depois dele filtra os grupos:
 
 ```php
+final readonly class Sales
+{
+    public function __construct(public string $product, public int $quantity)
+    {
+    }
+}
+
 $bestSellers = $db->from(OrderLine::class)
     ->where(fn(OrderLine $l) => $l->order->placedAt >= $start)
     ->groupBy(
@@ -189,7 +300,7 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 // WHERE t0."id" IN (SELECT ...)
 ```
 
-Em memória, essas closures executam uma consulta para cada elemento, com o mesmo resultado.
+Essas consultas internas são executadas dentro do SQL da consulta externa: `$big->toList()` não é chamado sozinho. Em memória, essas closures executariam uma consulta para cada elemento, com o mesmo resultado.
 
 ## Filtrando e ordenando em tempo de execução
 
@@ -203,62 +314,34 @@ $query = $db->from(User::class)
     ->orderByPath('createdAt', \SortDirection::Descending);
 ```
 
-O caminho é verificado em relação ao mapeamento e pode seguir relações many-to-one. O valor é sempre enviado como parâmetro. Operadores: `=`, `<>`, `<`, `<=`, `>`, `>=`, `in`, `startsWith`, `endsWith` e `contains`.
+O caminho é um nome de propriedade, ou vários separados por pontos para seguir relações many-to-one. Ele é verificado em relação ao mapeamento. O valor é sempre enviado como parâmetro.
+
+| Operador | Corresponde às linhas em que a propriedade |
+|---|---|
+| `=`, `<>` | É igual, ou diferente, do valor |
+| `<`, `<=`, `>`, `>=` | Se compara com o valor |
+| `in` | É um dos valores de uma lista |
+| `startsWith`, `endsWith`, `contains` | Começa com, termina com ou contém o texto |
+
+`ignoreCase: true` compara em minúsculas e só se aplica a `startsWith`, `endsWith` e `contains`: ele é ignorado com os outros operadores. As regras de `null` são as de uma closure: `wherePath('country.code', '=', null)` se torna `IS NULL`.
+
+- Um operador desconhecido lança uma `Eyrie\Exception\InvalidArgumentException` quando `wherePath()` é chamado. Responda com um erro 400 quando o operador vem de um cliente.
+- Um caminho que não é uma propriedade da entidade, em `wherePath()` ou `orderByPath()`, lança uma `Eyrie\Exception\MappingException` quando a consulta é executada ou `toSql()` é chamado.
+
+Verifique os caminhos que um cliente pode usar em relação a uma lista sua antes de passá-los: caso contrário, qualquer propriedade mapeada pode ser lida.
 
 ## Soft delete e tenants
 
-Dois atributos ocultam linhas de todas as consultas de uma entidade, também nos joins e nas subconsultas, e verificam as gravações.
-
-```php
-use Eyrie\Mapping\SoftDelete;
-use Eyrie\Mapping\Tenant;
-
-#[Entity(table: 'invoices')]
-final class Invoice
-{
-    #[Tenant]
-    public Customer $tenant;                         // or a column: public int $tenantId
-
-    #[SoftDelete]
-    public ?\DateTimeImmutable $deletedAt = null;
-    // ...
-}
-```
-
-**Soft delete.** As linhas cuja data de exclusão está preenchida ficam de fora das consultas da entidade, das coleções carregadas por `include()`, e de `array_any()`, `array_all()` e `count()` em uma coleção. Uma entidade alcançada por uma relação many-to-one continua sendo lida quando está excluída: a fatura de um cliente excluído mantém seu cliente.
-
-```php
-$db->softDelete($invoice);                                   // writes the date, and gives it to the entity
-$db->restore($invoice);
-$db->from(Invoice::class)->where(fn(Invoice $i) => $i->total === 0)->softDelete();
-$db->from(Invoice::class)->withDeleted()->toList();          // the deleted rows too
-$db->from(Invoice::class)->onlyDeleted()->toList();
-```
-
-`delete()` continua excluindo a linha.
-
-**Tenants.** Uma consulta ou uma gravação em uma entidade com um `#[Tenant]` precisa do tenant da requisição, e lança uma exceção sem ele:
-
-```php
-$db = $db->forTenant($customer);     // an entity, or the value of the column: an id, a Uuid, an enum
-$db->from(Invoice::class)->toList(); // WHERE t0."tenant_id" = ?
-$db->allTenants();                   // every tenant: administration, commands
-```
-
-- A condição é adicionada às consultas da entidade, às suas coleções e subconsultas, e aos joins que chegam a ela, também os de `orderByPath()` e `wherePath()`.
-- `insert()` atribui o tenant a uma entidade cuja propriedade não está inicializada, e recusa uma entidade de outro tenant.
-- `update()`, `delete()` e `softDelete()` de uma entidade só alteram uma linha do tenant: caso contrário, lançam uma `StaleEntityException`.
-- `link()` e `unlink()` recusam uma entidade ou um destino de outro tenant.
-- A chave de `upsert()` deve conter a propriedade do tenant.
-- `forTenant()` retorna uma cópia do banco de dados, como `filtered()`: crie-a para cada requisição.
-
-Um `#[Unique]` da entidade deveria conter o tenant: `eyrie:schema:check` avisa sobre um que não o contém, já que dois tenants não poderiam ter o mesmo valor.
+`#[SoftDelete]` oculta as linhas excluídas, e `#[Tenant]` restringe todas as consultas às linhas de um tenant. Ambos se aplicam às consultas desta página sem nenhuma chamada: as linhas que eles ocultam ficam de fora das consultas, dos joins, das subconsultas e das coleções. [Soft delete e tenants](soft-delete-and-tenants.md) descreve as regras deles para leituras e gravações, com `withDeleted()`, `onlyDeleted()`, `forTenant()` e `allTenants()`.
 
 ## Filtros para todas as consultas
 
-Para outras condições que todas as consultas de uma entidade devem ter, escreva um filtro:
+Para outras condições que todas as consultas de uma entidade devem ter, escreva um filtro: uma classe que implementa `Eyrie\Filter`, cujo `condition()` retorna a closure de uma entidade, ou `null` para as entidades que ele não filtra.
 
 ```php
+use App\Entity\Customer;
+use App\Entity\Invoice;
+use App\Entity\Region;
 use Eyrie\Filter;
 
 final readonly class RegionFilter implements Filter
@@ -289,9 +372,15 @@ As condições são adicionadas às consultas da entidade, aos seus agregados, p
 - `insert()`, `update()`, `delete()` e `upsert()` de entidades, que gravam os objetos informados;
 - `reference()`, `call()` e SQL bruto.
 
-Uma consulta que lê uma entidade filtrada por uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou por `array_any()` em uma coleção, lança uma exceção: a condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`. Os atributos de [soft delete e tenants](#soft-delete-e-tenants) não têm essa limitação.
+Uma consulta que lê uma entidade filtrada através de uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou através de `array_any()` em uma coleção, lança uma `Eyrie\Exception\LogicException` quando é executada:
 
-No PostgreSQL, a [row-level security][rls] verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
+```
+This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+```
+
+A condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`. `#[SoftDelete]` e `#[Tenant]` não têm essa limitação.
+
+No PostgreSQL, a [row-level security](soft-delete-and-tenants.md#o-que-não-é-filtrado) verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
 
 Uma condição que não é uma questão de segurança também pode ser escrita uma única vez e passada para `where()`:
 
@@ -311,24 +400,38 @@ $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 
 | Método | Retorna |
 |---|---|
-| `toList()` | Todas as linhas, como entidades ou como a projeção |
-| `first()` | A primeira linha, ou `null` |
-| `foreach ($query as $result)` | Os resultados um a um, lidos em lotes |
+| `toList()` | Todos os resultados em uma `list`, como entidades ou como a projeção |
+| `first()` | O primeiro resultado, ou `null`. Executa a consulta com `LIMIT 1`: use `orderBy()` para escolher qual |
+| `foreach ($query as $result)` | Os resultados um a um, lidos em lotes de 1.000 |
+| `page($size, $cursor)` | Uma página, como uma `Eyrie\Page`: veja [Paginação](#paginação) |
+| `count()`, `any()` | O número de linhas, ou se alguma corresponde |
+| `sum()`, `average()`, `min()`, `max()` | Um valor agregado: veja [Contando e agregando](#contando-e-agregando) |
+| `delete()` | Exclui as linhas correspondentes em uma única instrução, sem carregá-las. Retorna o número de linhas |
+| `update(fn(User $u) => ['age' => $u->age + 1])` | Atualiza as linhas correspondentes em uma única instrução. Retorna o número de linhas |
+| `softDelete()` | Marca as linhas correspondentes como excluídas: veja [Soft delete](soft-delete-and-tenants.md#soft-delete) |
 | `toSql()` | O SQL e seus parâmetros, sem executar a consulta |
+
+`delete()` e `update()` são descritos em [Alterando muitas linhas de uma vez](writes.md#alterando-muitas-linhas-de-uma-vez). Uma consulta que falha no banco de dados lança uma `\PDOException`. [Erros](errors.md) lista as exceções do Eyrie.
 
 ### Lendo muitas linhas
 
-`toList()` mantém todos os resultados na memória. Um `foreach` na consulta os lê em lotes de 1.000, com suas relações:
+`toList()` mantém todos os resultados em memória. Um `foreach` na consulta os lê em lotes de 1.000, com suas relações:
 
 ```php
-foreach ($db->from(Order::class)->include(fn(Order $o) => $o->lines) as $order) {
-    fputcsv($file, $export->row($order));
+foreach ($db->from(User::class)->include(fn(User $u) => $u->orders) as $user) {
+    fputcsv($file, [$user->email, count($user->orders)]);
 }
 ```
 
+A forma como as linhas chegam ao PHP depende do banco de dados:
+
+- **PostgreSQL**, em uma transação: um cursor lê as linhas em lotes, e o servidor as calcula à medida que são buscadas.
+- **PostgreSQL**, fora de uma transação: o cursor é declarado `WITH HOLD`, então o servidor primeiro calcula o resultado inteiro e o mantém até o fim do laço. Execute o laço em uma [transação](writes.md#transações) para evitar isso em um resultado grande.
+- **MySQL, MariaDB e SQLite:** as linhas são lidas do driver uma a uma, e agrupadas em lotes para as relações. O driver do MySQL mantém o resultado inteiro em memória: veja [MySQL e MariaDB](mysql.md#o-que-difere-do-postgresql).
+
 ### Bloqueando linhas
 
-`forUpdate()` bloqueia as linhas até o fim da transação, para que nenhuma outra as altere enquanto isso. Com `skipLocked: true`, as linhas bloqueadas por outra transação são ignoradas, o que permite que vários workers compartilhem uma fila:
+`forUpdate()` bloqueia as linhas até o fim da transação, para que nenhuma outra as altere enquanto isso. Com `skipLocked: true`, as linhas bloqueadas por outra transação ficam de fora, o que permite que vários workers compartilhem uma fila:
 
 ```php
 $db->transaction(function (Database $db) {
@@ -337,11 +440,19 @@ $db->transaction(function (Database $db) {
 });
 ```
 
-`forShare()` também bloqueia as linhas, mas compartilha o bloqueio com os outros leitores: eles ainda podem ler as linhas e bloqueá-las de forma compartilhada, e só uma alteração ou `forUpdate()` esperam. As linhas ficam inalteradas enquanto a transação depende delas, como o estoque dos produtos de um pedido.
+`forShare()` também bloqueia as linhas, mas compartilha o bloqueio com os outros leitores: eles ainda podem ler as linhas e bloqueá-las de forma compartilhada, e só uma alteração ou `forUpdate()` esperam. Ele mantém as linhas inalteradas enquanto a transação depende delas, como o estoque dos produtos de um pedido.
 
-Com `noWait: true`, uma linha bloqueada por outra transação lança na hora uma `LockNotAvailableException`, em vez de esperar. O PostgreSQL então aborta a transação, o MySQL e o MariaDB não: execute a consulta em uma transação aninhada, cujo savepoint é revertido, para continuar da mesma forma em todos os bancos:
+- Uma consulta com bloqueio executada fora de uma transação (`toList()`, `first()`, `foreach` ou `page()`) lança uma `Eyrie\Exception\LogicException`: as linhas seriam desbloqueadas imediatamente.
+- `skipLocked: true` e `noWait: true` juntos lançam uma `Eyrie\Exception\LogicException`.
+- Apenas as linhas da entidade consultada são bloqueadas, e não as linhas das relações lidas por `include()`. O MariaDB é a exceção: ele também bloqueia as linhas das tabelas do join.
+- No SQLite, os bloqueios não têm efeito, e `skipLocked` ou `noWait` lançam uma exceção: veja [SQLite](sqlite.md#o-que-difere-do-postgresql).
+
+Com `noWait: true`, uma linha bloqueada por outra transação lança imediatamente uma `Eyrie\Exception\LockNotAvailableException`, em vez de esperar. Essa exceção estende `\PDOException`. O PostgreSQL então aborta a transação, o MySQL e o MariaDB não: execute a consulta em uma transação aninhada, cujo savepoint é revertido, para continuar da mesma forma em todos eles:
 
 ```php
+use Eyrie\Database;
+use Eyrie\Exception\LockNotAvailableException;
+
 $db->transaction(function (Database $db) use ($id) {
     try {
         $account = $db->transaction(fn(Database $db) => $db->from(Account::class)->where(fn(Account $a) => $a->id === $id)->forUpdate(noWait: true)->first());
@@ -351,5 +462,3 @@ $db->transaction(function (Database $db) use ($id) {
     // a transação continua
 });
 ```
-
-[rls]: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
