@@ -9,8 +9,9 @@ RUN apk add --no-cache git libpq oniguruma icu-libs \
  && docker-php-ext-install pdo_pgsql pdo_mysql mbstring bcmath intl \
  && apk del .build-deps
 # PCOV measures the code coverage (make coverage), in the CLI image only. It stays off unless a run enables it,
-# so that the tests and the benchmark measure PHP without it
-RUN if [ "$VARIANT" = cli ]; then \
+# so that the tests and the benchmark measure PHP without it. The images of PHP 8.6 have no pecl: the coverage is
+# measured with PHP 8.4
+RUN if [ "$VARIANT" = cli ] && command -v pecl >/dev/null; then \
       apk add --no-cache --virtual .pcov-deps $PHPIZE_DEPS linux-headers \
       && pecl install pcov \
       && docker-php-ext-enable pcov \
