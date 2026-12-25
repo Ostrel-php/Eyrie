@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 16df5d550a32
+source_blob: 26cce5bc248f
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée. Chaque méthode de cette page envoie immédiatement ses instructions, et retourne lorsque la base de données a répondu.
@@ -53,7 +53,7 @@ Lorsqu'un appel reçoit plusieurs entités, ses instructions s'exécutent dans u
 
 Un appel avec une seule entité exécute son instruction sans transaction : une instruction est déjà atomique.
 
-Après un échec, les entités écrites avant lui dans le même appel peuvent conserver la clé primaire ou la version que la base de données leur a données, bien que la base de données les ait annulées. N'écrivez pas de nouveau ces objets : rechargez-les, ou créez-en de nouveaux.
+Après un échec, Eyrie remet les propriétés que les écritures annulées avaient modifiées, comme une version ou une date de suppression : les entités peuvent être écrites de nouveau. Une entité insérée avant l'échec garde la clé primaire que la base de données lui a donnée, bien que la base de données l'ait annulée : recréez les entités, ou rechargez-les, avant de les insérer de nouveau.
 
 Plusieurs appels ne sont pas regroupés : si un second appel échoue, le premier reste écrit. Pour regrouper différents appels, exécutez-les dans [`$db->transaction()`](#transactions).
 
@@ -281,7 +281,7 @@ $order = $db->transaction(function (Database $db) use ($user): Order {
 
 Lorsque deux transactions s'attendent mutuellement, la base de données annule l'une d'elles. MySQL et MariaDB annulent alors toute la transaction, pas seulement l'instruction qui a échoué : ce qui s'est exécuté avant est perdu, et on ne peut pas revenir à un savepoint.
 
-L'instruction qui a échoué lève une `\PDOException` avec le SQLSTATE `40001`. Si votre code l'intercepte à l'intérieur de la transaction et continue, l'instruction suivante, ou le commit, lève une `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`) plutôt que d'écrire la suite sans le début. Dans les deux cas, exécutez de nouveau toute la transaction :
+L'instruction qui a échoué lève une `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`). Elle étend `\PDOException`, avec le SQLSTATE `40001` de la base de données. Si votre code l'intercepte à l'intérieur de la transaction et continue, l'instruction suivante, ou le commit, la lève de nouveau plutôt que d'écrire la suite sans le début. Exécutez de nouveau toute la transaction :
 
 ```php
 use Eyrie\Database;
@@ -297,9 +297,8 @@ function transfer(Database $db, int $from, int $to, int $amount): void
             });
 
             return;
-        } catch (\PDOException $e) {
-            $deadlock = $e instanceof TransactionCancelledException || '40001' === $e->getCode();
-            if (!$deadlock || 3 === $attempt) {
+        } catch (TransactionCancelledException $e) {
+            if (3 === $attempt) {
                 throw $e;
             }
         }

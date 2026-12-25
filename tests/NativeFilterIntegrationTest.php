@@ -134,6 +134,18 @@ final class NativeFilterIntegrationTest extends TestCase
         $this->shopA->upsert(static fn (Label $l) => $l->id, $hot);
     }
 
+    public function testAFailedSoftDeleteOfSeveralEntitiesPutsBackTheirDate(): void
+    {
+        $news = $this->shopA->from(Article::class)->where(static fn (Article $a) => 'news' === $a->slug)->first() ?? self::fail();
+        try {
+            $this->shopA->softDelete($news, $this->a);
+            self::fail('a shop has no #[SoftDelete]');
+        } catch (\LogicException) {
+        }
+        self::assertNull($news->deletedAt);
+        self::assertSame(2, $this->shopA->from(Article::class)->count());
+    }
+
     public function testAnUpsertOfASoftDeletedEntityIsRefused(): void
     {
         $this->expectException(\LogicException::class);

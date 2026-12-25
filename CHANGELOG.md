@@ -6,14 +6,14 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
-- Raw SQL converts its parameters as the queries do: `fetchAll()`, `iterate()` and `execute()` accept dates, enums and value objects, which they refused.
+- Raw SQL converts its parameters: `fetchAll()`, `iterate()` and `execute()` accept enums, value objects and dates, which they refused. A date is sent as an instant, in UTC on MySQL, MariaDB and SQLite: format it for a `DATE` column.
 - `Eyrie\Exception\EyrieException`, implemented by every exception that Eyrie throws: `catch (EyrieException $e)` catches all of them, apart from the errors of PDO and of the database. The misuses throw `Eyrie\Exception\LogicException` or `InvalidArgumentException`, which extend the classes of PHP that they replace, and a deadlock that cancels a transaction on MySQL throws `TransactionCancelledException`, a `\PDOException` (ADR 0014).
 
 ### Changed
 
 - `new Database()` throws when its `driver` differs from the one of a connection given as is: it was ignored. With a closure, the driver is still `pgsql` by default.
 - The constructors of `Query` and `Tracker`, and `UntranslatableExpression::at()`, are internal: Eyrie creates them.
-- `insert()`, `update()`, `delete()`, `softDelete()` and `restore()` of several entities, and `Tracker::save()`, run in a transaction: all the entities are written or none. On PostgreSQL and MySQL, several statements could leave a part of them written (ADR 0010).
+- `insert()`, `update()`, `delete()`, `softDelete()` and `restore()` of several entities, and `Tracker::save()`, run in a transaction: all the entities are written or none. On PostgreSQL and MySQL, several statements could leave a part of them written. After a failure, the properties that the rolled back writes had changed, such as a version, are put back (ADR 0010).
 
 ### Fixed
 

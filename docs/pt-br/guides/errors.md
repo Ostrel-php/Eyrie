@@ -1,7 +1,7 @@
 ---
 title: Erros e solução de problemas
 description: Todas as exceções que o Eyrie lança, quando são lançadas e o que fazer, e as soluções para os problemas frequentes.
-source_blob: 21260299d4c7
+source_blob: e2f3a8dc8aac
 ---
 
 O Eyrie falha cedo e de forma visível: uma closure que não pode ser traduzida, um mapeamento incorreto ou um uso indevido lança uma exceção com uma mensagem que nomeia a classe, a propriedade ou a linha com problema. Nada é avaliado silenciosamente em PHP no lugar, e nada é carregado sem você saber.
@@ -39,7 +39,7 @@ Todas as classes estão no namespace `Eyrie\Exception`.
 | `MappingException` | `\LogicException` | Os atributos ou os tipos de uma entidade são inválidos, como uma chave primária ausente, um tipo de propriedade que não pode ser armazenado, um `#[Version]` que não é um `int`, duas propriedades em uma mesma coluna. Lançada quando a entidade é usada pela primeira vez. Também lançada quando uma coluna contém um valor que não pode ser lido na sua propriedade (que não é JSON, um objeto de valor incompleto). | Corrija a entidade: a mensagem nomeia a classe e a propriedade. Veja [Tipos de propriedades](types.md) e [Relações](relations.md). |
 | `StaleEntityException` | `\RuntimeException` | `update()`, `delete()`, `softDelete()`, `restore()` ou `Tracker::save()` não encontrou nenhuma linha para uma entidade com um `#[Version]` (alterada ou excluída desde que foi carregada), ou para uma entidade com um `#[Tenant]` (linha de outro tenant, ou ausente). Sua propriedade pública `$entity` é a entidade recusada. | Carregue a entidade novamente e aplique a alteração outra vez, ou mostre o conflito. Veja [Detectando alterações concorrentes](writes.md#detectando-alterações-concorrentes). |
 | `LockNotAvailableException` | `\PDOException` | Uma consulta com `forUpdate(noWait: true)` ou `forShare(noWait: true)` encontrou linhas bloqueadas por outra transação. | Tente novamente mais tarde, ou informe ao usuário que as linhas estão sendo editadas. Veja [Bloqueando linhas](queries.md#bloqueando-linhas). |
-| `TransactionCancelledException` | `\PDOException` | O MySQL ou o MariaDB cancelou a transação inteira após um deadlock, e o código continuou depois de capturar o erro da instrução. | Execute a transação inteira novamente desde o início. Veja [Deadlocks](writes.md#deadlocks-no-mysql-e-no-mariadb). |
+| `TransactionCancelledException` | `\PDOException` | O MySQL ou o MariaDB cancelou a transação inteira após um deadlock: lançada pela instrução que o sofreu, com o SQLSTATE `40001`, e por qualquer instrução enviada depois dela na mesma transação. | Execute a transação inteira novamente desde o início. Veja [Deadlocks](writes.md#deadlocks-no-mysql-e-no-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | O cursor passado para `Query::page()` está malformado, ou foi criado para uma consulta com outra ordenação: `The cursor is invalid, or was built for another sort.` | O cursor geralmente vem de uma URL: responda com um HTTP 400, ou recomece a partir da primeira página. |
 | `MigrationException` | `\RuntimeException` | Uma migração não pode ser gerada ou executada: uma migração alterada depois de ter sido executada, uma migração ainda não executada durante a comparação, uma instrução que falhou, uma migração apenas com comentários, nenhuma entidade encontrada. | Leia a mensagem: ela nomeia a migração e a correção. Veja [Migrações](migrations.md). |
 | `LogicException` | `\LogicException` | Um uso indevido do Eyrie, a corrigir no código: uma consulta sem o seu tenant, `forUpdate()` fora de uma transação, a leitura de uma referência, uma relação desconhecida, `upsert()` em uma entidade com `#[Version]`, um recurso que o banco de dados não tem. | Corrija o código: a mensagem diz o que é esperado. |
@@ -170,7 +170,7 @@ Uma `Eyrie\Exception\LogicException` na primeira instrução: a conexão é aber
 
 ### Deadlocks no MySQL e no MariaDB
 
-Uma instrução falha com uma `\PDOException` cujo SQLSTATE é `40001`, ou uma instrução posterior lança uma `Eyrie\Exception\TransactionCancelledException`: `The database cancelled the transaction after a deadlock: run it again from its beginning`. O MySQL e o MariaDB reverteram a transação inteira. Capture o erro fora de `$db->transaction()` e execute a transação inteira novamente: veja [o exemplo de nova tentativa](writes.md#deadlocks-no-mysql-e-no-mariadb). Bloquear as linhas na mesma ordem em todas as transações torna os deadlocks mais raros.
+Uma instrução lança uma `Eyrie\Exception\TransactionCancelledException`, cujo SQLSTATE é `40001`: `The database cancelled the transaction after a deadlock: run it again from its beginning`. O MySQL e o MariaDB reverteram a transação inteira. Capture o erro fora de `$db->transaction()` e execute a transação inteira novamente: veja [o exemplo de nova tentativa](writes.md#deadlocks-no-mysql-e-no-mariadb). Bloquear as linhas na mesma ordem em todas as transações torna os deadlocks mais raros.
 
 [pg-errors]: https://www.postgresql.org/docs/current/errcodes-appendix.html
 [mysql-errors]: https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html

@@ -14,6 +14,7 @@ use Eyrie\Database;
 use Eyrie\Exception\MappingException;
 use Eyrie\Exception\MigrationException;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Exception\TransactionCancelledException;
 use Eyrie\Schema\Migrations;
 use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
@@ -279,6 +280,7 @@ final class MysqlTest extends TestCase
                     try {
                         $isNested ? $db->transaction(static fn (Database $db) => $db->call('deadlock')) : $db->call('deadlock');
                     } catch (\PDOException $e) {
+                        self::assertInstanceOf(TransactionCancelledException::class, $e);
                         self::assertSame('40001', $e->getCode());
                     }
                     $isNested || $db->insert(new Shelf('after'));

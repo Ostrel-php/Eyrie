@@ -1,7 +1,7 @@
 ---
 title: Escrevendo dados
 description: Insira, atualize e exclua entidades, altere muitas linhas de uma vez, rastreie alterações e use transações.
-source_blob: 16df5d550a32
+source_blob: 26cce5bc248f
 ---
 
 O Eyrie grava apenas o que você pede, quando você pede: não há nenhuma unit of work fazendo o flush de todas as entidades carregadas. Cada método desta página envia suas instruções imediatamente, e retorna quando o banco de dados respondeu.
@@ -53,7 +53,7 @@ Quando uma chamada recebe várias entidades, suas instruções são executadas e
 
 Uma chamada com uma única entidade executa sua instrução sem transação: uma única instrução já é atômica.
 
-Após uma falha, as entidades gravadas antes dela na mesma chamada podem manter a chave primária ou a versão que o banco de dados lhes deu, embora o banco de dados as tenha revertido. Não grave esses objetos novamente: carregue-os de novo, ou crie novos.
+Após uma falha, o Eyrie restaura as propriedades que as gravações revertidas tinham alterado, como uma versão ou uma data de exclusão: as entidades podem ser gravadas novamente. Uma entidade inserida antes da falha mantém a chave primária que o banco de dados lhe deu, embora o banco de dados a tenha revertido: crie as entidades novamente, ou carregue-as de novo, antes de inseri-las outra vez.
 
 Várias chamadas não são agrupadas: se uma segunda chamada falhar, a primeira continua gravada. Para agrupar chamadas diferentes, execute-as em [`$db->transaction()`](#transações).
 
@@ -281,7 +281,7 @@ $order = $db->transaction(function (Database $db) use ($user): Order {
 
 Quando duas transações esperam uma pela outra, o banco de dados cancela uma delas. O MySQL e o MariaDB revertem então a transação inteira, e não apenas a instrução que falhou: o que foi executado antes é perdido, e não é possível voltar a um savepoint.
 
-A instrução que falhou lança uma `\PDOException` com o SQLSTATE `40001`. Se o seu código a captura dentro da transação e continua, a próxima instrução, ou o commit, lança uma `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`) em vez de gravar o resto sem o início. Nos dois casos, execute a transação inteira novamente:
+A instrução que falhou lança uma `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`). Ela estende `\PDOException`, com o SQLSTATE `40001` do banco de dados. Se o seu código a captura dentro da transação e continua, a próxima instrução, ou o commit, a lança novamente em vez de gravar o resto sem o início. Execute a transação inteira novamente:
 
 ```php
 use Eyrie\Database;
@@ -297,9 +297,8 @@ function transfer(Database $db, int $from, int $to, int $amount): void
             });
 
             return;
-        } catch (\PDOException $e) {
-            $deadlock = $e instanceof TransactionCancelledException || '40001' === $e->getCode();
-            if (!$deadlock || 3 === $attempt) {
+        } catch (TransactionCancelledException $e) {
+            if (3 === $attempt) {
                 throw $e;
             }
         }

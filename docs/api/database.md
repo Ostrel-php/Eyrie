@@ -408,7 +408,7 @@ list of its column values, in the order of the SELECT, as PDO returns them. Filt
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$sql` | `string` |  | the statement, with `?` for each parameter |
-| `$params` | `list<mixed>` |  | the values of the parameters: scalars and null, and objects converted as in the queries: a date, an enum, a value object |
+| `$params` | `list<mixed>` |  | the values of the parameters: scalars and null, an enum (its value), a value object (its stored value), or a date, sent as an instant with its time zone on PostgreSQL and in UTC on MySQL, MariaDB and SQLite: format it yourself for a DATE or zoneless column |
 
 **Returns** `list<list<int|float|string|bool|null>>`
 

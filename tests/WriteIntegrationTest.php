@@ -288,6 +288,35 @@ final class WriteIntegrationTest extends TestCase
         self::assertSame('Nowhere', $this->countryNamed('ZZ')->name);
     }
 
+    public function testAFailedWriteOfSeveralEntitiesPutsBackTheirVersion(): void
+    {
+        $this->database->insert($ken = new Profile($this->user('Ken'), 'Unix'), new Profile($this->user('Alan'), 'Turing'));
+        $stale = $this->profileOf('Alan');
+        $this->database->update($this->profileOf('Alan'));
+        $ken->bio = 'Go';
+        try {
+            $this->database->update($ken, $stale);
+            self::fail('the profile of Alan is stale');
+        } catch (StaleEntityException) {
+        }
+        self::assertSame(1, $ken->version, 'the rolled back write does not keep its version');
+        $this->database->update($ken);
+        self::assertSame(['Go', 2], [$this->profileOf('Ken')->bio, $ken->version]);
+
+        $changes = $this->database->track($ken, $stale);
+        $ken->bio = 'C';
+        $stale->bio = 'Lisp';
+        try {
+            $changes->save();
+            self::fail('the profile of Alan is stale');
+        } catch (StaleEntityException) {
+        }
+        self::assertSame(2, $ken->version);
+        $again = $this->database->track($ken);
+        $ken->bio = 'Rust';
+        self::assertSame(1, $again->save(), 'saved again, as no one else changed it');
+    }
+
     public function testTrackerSavesAllTheChangesOrNone(): void
     {
         $profile = new Profile($this->user('Ken'), 'Unix');

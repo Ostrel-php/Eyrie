@@ -80,6 +80,38 @@ final class Hydrator
         return $reference;
     }
 
+    /**
+     * The initialized properties of each entity, to put back with restore() when a transaction fails. A reference keeps
+     * nothing: its properties are not read.
+     *
+     * @param list<object> $entities
+     *
+     * @return list<array<string, mixed>|null>
+     */
+    public static function snapshot(array $entities): array
+    {
+        return array_map(static fn (object $entity) => new \ReflectionClass($entity)->isUninitializedLazyObject($entity) ? null : self::values($entity), $entities);
+    }
+
+    /**
+     * Puts back the properties that changed since snapshot(), such as a version or a date of deletion that a rolled back
+     * write had given.
+     *
+     * @param list<object>                    $entities
+     * @param list<array<string, mixed>|null> $snapshot
+     */
+    public static function restore(array $entities, array $snapshot): void
+    {
+        foreach ($entities as $i => $entity) {
+            $now = null === ($snapshot[$i] ?? null) ? [] : self::values($entity);
+            foreach ($snapshot[$i] ?? [] as $property => $value) {
+                if (!\array_key_exists($property, $now) || $now[$property] !== $value) {
+                    self::assign($entity, $property, $value);
+                }
+            }
+        }
+    }
+
     /** Sets a property, including a private or readonly one: used to attach the loaded relations. */
     public static function assign(object $entity, string $property, mixed $value): void
     {

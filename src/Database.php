@@ -325,7 +325,7 @@ final class Database
      */
     public function insert(object ...$entities): void
     {
-        $this->atomically($entities, fn () => $this->persister->insert($entities));
+        $this->atomically($entities, fn () => $this->persister->insert($entities), restore: false);
     }
 
     /**
@@ -370,15 +370,28 @@ final class Database
     }
 
     /**
-     * Runs the writes of several entities in a transaction, so that all of them are written or none. After a failure, the
-     * entities written before it may keep a key or a version that the database rolled back.
+     * Runs the writes of several entities in a transaction, so that all of them are written or none. When it fails, the
+     * properties that the writes changed, such as a version, are put back. An inserted entity keeps the key that the
+     * database rolled back: it was not initialized before.
      *
      * @param array<object>    $entities
      * @param \Closure(): void $work
      */
-    private function atomically(array $entities, \Closure $work): void
+    private function atomically(array $entities, \Closure $work, bool $restore = true): void
     {
-        1 < \count($entities) ? $this->transaction($work) : $work();
+        if (2 > \count($entities)) {
+            $work();
+
+            return;
+        }
+        $entities = array_values($entities);
+        $snapshot = $restore ? Hydrator::snapshot($entities) : [];
+        try {
+            $this->transaction($work);
+        } catch (\Throwable $e) {
+            $restore && Hydrator::restore($entities, $snapshot);
+            throw $e;
+        }
     }
 
     /** @param array<object> $entities */
@@ -660,8 +673,9 @@ final class Database
      * list of its column values, in the order of the SELECT, as PDO returns them. Filters and tenants are not applied.
      *
      * @param string      $sql    the statement, with `?` for each parameter
-     * @param list<mixed> $params the values of the parameters: scalars and null, and objects converted as in the queries:
-     *                            a date, an enum, a value object
+     * @param list<mixed> $params the values of the parameters: scalars and null, an enum (its value), a value object (its
+     *                            stored value), or a date, sent as an instant with its time zone on PostgreSQL and in UTC
+     *                            on MySQL, MariaDB and SQLite: format it yourself for a DATE or zoneless column
      *
      * @return list<list<int|float|string|bool|null>>
      */
@@ -801,7 +815,11 @@ final class Database
         } catch (\PDOException $e) {
             $this->state->suspect = true;
             $this->state->isCancelled = 0 < $this->state->depth && '40001' === $e->getCode() && $this->dialect instanceof Mysql;
-            throw $this->dialect->lockNotAvailable($e, $sql) ? new LockNotAvailableException($e) : $e;
+            throw match (true) {
+                $this->state->isCancelled => new TransactionCancelledException('The database cancelled the transaction after a deadlock: run it again from its beginning', $e),
+                $this->dialect->lockNotAvailable($e, $sql) => new LockNotAvailableException($e),
+                default => $e,
+            };
         }
         $this->logger?->log($sql, $params, (hrtime(true) - $start) / 1e6);
 

@@ -13,4 +13,11 @@ namespace Eyrie\Exception;
 /** MySQL or MariaDB cancelled the whole transaction after a deadlock: run it again from its beginning. */
 final class TransactionCancelledException extends \PDOException implements EyrieException
 {
+    /** @param \PDOException|null $previous the error of the deadlock, null for a statement sent after it */
+    public function __construct(string $message, ?\PDOException $previous = null)
+    {
+        parent::__construct($message, 0, $previous);
+        $this->code = $previous?->getCode() ?? '40001';
+        $this->errorInfo = $previous?->errorInfo;
+    }
 }

@@ -57,18 +57,28 @@ final class Tracker
     {
         $updated = 0;
         $rows = [];
+        $entities = [];
+        foreach ($this->snapshots as $entity => $snapshot) {
+            $entities[] = $entity;
+        }
+        $before = Hydrator::snapshot($entities);
         // in a transaction: all the changes are written or none, and the snapshots change only after the commit
-        ($this->transaction)(function () use (&$updated, &$rows): void {
-            foreach ($this->snapshots as $entity => $snapshot) {
-                $row = $this->persister->row($entity, Metadata::for($entity::class));
-                $changed = array_keys(array_filter($row, static fn (mixed $value, string $column) => !\array_key_exists($column, $snapshot) || $snapshot[$column] !== $value, \ARRAY_FILTER_USE_BOTH));
-                if ([] !== $changed) {
-                    $updated += $this->persister->update($entity, $changed);
-                    $row = $this->persister->row($entity, Metadata::for($entity::class)); // with its new version
+        try {
+            ($this->transaction)(function () use (&$updated, &$rows): void {
+                foreach ($this->snapshots as $entity => $snapshot) {
+                    $row = $this->persister->row($entity, Metadata::for($entity::class));
+                    $changed = array_keys(array_filter($row, static fn (mixed $value, string $column) => !\array_key_exists($column, $snapshot) || $snapshot[$column] !== $value, \ARRAY_FILTER_USE_BOTH));
+                    if ([] !== $changed) {
+                        $updated += $this->persister->update($entity, $changed);
+                        $row = $this->persister->row($entity, Metadata::for($entity::class)); // with its new version
+                    }
+                    $rows[] = [$entity, $row];
                 }
-                $rows[] = [$entity, $row];
-            }
-        });
+            });
+        } catch (\Throwable $e) {
+            Hydrator::restore($entities, $before); // the versions given by the rolled back writes
+            throw $e;
+        }
         foreach ($rows as [$entity, $row]) {
             $this->snapshots[$entity] = $row;
         }

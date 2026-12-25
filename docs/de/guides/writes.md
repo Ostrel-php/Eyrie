@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 16df5d550a32
+source_blob: 26cce5bc248f
 ---
 
 Eyrie schreibt nur, worum du bittest, wann du darum bittest: Es gibt keine Unit of Work, die jede geladene Entität schreibt. Jede Methode dieser Seite sendet ihre Anweisungen sofort und kehrt zurück, wenn die Datenbank geantwortet hat.
@@ -53,7 +53,7 @@ Wenn ein Aufruf mehrere Entitäten erhält, laufen seine Anweisungen in einer Tr
 
 Ein Aufruf mit einer einzigen Entität führt seine Anweisung ohne Transaktion aus: Eine Anweisung ist bereits atomar.
 
-Nach einem Fehler können die Entitäten, die im selben Aufruf davor geschrieben wurden, den Primärschlüssel oder die Version behalten, die die Datenbank ihnen gegeben hat, obwohl die Datenbank sie zurückgerollt hat. Schreibe diese Objekte nicht erneut: Lade sie erneut oder erstelle neue.
+Nach einem Fehler stellt Eyrie die Eigenschaften wieder her, die die zurückgerollten Schreibvorgänge geändert hatten, etwa eine Version oder ein Löschdatum: Die Entitäten können erneut geschrieben werden. Eine Entität, die vor dem Fehler eingefügt wurde, behält den Primärschlüssel, den die Datenbank ihr gegeben hat, obwohl die Datenbank sie zurückgerollt hat: Erstelle die Entitäten neu oder lade sie erneut, bevor du sie wieder einfügst.
 
 Mehrere Aufrufe werden nicht gruppiert: Wenn ein zweiter Aufruf fehlschlägt, bleibt der erste geschrieben. Um verschiedene Aufrufe zu gruppieren, führe sie in [`$db->transaction()`](#transaktionen) aus.
 
@@ -281,7 +281,7 @@ $order = $db->transaction(function (Database $db) use ($user): Order {
 
 Wenn zwei Transaktionen aufeinander warten, bricht die Datenbank eine davon ab. MySQL und MariaDB rollen dann die gesamte Transaktion zurück, nicht nur die fehlgeschlagene Anweisung: Was davor lief, geht verloren, und zu einem Savepoint kann nicht zurückgerollt werden.
 
-Die fehlgeschlagene Anweisung löst eine `\PDOException` mit dem SQLSTATE `40001` aus. Wenn dein Code sie innerhalb der Transaktion abfängt und weitermacht, löst die nächste Anweisung oder der Commit eine `Eyrie\Exception\TransactionCancelledException` aus (`The database cancelled the transaction after a deadlock: run it again from its beginning`), statt den Rest ohne den Anfang zu schreiben. Führe in beiden Fällen die gesamte Transaktion erneut aus:
+Die fehlgeschlagene Anweisung löst eine `Eyrie\Exception\TransactionCancelledException` aus (`The database cancelled the transaction after a deadlock: run it again from its beginning`). Sie erweitert `\PDOException`, mit dem SQLSTATE `40001` der Datenbank. Wenn dein Code sie innerhalb der Transaktion abfängt und weitermacht, löst die nächste Anweisung oder der Commit sie erneut aus, statt den Rest ohne den Anfang zu schreiben. Führe die gesamte Transaktion erneut aus:
 
 ```php
 use Eyrie\Database;
@@ -297,9 +297,8 @@ function transfer(Database $db, int $from, int $to, int $amount): void
             });
 
             return;
-        } catch (\PDOException $e) {
-            $deadlock = $e instanceof TransactionCancelledException || '40001' === $e->getCode();
-            if (!$deadlock || 3 === $attempt) {
+        } catch (TransactionCancelledException $e) {
+            if (3 === $attempt) {
                 throw $e;
             }
         }

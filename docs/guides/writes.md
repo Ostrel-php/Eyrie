@@ -52,7 +52,7 @@ When a call receives several entities, its statements run in one transaction: ei
 
 A call with a single entity runs its statement without a transaction: one statement is already atomic.
 
-After a failure, the entities written before it in the same call may keep the primary key or the version that the database gave them, although the database rolled them back. Do not write these objects again: load them again, or create new ones.
+After a failure, Eyrie puts back the properties that the rolled back writes had changed, such as a version or a date of deletion: the entities can be written again. An entity inserted before the failure keeps the primary key that the database gave it, although the database rolled it back: create the entities again, or load them, before inserting them again.
 
 Several calls are not grouped: if a second call fails, the first one stays written. To group different calls, run them in [`$db->transaction()`](#transactions).
 
@@ -280,7 +280,7 @@ $order = $db->transaction(function (Database $db) use ($user): Order {
 
 When two transactions wait for each other, the database cancels one of them. MySQL and MariaDB then roll back the whole transaction, not only the statement that failed: what ran before is lost, and a savepoint cannot be rolled back to.
 
-The statement that failed throws a `\PDOException` with the SQLSTATE `40001`. If your code catches it inside the transaction and goes on, the next statement, or the commit, throws an `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`) rather than writing the rest without the beginning. In both cases, run the whole transaction again:
+The statement that failed throws an `Eyrie\Exception\TransactionCancelledException` (`The database cancelled the transaction after a deadlock: run it again from its beginning`). It extends `\PDOException`, with the SQLSTATE `40001` of the database. If your code catches it inside the transaction and goes on, the next statement, or the commit, throws it again rather than writing the rest without the beginning. Run the whole transaction again:
 
 ```php
 use Eyrie\Database;
@@ -296,9 +296,8 @@ function transfer(Database $db, int $from, int $to, int $amount): void
             });
 
             return;
-        } catch (\PDOException $e) {
-            $deadlock = $e instanceof TransactionCancelledException || '40001' === $e->getCode();
-            if (!$deadlock || 3 === $attempt) {
+        } catch (TransactionCancelledException $e) {
+            if (3 === $attempt) {
                 throw $e;
             }
         }
