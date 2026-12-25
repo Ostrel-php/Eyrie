@@ -318,10 +318,10 @@ final class Metadata
                 if ($column === $targetColumn) {
                     throw new MappingException("{$class}::\${$p->name} links two entities with the same column: set column and targetColumn");
                 }
-                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $linkedBy->entity, 'table' => $linkedBy->table, 'column' => $column, 'targetColumn' => $targetColumn, 'orderBy' => self::order($linkedBy->orderBy), 'indexBy' => $linkedBy->indexBy];
+                $relations[$p->name] = ['kind' => 'many-to-many', 'target' => $linkedBy->entity, 'table' => $linkedBy->table, 'column' => $column, 'targetColumn' => $targetColumn, 'orderBy' => self::order($linkedBy->orderBy, "{$class}::\${$p->name}"), 'indexBy' => $linkedBy->indexBy];
             } elseif (null !== $referencedBy) {
                 $relations[$p->name] = match (true) {
-                    'array' === $typeName => ['kind' => 'one-to-many', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'orderBy' => self::order($referencedBy->orderBy), 'indexBy' => $referencedBy->indexBy],
+                    'array' === $typeName => ['kind' => 'one-to-many', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'orderBy' => self::order($referencedBy->orderBy, "{$class}::\${$p->name}"), 'indexBy' => $referencedBy->indexBy],
                     [] !== $referencedBy->orderBy || null !== $referencedBy->indexBy => throw new MappingException("{$class}::\${$p->name} is a single entity: orderBy and indexBy are for a collection"),
                     $typeName === $referencedBy->entity && $type->allowsNull() => ['kind' => 'one-to-one', 'target' => $referencedBy->entity, 'mappedBy' => $referencedBy->property, 'nullable' => true],
                     default => throw new MappingException("{$class}::\${$p->name} must be an array, or ?{$referencedBy->entity} when a single one refers to this entity"),
@@ -479,11 +479,14 @@ final class Metadata
      *
      * @return array<string, bool> whether each property is sorted in descending order
      */
-    private static function order(array $orderBy): array
+    private static function order(array $orderBy, string $collection): array
     {
         $order = [];
         foreach ($orderBy as $property => $direction) {
-            $order[(string) $property] = $direction instanceof \SortDirection ? \SortDirection::Descending === $direction : throw new MappingException(\sprintf('orderBy gives a SortDirection to each property: %s given for %s', get_debug_type($direction), $property));
+            if (!\is_string($property) || !$direction instanceof \SortDirection) {
+                throw new MappingException("$collection: orderBy gives a \SortDirection to each property, such as ['position' => \SortDirection::Ascending]");
+            }
+            $order[$property] = \SortDirection::Descending === $direction;
         }
 
         return $order;

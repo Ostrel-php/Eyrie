@@ -24,6 +24,7 @@ final class Track
         public string $code,
         public TrackKind $kind,
         public ?string $genre = null,
+        public Length $length = new Length(0),
     ) {
     }
 }

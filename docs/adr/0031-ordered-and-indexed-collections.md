@@ -48,10 +48,10 @@ public array $translations;
 Option A.
 
 1. **`orderBy`:** the properties of the entity of the collection, with a `\SortDirection` each, in order. A property of a value object is named by its path, such as `price.amount`. The primary key follows, so that the order is the same at each load. The nulls are sorted as `orderBy()` sorts them: last in ascending order, on every database, as on PostgreSQL ([ADR 0022](0022-sqlite.md), [ADR 0024](0024-mysql.md)).
-2. **`indexBy`:** a property of the entity of the collection, an `int`, a `string` or a backed enum, which cannot be null. The collection is an array whose keys are its values; the value of an enum is the key. Two entities of one collection with the same key throw a `LogicException`: one of them would be lost without notice. A `#[Unique]` on the property, with the foreign key, guarantees it in the database.
+2. **`indexBy`:** a property of the entity of the collection, or the path of one in a value object, an `int`, a `string` or a backed enum, which cannot be null. The collection is an array whose keys are its values; the value of an enum is the key. Two entities of one collection with the same key throw a `LogicException`: one of them would be lost without notice. A `#[Unique]` on the property, with the foreign key, guarantees it in the database.
 3. **Where they apply:** the collections loaded by `include()`, with or without `array_filter()`. The subqueries of `array_any()`, `array_all()` and `count()` do not depend on the order, nor on the keys.
-4. **Checks:** an unknown property, a relation, a type that cannot be a key, or a nullable one, throws a `MappingException` when the collection is first loaded. A single entity of `#[ReferencedBy]` refuses both arguments.
-5. **Rector:** the rule of ADR 0023 converts `#[ORM\OrderBy]` and `indexBy` of Doctrine into these arguments.
+4. **Checks:** an unknown property, a relation, a type that cannot be a key, or a nullable one, throws a `MappingException` when a query includes the collection. The warm-up, `eyrie:lint`, the PHPStan rule and the schema check report it before. A single entity of `#[ReferencedBy]` refuses both arguments.
+5. **Rector:** the rule of ADR 0023 converts `#[ORM\OrderBy]` and `indexBy` of Doctrine into these arguments. The ones that Eyrie refuses, such as an association, stay in the attributes of Doctrine.
 
 ### Not in this version
 

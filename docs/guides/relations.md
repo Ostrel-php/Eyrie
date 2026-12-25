@@ -238,9 +238,9 @@ $product->translations['fr']->title;
 ```
 
 - **`orderBy`:** properties of the entity of the collection, each with a `\SortDirection`, the enum of PHP 8.6 (available on PHP 8.4 and 8.5 through `symfony/polyfill-php86`). A property of a value object is named by its path, such as `'price.amount'`. The primary key follows, so that two loads give the same order. `null` values come last in ascending order, as in [`orderBy()`](queries.md#sorting).
-- **`indexBy`:** a property of the entity of the collection, an `int`, a `string` or a backed enum, which cannot be null. Its values are the keys of the array; the value of an enum is the key. Two entities of one collection with the same key throw an `Eyrie\Exception\LogicException`: add a `#[Unique]` on the property and the foreign key, so that the database refuses them first.
+- **`indexBy`:** a property of the entity of the collection, or the path of one in a value object: an `int`, a `string` or a backed enum, which cannot be null. Its values are the keys of the array; the value of an enum is the key. Two entities of one collection with the same key throw an `Eyrie\Exception\LogicException`: add a `#[Unique]` on the property and the foreign key, so that the database refuses them first.
 
-Both apply to the collections loaded by `include()`, also with `array_filter()`. An unknown property, a relation, or a key that can be null throws an `Eyrie\Exception\MappingException` when the collection is first loaded. In a query, `array_any()`, `array_all()` and `count()` read an indexed collection as any other.
+Both apply to the collections loaded by `include()`, also with `array_filter()`. An unknown property, a relation, or a key that can be null throws an `Eyrie\Exception\MappingException` when a query includes the collection, and is reported before by the [PHPStan rule, `eyrie:lint`](code-tools.md#phpstan) and `eyrie:schema:check`. In a query, `array_any()`, `array_all()` and `count()` read an indexed collection as any other.
 
 ## Current limits
 

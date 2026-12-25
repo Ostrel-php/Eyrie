@@ -42,6 +42,7 @@ use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\UnionType;
 use PhpParser\NodeFinder;
 use PHPStan\Reflection\ReflectionProvider;
+use PHPStan\Type\VerbosityLevel;
 use Rector\PhpParser\AstResolver;
 use Rector\PhpParser\Node\Value\ValueResolver;
 use Rector\Rector\AbstractRector;
@@ -484,10 +485,10 @@ final class DoctrineEntityRector extends AbstractRector
         $attribute = $this->attribute(ReferencedBy::class, [
             self::className($arguments['targetEntity'] ?? null, $target),
             $this->text($arguments, 'mappedBy') ?? throw new \DomainException(),
-            ...isset($orm['OneToMany']) ? $this->collection($orm, $arguments) : [],
+            ...isset($orm['OneToMany']) ? $this->collection($orm, $orm['OneToMany'][0], $target) : [],
         ]);
         if (isset($orm['OneToMany'])) {
-            $this->changeToList($property, $target, null !== $this->text($arguments, 'indexBy'));
+            $this->changeToList($property, $target, $this->indexType($arguments, $target));
         } else {
             $this->changeType($property, $target, true);
             if ($property->type instanceof Name) {
@@ -509,48 +510,106 @@ final class DoctrineEntityRector extends AbstractRector
         $target = $this->text($arguments, 'targetEntity') ?? throw new \DomainException();
         $owner = $this->text($arguments, 'mappedBy');
         [$table, $column, $targetColumn] = null === $owner ? $this->link($class, $target, $orm) : $this->inverseLink($class, $target, $owner);
-        $this->changeToList($property, $target, null !== $this->text($arguments, 'indexBy'));
+        $this->changeToList($property, $target, $this->indexType($arguments, $target));
 
         return [$this->attribute(LinkedBy::class, [
             self::className($arguments['targetEntity'] ?? null, $target),
             'table' => $table,
             ...self::snake(self::short($class)).'_id' === $column ? [] : ['column' => $column],
             ...self::snake(self::short($target)).'_id' === $targetColumn ? [] : ['targetColumn' => $targetColumn],
-            ...$this->collection($orm, $arguments),
+            ...$this->collection($orm, $orm['ManyToMany'][0], $target),
         ])];
     }
 
     /**
-     * The order of a collection, from #[ORM\OrderBy], and its keys, from `indexBy`. An order that cannot be read keeps
-     * its attribute.
+     * The order of a collection, from #[ORM\OrderBy], and its keys, from `indexBy`. The ones that Eyrie would refuse, such as
+     * an association, stay in the attributes of Doctrine.
      *
      * @param Attributes $orm
-     * @param Arguments  $arguments of the relation
      *
      * @return array<string, Expr|string>
      */
-    private function collection(array $orm, array $arguments): array
+    private function collection(array $orm, Attribute $relation, string $target): array
     {
         $converted = [];
         $order = $orm['OrderBy'][0] ?? null;
         if (null !== $order) {
-            $items = [];
-            $value = $this->value($this->arguments($order), 'value');
-            foreach (\is_array($value) ? $value : [] as $property => $direction) {
-                $case = \is_string($property) && \is_string($direction) ? ['ASC' => 'Ascending', 'DESC' => 'Descending'][strtoupper($direction)] ?? null : null;
-                if (null === $case) {
-                    $items = [];
-                    break;
-                }
-                $items[] = new ArrayItem(new Expr\ClassConstFetch(new Name\FullyQualified('SortDirection'), $case), new String_($property));
-            }[] === $items ? $order->setAttribute('kept', true) : $converted['orderBy'] = new Expr\Array_($items, ['kind' => Expr\Array_::KIND_SHORT]);
+            $items = $this->order($this->arguments($order)['value'] ?? null, $target);
+            [] === $items ? $order->setAttribute('kept', true) : $converted['orderBy'] = new Expr\Array_($items, ['kind' => Expr\Array_::KIND_SHORT]);
         }
+        $arguments = $this->arguments($relation);
         $index = $this->text($arguments, 'indexBy');
         if (null !== $index) {
-            $converted['indexBy'] = $index;
+            null === $this->indexType($arguments, $target) ? $relation->setAttribute('left', ['indexBy']) : $converted['indexBy'] = $index;
         }
 
         return $converted;
+    }
+
+    /** @return list<ArrayItem> a SortDirection by property, empty when one of them has no equivalent */
+    private function order(?Expr $value, string $target): array
+    {
+        $items = [];
+        foreach ($value instanceof Expr\Array_ ? $value->items : [] as $item) {
+            $property = null === $item->key ? null : $this->values->getValue($item->key);
+            $direction = $item->value instanceof Expr\ClassConstFetch && $this->isName($item->value->class, 'SortDirection')
+                ? $this->getName($item->value->name)
+                : ['ASC' => 'Ascending', 'DESC' => 'Descending'][strtoupper(\is_string($text = $this->values->getValue($item->value)) ? $text : '')] ?? null;
+            if (!\is_string($property) || null === $direction || null === $this->stored($target, $property)) {
+                return [];
+            }
+            $items[] = new ArrayItem(new Expr\ClassConstFetch(new Name\FullyQualified('SortDirection'), $direction), new String_($property));
+        }
+
+        return $items;
+    }
+
+    /**
+     * The type of the keys given by `indexBy`: null without it, or when Eyrie would refuse its property.
+     *
+     * @param Arguments $arguments of the relation
+     */
+    private function indexType(array $arguments, string $target): ?string
+    {
+        $index = $this->text($arguments, 'indexBy');
+        $property = null === $index ? null : $this->stored($target, $index);
+        if (null === $property) {
+            return null;
+        }
+        $column = $this->attributes($property)['Column'][0] ?? null;
+        if (null === $column ? $property->type instanceof NullableType : true === $this->value($this->arguments($column), 'nullable')) {
+            return null;
+        }
+        $type = (string) $this->typeName($property);
+        $enum = $this->reflections->hasClass($type) ? $this->reflections->getClass($type)->getBackedEnumType()?->describe(VerbosityLevel::typeOnly()) : null;
+
+        return \in_array($type, ['int', 'string'], true) ? $type : $enum;
+    }
+
+    /** A property of an entity that is stored in a column of its table, by its name or its path in an embedded object. */
+    private function stored(string $class, string $path): Property|Param|null
+    {
+        [$name, $rest] = [...explode('.', $path, 2), null];
+        $node = $this->classes->resolveClassFromName($class);
+        $property = $node instanceof Class_ ? $this->properties($node)[$name] ?? null : null;
+        if (null === $property) {
+            return null;
+        }
+        $orm = $this->attributes($property);
+        $type = $this->typeName($property);
+        if (null !== $rest) {
+            return isset($orm['Embedded']) && null !== $type ? $this->stored($type, $rest) : null;
+        }
+        if ([] !== $orm) {
+            return isset($orm['Column']) ? $property : null;
+        }
+        // an entity that is converted already
+        $isRelation = null !== $type && $this->reflections->hasClass($type) && array_any(
+            [Entity::class, self::ORM.'Entity'],
+            fn (string $entity) => [] !== $this->reflections->getClass($type)->getNativeReflection()->getAttributes($entity),
+        );
+
+        return $isRelation || 'array' === $type || !$this->isConverted($node) || null !== $this->converted($property, NotMapped::class) ? null : $property;
     }
 
     /**
@@ -673,6 +732,8 @@ final class DoctrineEntityRector extends AbstractRector
             foreach ($group->attrs as $attribute) {
                 $name = (string) $this->getName($attribute->name);
                 $converted = self::CONVERTED[str_starts_with($name, self::ORM) ? substr($name, \strlen(self::ORM)) : ''] ?? null;
+                /** @var list<string> $left */
+                $left = $attribute->getAttribute('left', []);
                 if (null === $converted || true === $attribute->getAttribute('kept') || ($custom && self::ORM.'GeneratedValue' === $name)) {
                     $kept[] = $attribute;
                     continue;
@@ -683,7 +744,7 @@ final class DoctrineEntityRector extends AbstractRector
                 $added = [];
                 $count = \count($attribute->args);
                 try {
-                    $this->reduce($attribute, $many ? [...$converted, 'onDelete'] : $converted);
+                    $this->reduce($attribute, array_values(array_diff($many ? [...$converted, 'onDelete'] : $converted, $left)));
                 } catch (\DomainException) {
                     $kept[] = $attribute;
                     continue;
@@ -775,18 +836,18 @@ final class DoctrineEntityRector extends AbstractRector
     }
 
     /** A collection of Doctrine becomes an array. */
-    /** @param bool $indexed whether the keys are the values of a property: not a list */
-    private function changeToList(Property|Param $property, string $target, bool $indexed = false): void
+    /** @param string|null $key the type of the keys of an indexed collection, null for a list */
+    private function changeToList(Property|Param $property, string $target, ?string $key = null): void
     {
         $property->type = new Identifier('array');
         if ($property instanceof Param && $property->default instanceof Expr\New_) {
             $property->default = new Expr\Array_([], ['kind' => Expr\Array_::KIND_SHORT]);
         }
         $doc = $property->getDocComment();
-        $list = $indexed ? 'array' : 'list';
+        $list = null === $key ? 'list<' : "array<$key, ";
         $text = null === $doc
-            ? '/** @var '.$list.'<'.self::short($target).'> */'
-            : preg_replace(['/(?:[\w\\\\]+\[\]\|)?[\w\\\\]*Collection<(?:\s*[\w-]+\s*,)?\s*([\w\\\\]+)\s*>(?:\|[\w\\\\]+\[\])?/', '/[\w\\\\]*Collection\|([\w\\\\]+)\[\]|([\w\\\\]+)\[\]\|[\w\\\\]*Collection/'], [$list.'<$1>', $list.'<$1$2>'], $doc->getText());
+            ? '/** @var '.$list.self::short($target).'> */'
+            : preg_replace(['/(?:[\w\\\\]+\[\]\|)?[\w\\\\]*Collection<(?:\s*[\w-]+\s*,)?\s*([\w\\\\]+)\s*>(?:\|[\w\\\\]+\[\])?/', '/[\w\\\\]*Collection\|([\w\\\\]+)\[\]|([\w\\\\]+)\[\]\|[\w\\\\]*Collection/'], [$list.'$1>', $list.'$1$2>'], $doc->getText());
         if ($property instanceof Property && $text !== $doc?->getText()) {
             $property->setDocComment(new Doc((string) $text));
         }

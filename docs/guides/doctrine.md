@@ -68,6 +68,7 @@ What has no equivalent keeps its Doctrine attribute, with the arguments left to 
 | `cascade: ['persist']` | give every entity to [`insert()`](writes.md), which sorts them |
 | `cascade: ['remove']`, `orphanRemoval`, `onDelete` | the foreign keys of the database keep their `ON DELETE`; otherwise, delete the entities yourself |
 | `fetch` | [`include()`](relations.md#loading-relations), in each query |
+| `#[OrderBy]` by an association, `indexBy` by an association or a column that can be null | the collection is ordered by primary key: sort the array, or write a query |
 | `repositoryClass` | a class of yours, which receives the `Database` |
 | `#[PrePersist]` and the other callbacks | the constructor, or a [trigger](database.md) |
 | an identifier generator | `Uuid::v7()` in the constructor |

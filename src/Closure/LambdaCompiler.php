@@ -233,6 +233,7 @@ final class LambdaCompiler
                 [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
                 $path = $member instanceof Member ? $member->path : throw new LogicException('include() is parsed into members');
                 $paths[] = $path;
+                self::checkCollection($class, $path);
                 if ($filter instanceof Lambda) {
                     $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
                     $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins(), 'joined' => $translator->joined(), 'required' => $translator->required()];
@@ -252,6 +253,24 @@ final class LambdaCompiler
         };
 
         return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached(), 'joined' => $translator->joined(), 'required' => $translator->required()]];
+    }
+
+    /**
+     * Reports a wrong order or key of an included collection, before it runs.
+     *
+     * @param class-string $class
+     * @param list<string> $path
+     */
+    private static function checkCollection(string $class, array $path): void
+    {
+        foreach ($path as $property) {
+            $meta = Metadata::for($class);
+            if (!isset($meta->relations[$property])) {
+                return; // reported by the query, or the key of an upsert()
+            }
+            $meta->checkCollection($property);
+            $class = $meta->relation($property)['target'];
+        }
     }
 
     /**
