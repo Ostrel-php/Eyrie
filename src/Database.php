@@ -159,8 +159,8 @@ final class Database
     /**
      * A copy whose queries also match the conditions of the filters, such as the region of the request:
      * `$db->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this database is
-     * unchanged. The conditions are also added to the joins and subqueries that read a filtered entity. The writes of
-     * entities and raw SQL are not filtered.
+     * unchanged. The conditions are also added to the joins and subqueries that read a filtered entity: include() gives
+     * null to a nullable relation whose entity is hidden. The writes of entities and raw SQL are not filtered.
      *
      * @param Filter ...$filters each gives the condition of the entities it names
      */
@@ -522,6 +522,9 @@ final class Database
      * Writes every initialized mapped column of the entities, by primary key. Several entities are updated in a transaction.
      * A row that no longer exists is not an error, unless the entity has a #[Version] or a #[Tenant]: use track() to write
      * only the columns that changed.
+     *
+     * The foreign key of a relation that include() read as null because a filter or the tenant hides its entity is left
+     * unchanged, for the object returned by the query only: a clone or an unserialized copy writes the null, and needs track().
      *
      * @param object ...$entities the entities to update
      *

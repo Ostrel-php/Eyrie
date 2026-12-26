@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
-- The filters of `filtered()` reach the entities read through a relation or a subquery, which threw a `LogicException`: their condition is added to the subqueries of a collection or of another entity, to the `ON` clause of the join of a nullable relation, whose entity then reads as `null`, and to the `WHERE` clause for a relation that cannot be null, whose hidden entity leaves out the row that reads it (ADR 0030).
+- The filters of `filtered()` reach the entities read through a relation or a subquery, which threw a `LogicException`: their condition is added to the subqueries of a collection or of another entity, to the `ON` clause of the join of a nullable relation, whose entity then reads as `null`, and to the `WHERE` clause for a relation that cannot be null, whose hidden entity leaves out the row that reads it (ADR 0030). `update()` keeps the foreign key of a hidden relation, but a `clone` or an unserialized copy of the entity needs `track()`: see [the guide](https://github.com/Ostrel-php/Eyrie/blob/main/docs/guides/queries.md#updating-a-copy-of-an-entity-with-a-hidden-relation).
 - The joins inside a subquery have the condition of the tenant of their entity, as the other joins do (ADR 0028).
 - `orderBy:` and `indexBy:` on `#[ReferencedBy]` and `#[LinkedBy]`: a collection loaded by `include()` follows the order of properties of its entity, and can have the values of one of them as keys, such as the translations of a product by locale (ADR 0031).
 - **Rector:** the rule converting the entities of Doctrine converts `#[ORM\OrderBy]` and `indexBy` into these arguments.

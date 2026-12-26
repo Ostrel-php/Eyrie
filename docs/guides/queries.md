@@ -387,7 +387,7 @@ $db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith
 
 Give the filter to both entities, as `RegionFilter` does, so that no row refers to a hidden one. The condition of a filter is not filtered itself: when it reads another entity, such as `fn(Customer $c) => $c->country->region === $this->region`, the filters of `Country` are not added to it.
 
-- **Writing an entity with a hidden relation:** `update()` leaves the foreign key of a relation that `include()` read as `null` because of a filter, as it does for a relation that is not loaded. Give the property another entity to change it. Eyrie knows it from the object that it returned: a `clone`, or an entity taken back from a session or a cache, writes the `null`. Read an entity that you copy without the filter, or without `include()`.
+- **Writing an entity with a hidden relation:** `update()` leaves its foreign key unchanged. A copy of the entity needs `track()`: see [below](#updating-a-copy-of-an-entity-with-a-hidden-relation).
 - **A query inside a closure** runs in the SQL of the one around it, with its filters: start both from the same copy. An inner query with a filter, or a tenant, that the outer one does not have throws an `Eyrie\Exception\LogicException`.
 
 On PostgreSQL, [row-level security](soft-delete-and-tenants.md#what-is-not-filtered) checks a condition in the database itself, for raw SQL and the other clients too.
@@ -405,6 +405,34 @@ final class Invoices
 
 $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 ```
+
+### Updating a copy of an entity with a hidden relation
+
+`include()` gives `null` to a nullable relation whose entity is hidden by a filter, or belongs to another tenant. The row still has its foreign key: the `null` only says that you may not see the entity. `update()` and `upsert()` know it, and leave the foreign key unchanged:
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$invoice = $db->from(Invoice::class)->include(fn(Invoice $i) => $i->customer)->first();
+$invoice->customer;               // null: the customer is in another region
+
+$invoice->total = 1200;
+$db->update($invoice);            // the row keeps its customer_id
+```
+
+**A copy loses this knowledge,** which Eyrie attaches to the object returned by the query. A `clone`, or an entity taken back from a session, a cache or a queue, holds a `null` like any other, and `update()` writes it: **the foreign key is erased, without an error**.
+
+Call `track()` on the copy, before you change it. Its `save()` only writes the columns that changed:
+
+```php
+$copy = clone $invoice;           // or unserialize(...)
+$tracker = $db->track($copy);
+$copy->total = 1200;
+$tracker->save();                 // UPDATE "invoices" SET "total" = ? WHERE "id" = ?
+```
+
+The other ways are to load the entity again before the change, or not to `include()` the relation: a relation that is not loaded is uninitialized, which a copy keeps, and is never written.
+
+To change the relation, give it another entity. To empty it, read the entity from a database that shows the relation, with `unfiltered()` or `allTenants()`, then write `null`.
 
 ## Running a query
 

@@ -166,6 +166,8 @@ $db->insert($invoice);          // $invoice->tenant is now $customer
 
 With `allTenants()`, the writes are not checked: the entities give their own tenant.
 
+A nullable relation to a row of another tenant is read as `null` by `include()`, and `update()` keeps its foreign key. Use `track()` to update a `clone` of the entity, or one taken back from a session: see [Updating a copy of an entity with a hidden relation](queries.md#updating-a-copy-of-an-entity-with-a-hidden-relation).
+
 ### Schema
 
 A generated migration (`eyrie:migrations:generate`) creates one index on the tenant column, then the column of the date of deletion, which every query of the entity reads: `(tenant_id, deleted_at)`, or one of them when the entity has a single attribute. It also serves a foreign key to the tenant, and it is not created when an index already starts with these columns. See [Migrations](migrations.md).
