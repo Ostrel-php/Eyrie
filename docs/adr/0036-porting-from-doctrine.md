@@ -118,7 +118,16 @@ return $this->db->from(Article::class)
 - **`= :parameter` with a value that can be null:** SQL returns no row, and `===` looks for `NULL`: the condition also checks the variable.
 - **`setMaxResults()` with a joined collection:** Doctrine limits the rows of the join, and `take()` the entities. Converted, to check.
 - **`getOneOrNullResult()` and `getSingleResult()`** throw when there are several rows, and `first()` does not. Converted, to check, unless the condition is on a unique key.
-- **`LIKE`:** a pattern made of `%` around a value becomes `str_contains()`, `str_starts_with()` or `str_ends_with()`. Other patterns, and values that can contain a wildcard, are to check, as is the case of the letters, which depends on the database.
+- **`LIKE`:** a pattern made of `%` around a value becomes `str_contains()`, `str_starts_with()` or `str_ends_with()`. A value that can contain a wildcard is to check. Another pattern, or a pattern in a variable, is left as it was. MySQL, MariaDB and SQLite ignore the case: both sides are then in lower case.
+- **`NOT IN` with an empty list:** Doctrine finds no row, and `!in_array()` every row. Converted, to check.
+- **A condition on a left join** that also keeps the rows without it is only converted when it is an `OR` whose parts each read one collection, or a test such as `t.id IS NULL`. Otherwise, it is left as it was.
+
+**What has no equivalent** is left as it was:
+
+- `GROUP BY` on several values, since `groupBy()` takes one key. When one of them is the primary key and the aggregates count a collection, the query becomes a `select()` with `count($a->comments)`.
+- An entity selected with computed values: `SELECT a, COUNT(c.id) AS n`. With `AS HIDDEN`, to sort by it, the query is converted.
+- Values, or an aggregate, for each row of a joined many-to-many collection.
+- `DATE_DIFF()`, `INSTANCE OF`, `ALL` and `ANY`, partial entities, `INDEX BY`.
 
 A field name in a variable, such as `'a.'.$sort`, becomes `orderByPath($sort)`. A condition in a variable, a DQL function of the application and a `NativeQuery` are left as they were.
 
