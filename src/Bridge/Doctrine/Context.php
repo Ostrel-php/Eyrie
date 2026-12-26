@@ -11,10 +11,11 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Doctrine;
 
 use Doctrine\ORM\EntityManagerInterface;
+use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor\CloningVisitor;
+use PhpParser\NodeVisitorAbstract;
 
 /**
  * What a query shares with its subqueries.
@@ -85,7 +86,17 @@ final class Context
     /** A node cannot be at two places of the code. */
     public static function copy(Expr $value): Expr
     {
-        $copy = new NodeTraverser(new CloningVisitor())->traverse([$value])[0];
+        $cloning = new class extends NodeVisitorAbstract {
+            public function enterNode(Node $node): Node
+            {
+                $copy = clone $node;
+                // the node of the file: the printer looks for what changed since
+                $copy->hasAttribute('origNode') || -1 === $node->getStartFilePos() || $copy->setAttribute('origNode', $node);
+
+                return $copy;
+            }
+        };
+        $copy = new NodeTraverser($cloning)->traverse([$value])[0];
 
         return $copy instanceof Expr ? $copy : throw new \LogicException('The copy of an expression is an expression');
     }

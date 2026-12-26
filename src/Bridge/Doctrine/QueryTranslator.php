@@ -35,6 +35,8 @@ use PhpParser\Node\Scalar\String_;
  */
 final readonly class QueryTranslator
 {
+    public const string LIMITED_ROWS = 'take() and skip() count the entities, where LIMIT counted the rows of the joined collection';
+
     private const array TYPES = [
         Types::STRING => 'string', Types::TEXT => 'string', Types::GUID => 'string', Types::DECIMAL => 'string',
         Types::INTEGER => 'int', Types::SMALLINT => 'int', Types::BIGINT => 'int', Types::BOOLEAN => 'bool', Types::FLOAT => 'float',
@@ -162,7 +164,7 @@ final readonly class QueryTranslator
         $query = $this->order($context, $query, $select, $statement, $expressions, [] !== $entities);
         $isLimited = null !== $limit || null !== $offset;
         if ($isLimited && [] !== $statement->collections() && !$isByEntity) {
-            $context->note('take() and skip() count the entities, where LIMIT counted the rows of the joined collection');
+            $context->note(self::LIMITED_ROWS);
         }
         $query = self::limit($query, $offset, $limit);
         if ([] !== $entities) {

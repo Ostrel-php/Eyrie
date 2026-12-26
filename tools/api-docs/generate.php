@@ -23,7 +23,8 @@ $pages = [
     'database' => ['title' => 'Database', 'description' => 'The entry point: queries, writes, transactions, filters, tenants and raw SQL.', 'intro' => 'A `Database` wraps a PDO connection. It starts the queries, writes the entities and runs the transactions. `filtered()`, `forTenant()` and `allTenants()` return copies that share its connection.', 'classes' => [Eyrie\Database::class]],
     'query' => ['title' => 'Query', 'description' => 'The operators of a query on an entity, and the methods that run it.', 'intro' => 'A `Query` is created by `$db->from(Entity::class)`. Each operator returns a new query, so that a query can be kept and reused. Nothing is sent to the database before a method that runs it: `toList()`, `first()`, `count()`, `any()`, the aggregates, `page()`, `foreach`, `delete()`, `update()` and `softDelete()`. The closures are translated at that moment, or by `warm()` and the code tools.', 'classes' => [Eyrie\Query::class]],
     'groups' => ['title' => 'Groups', 'description' => 'The groups of a query, returned by groupBy().', 'intro' => 'A `Groups` is returned by `Query::groupBy()`. Its operators apply to the groups, as `HAVING` and `ORDER BY` of their results.', 'classes' => [Eyrie\Groups::class]],
-    'page' => ['title' => 'Page', 'description' => 'A page of results, returned by Query::page().', 'intro' => 'A `Page` holds the entities of a page, and the cursors of the next and previous pages.', 'classes' => [Eyrie\Page::class]],
+    'page' => ['title' => 'Page', 'description' => 'A page of results: by cursor with Query::page(), or by number with Results.', 'intro' => 'A `Page` holds the entities of a page, and the cursors of the next and previous pages.', 'classes' => [Eyrie\Page::class, Eyrie\Results::class]],
+    'finds-entities' => ['title' => 'FindsEntities', 'description' => 'The finders of a repository: find(), findBy(), findOneBy() and the others.', 'intro' => 'A trait for the repositories that come from Doctrine: their callers do not change.', 'classes' => [Eyrie\FindsEntities::class]],
     'tracker' => ['title' => 'Tracker', 'description' => 'The change tracking of chosen entities, returned by Database::track().', 'intro' => 'A `Tracker` is returned by `$db->track(...$entities)`. It keeps a snapshot of each entity, and `save()` writes the columns that changed since.', 'classes' => [Eyrie\Tracker::class]],
     'extension' => ['title' => 'Filters and logging', 'description' => 'The interfaces that an application implements: Filter and QueryLogger.', 'intro' => 'Eyrie calls these interfaces, which the application implements.', 'classes' => [Eyrie\Filter::class, Eyrie\QueryLogger::class]],
     'migrations' => ['title' => 'Migrations', 'description' => 'Generating, running and checking the SQL migrations from PHP.', 'intro' => 'The commands `eyrie:migrations:*` and `eyrie:schema:check`, and `vendor/bin/eyrie`, call this class. An application can call it too, such as in a deployment script.', 'classes' => [Eyrie\Schema\Migrations::class]],
@@ -199,6 +200,7 @@ function page(string $name): string
     $doc = docblock($class->getDocComment());
     $kind = match (true) {
         $class->isInterface() => 'interface',
+        $class->isTrait() => 'trait',
         [] !== $class->getAttributes(Attribute::class) => 'attribute',
         $class->isFinal() => 'final class',
         default => 'class',

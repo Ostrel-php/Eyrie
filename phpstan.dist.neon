@@ -14,12 +14,19 @@ parameters:
     - bin/eyrie
     - recipe/compile.php
   excludePaths:
-    # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
-    - tests/Php85
-    - tests/Php86
-    # Analysed by its own test
-    - tests/Bridge/PhpStan/Fixtures
+    analyseAndScan:
+      # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
+      - tests/Php85
+      - tests/Php86
+      # Analysed by its own test
+      - tests/Bridge/PhpStan/Fixtures
+    # Compared by its own test
+    analyse:
+      - tests/Bridge/Doctrine/Fixtures/project
   ignoreErrors:
+    # The same calls on the application and on its conversion
+    - identifiers: [method.nonObject, callable.nonCallable, argument.type]
+      path: tests/Bridge/Doctrine/PortTest.php
     # Closures that the tests expect to be refused
     - identifier: eyrie.untranslatable
       paths:
