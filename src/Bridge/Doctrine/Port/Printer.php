@@ -37,6 +37,11 @@ final class Printer extends Standard
         return $receiver.$call;
     }
 
+    protected function pExpr_Array(Expr\Array_ $node): string
+    {
+        return true === $node->getAttribute(self::LINE) ? '['.$this->pCommaSeparatedMultiline($node->items, true).$this->nl.']' : parent::pExpr_Array($node);
+    }
+
     protected function pComments(array $comments): string
     {
         return (string) preg_replace('/[ \t]+$/m', '', parent::pComments($comments));

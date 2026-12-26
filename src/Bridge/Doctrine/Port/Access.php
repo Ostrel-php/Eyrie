@@ -229,6 +229,23 @@ final class Access
         return $this->read($receiver);
     }
 
+    /** The database that a closure receives. */
+    public function databaseOf(Param $param, Node\FunctionLike $closure): Expr
+    {
+        $this->holders[$param] ??= $this->freeVariable($closure);
+        $this->found = $param;
+
+        return new Expr\Variable($this->holders[$param]);
+    }
+
+    /** The database of a method that holds no manager. */
+    public function databaseAt(Node $node): Expr
+    {
+        $this->found = null;
+
+        return $this->argument(self::around($node, Stmt\ClassMethod::class) ?? throw new NotConvertible('a function that receives no database'));
+    }
+
     /** What has to receive the database that database() has just given. */
     public function found(): ?Node
     {

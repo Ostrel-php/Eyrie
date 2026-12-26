@@ -91,7 +91,7 @@ class Article
     public ?Writer $reviewer = null;
 
     /** @var Collection<int, Comment> */
-    #[ORM\OneToMany(targetEntity: Comment::class, mappedBy: 'article')]
+    #[ORM\OneToMany(targetEntity: Comment::class, mappedBy: 'article', cascade: ['persist', 'remove'], orphanRemoval: true)]
     public Collection $comments;
 
     /** @var Collection<int, Tag> */
@@ -103,6 +103,12 @@ class Article
     {
         $this->comments = new ArrayCollection();
         $this->tags = new ArrayCollection();
+    }
+
+    public function publish(): void
+    {
+        $this->status = Status::Published;
+        $this->publishedAt = new \DateTimeImmutable('2026-04-01 10:00:00');
     }
 }
 

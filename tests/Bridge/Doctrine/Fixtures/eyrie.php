@@ -59,6 +59,18 @@ final class Article
     /** @var list<Tag> */
     #[LinkedBy(Tag::class, table: 'port_article_tags')]
     public array $tags;
+
+    public function __construct()
+    {
+        $this->comments = [];
+        $this->tags = [];
+    }
+
+    public function publish(): void
+    {
+        $this->status = Status::Published;
+        $this->publishedAt = new \DateTimeImmutable('2026-04-01 10:00:00');
+    }
 }
 
 #[Entity(table: 'port_comments')]

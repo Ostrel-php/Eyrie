@@ -35,6 +35,9 @@ abstract class DoctrineTestCase extends TestCase
         }
         self::tables(self::$database, __DIR__.'/Fixtures/eyrie.php');
         self::rows(self::$database);
+        foreach (self::isPostgres() ? ['port_writers', 'port_articles', 'port_comments', 'port_tags'] : [] as $table) {
+            self::$database->pdo->exec("SELECT setval(pg_get_serial_sequence('$table', 'id'), 100)");
+        }
 
         $configuration = new Configuration();
         $configuration->setMetadataDriverImpl(new AttributeDriver([]));
