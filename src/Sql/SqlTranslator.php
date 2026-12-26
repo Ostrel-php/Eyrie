@@ -75,6 +75,8 @@ class SqlTranslator
     private array $scopes;
     /** @var array<class-string, true> the entities read through a join or a subquery */
     private array $reached = [];
+    /** @var array<class-string, true> the ones read by a query on another entity */
+    private array $inner = [];
 
     /**
      * @param Metadata|array<int|string, array{sql: string, type: ?string}> $root    the entity received by the closure, or the results() of groupBy()
@@ -126,6 +128,12 @@ class SqlTranslator
     public function reached(): array
     {
         return array_keys($this->reached);
+    }
+
+    /** @return list<class-string> the ones of reached() that a query on another entity reads */
+    public function inner(): array
+    {
+        return array_keys($this->inner);
     }
 
     /** @return array<string, class-string> the entity of each join of joins(), by its SQL: see Query, which adds the tenant to it */
@@ -915,7 +923,8 @@ class SqlTranslator
     private function subquery(E\Subquery $n): array
     {
         $scope = $this->scopes[] = new Scope(Metadata::for($n->entity), 's'.\count($this->scopes));
-        $this->reached[$scope->meta()->class] = true;
+        $around = $this->reached;
+        $this->reached = [$scope->meta()->class => true];
         $where = [];
         foreach ($n->conditions as $condition) {
             $where = self::merge($where, [] === $where ? ' WHERE ' : ' AND ', $this->predicate($condition->body));
@@ -926,6 +935,8 @@ class SqlTranslator
         }
         $value = null === $n->selector ? [] : $this->expression($n->selector->body);
         array_pop($this->scopes);
+        $this->inner += $this->reached;
+        $this->reached += $around;
         [$joins, $joinsWhere] = $this->subqueryJoins($scope);
         if ($this->filters) {
             $filters = self::merge([self::filter($scope->alias, $scope->meta()->class, ' AND ')], $joinsWhere);

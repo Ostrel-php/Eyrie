@@ -475,6 +475,7 @@ final readonly class Persister
         if (null !== $version) {
             Hydrator::assign($entity, $version['property'], $version['value'] + 1);
         }
+        Hydrator::written($entity);
 
         return $updated;
     }

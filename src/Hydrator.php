@@ -147,17 +147,19 @@ final class Hydrator
         self::$hidden[$entity] = [$property => true] + (self::$hidden[$entity] ?? []);
     }
 
-    /** Whether the null of a relation was noted by hide(). A relation that receives an entity is no longer hidden. */
+    /** Whether the null of a relation was noted by hide(). */
     public static function hides(object $entity, string $property, mixed $value): bool
     {
-        if (!isset(self::$hidden[$entity][$property])) {
-            return false;
-        }
-        if (null !== $value) {
-            self::$hidden[$entity] = array_diff_key(self::$hidden[$entity], [$property => true]);
-        }
+        return null === $value && isset(self::$hidden[$entity][$property]);
+    }
 
-        return null === $value;
+    /** Forgets the notes of hide() on the relations that the application gave, once they are written. */
+    public static function written(object $entity): void
+    {
+        if (isset(self::$hidden[$entity])) {
+            $values = self::values($entity);
+            self::$hidden[$entity] = array_filter(self::$hidden[$entity], static fn (string $property) => !isset($values[$property]), \ARRAY_FILTER_USE_KEY);
+        }
     }
 
     /** The value of a property, null when it is not initialized. */

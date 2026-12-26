@@ -953,11 +953,12 @@ final class Query implements \IteratorAggregate
     /**
      * Translates the where() and orderBy() closures, and collects the joins they need.
      *
-     * @param array<string, bool> $joins joins already needed, kept first: true when the filters of their entity are added to them
+     * @param array<string, bool> $joins  joins already needed, kept first: true when the filters of their entity are added to them
+     * @param bool                $sorted false to leave the order out
      *
      * @return array{joins: array<string, bool>, from: string, where: string, order: string, params: list<mixed>}
      */
-    private function clauses(array $joins = []): array
+    private function clauses(array $joins = [], bool $sorted = true): array
     {
         if ($this->db->isFiltered()) {
             $joins += $this->read(); // a hidden entity leaves out the row that reads it: count() has to agree with toList()
@@ -971,7 +972,7 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($artifact['parts'], $values, $where, $whereParams);
             $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
         }
-        foreach ($this->orders as $i => [, $direction]) {
+        foreach ($sorted || $this->db->isFiltered() ? $this->orders : [] as $i => [, $direction]) { // a filter may leave out the rows that a sort reads
             $order .= 0 === $i ? ' ORDER BY ' : ', ';
             [$artifact, $values] = $this->order($i);
             $value = '';
@@ -979,6 +980,10 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($artifact['parts'], $values, $value, $own);
             $order .= $this->db->dialect->sort($value, $own, \SortDirection::Descending === $direction, $artifact['nullable'] ?? true, $orderParams);
             $joins = array_merge($joins, array_fill_keys($artifact['joins'], true));
+        }
+
+        if (!$sorted) {
+            [$order, $orderParams] = ['', []];
         }
 
         // after every join of the query: see condition()
@@ -1379,7 +1384,8 @@ final class Query implements \IteratorAggregate
             $this->db->renderer->render($artifact['parts'], $slots, $select, $params);
             $joins = array_fill_keys($artifact['joins'], true);
         }
-        $c = $this->clauses($joins);
+        // the order changes the result only when it chooses the rows, and PostgreSQL would sort them for nothing
+        $c = $this->clauses($joins, null !== $this->limit || 0 !== $this->offset);
         $sql = 'SELECT '.$function.' FROM (SELECT '.$select.' AS v FROM '.$this->source($meta).$this->tail($c).') s';
 
         return [$this->db->fetchAll($sql, [...$params, ...$c['params']])[0][0] ?? null, $type];

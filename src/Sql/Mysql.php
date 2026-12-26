@@ -177,12 +177,12 @@ class Mysql implements Dialect
 
     public function list(array $values): string
     {
-        return new Sqlite()->list($values);
+        return new Sqlite()->list(self::distinct($values));
     }
 
     public function tuples(array $columns, array $types, array $rows, array &$params): string
     {
-        $params[] = json_encode($rows, \JSON_THROW_ON_ERROR);
+        $params[] = json_encode(self::distinct($rows), \JSON_THROW_ON_ERROR);
         $names = $definitions = [];
         foreach ($types as $i => $type) {
             $names[] = "v$i";
@@ -190,6 +190,23 @@ class Mysql implements Dialect
         }
 
         return \sprintf("(%s) IN (SELECT %s FROM JSON_TABLE(?, '$[*]' COLUMNS (%s)) j)", implode(', ', $columns), implode(', ', $names), implode(', ', $definitions));
+    }
+
+    /**
+     * With some plans, MySQL 8.4 joins the list of an IN, and returns a row for each time that its value is in it.
+     *
+     * @param array<mixed> $values
+     *
+     * @return list<mixed>
+     */
+    private static function distinct(array $values): array
+    {
+        $distinct = [];
+        foreach ($values as $value) {
+            $distinct[\is_string($value) || \is_int($value) ? (string) $value : json_encode($value, \JSON_THROW_ON_ERROR)] ??= $value;
+        }
+
+        return array_values($distinct);
     }
 
     public function subquery(string $select, string $alias, array $columns): string

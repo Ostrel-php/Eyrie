@@ -26,6 +26,8 @@ final class Comment
     #[SoftDelete]
     public ?\DateTimeImmutable $deletedAt = null;
 
+    public ?Article $about = null;
+
     public function __construct(public Article $article, public string $body)
     {
     }

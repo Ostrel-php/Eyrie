@@ -10,15 +10,19 @@ declare(strict_types=1);
 
 namespace Eyrie\Tests;
 
+use Eyrie\Bridge\Ostrel\QueryPaginator;
 use Eyrie\Database;
 use Eyrie\Exception\LogicException;
 use Eyrie\Filter;
 use Eyrie\Query;
+use Eyrie\QueryLogger;
 use Eyrie\Tests\Fixtures\Filters\Only;
 use Eyrie\Tests\Fixtures\Hidden\Post;
 use Eyrie\Tests\Fixtures\Hidden\Remark;
 use Eyrie\Tests\Fixtures\Hidden\Section;
 use Eyrie\Tests\Fixtures\Hidden\Writer;
+use Ostrel\Pagination\Pagination;
+use Ostrel\Sorting\Sort;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** What a query, a write or a count must not do with the rows that a filter hides (ADR 0030). Each test runs in a transaction rolled back afterwards. */
@@ -73,6 +77,14 @@ final class HiddenRowsIntegrationTest extends TestCase
         $this->database->insert(...array_map(static fn (int $i) => new Post("p$i", $writer, 0 === $i % 5 ? null : $sections[$i % 200]), range(0, 599)));
         $hidden = array_column(array_filter($sections, static fn (Section $s) => $s->archived || true === $s->parent?->archived), 'name');
         $filtered = $this->database->filtered(new Only(Section::class, static fn (Section $s) => !$s->archived && true !== $s->parent?->archived));
+        // the same rows, by the list of a query
+        $shown = $this->database->from(Section::class)->where(static fn (Section $s) => !$s->archived && true !== $s->parent?->archived)->select(static fn (Section $s) => $s->id);
+        $listed = $this->database->filtered(new Only(Section::class, static fn (Section $s) => \in_array($s->id, $shown->toList(), true)));
+        foreach (range(1, 2) as $ignored) {
+            $names = $listed->from(Post::class)->select(static fn (Post $p) => $p->section?->name)->toList();
+            self::assertCount(600, $names);
+            self::assertSame([], array_values(array_intersect($names, $hidden)), 'filtered by the list of a query');
+        }
 
         foreach (['first run', 'second run, with the statistics of the first one'] as $run) {
             $names = $filtered->from(Post::class)->select(static fn (Post $p) => $p->section?->name)->toList();
@@ -105,6 +117,56 @@ final class HiddenRowsIntegrationTest extends TestCase
         $post->section = null;
         $this->database->update($post);
         self::assertSame([null, 7], $this->section('old'));
+    }
+
+    public function testARelationGivenByAFailedWriteIsStillHidden(): void
+    {
+        $this->posts();
+        $filtered = $this->database->filtered(self::sections());
+        $post = $filtered->from(Post::class)->where(static fn (Post $p) => 'old' === $p->title)->include(static fn (Post $p) => $p->section)->first() ?? self::fail();
+        $post->section = new Section('not inserted');
+        $failure = null;
+        try {
+            $this->database->update($post);
+        } catch (\Throwable $failure) {
+        }
+        self::assertInstanceOf(LogicException::class, $failure, 'its section has no primary key');
+        $post->section = null;
+        $this->database->update($post);
+
+        self::assertSame(['old', 0], $this->section('old'));
+    }
+
+    public function testACountWithoutFilterDoesNotSort(): void
+    {
+        $this->posts();
+        $statements = [];
+        $database = new Database($this->database->pdo, static::cacheDir(), logger: new class($statements) implements QueryLogger {
+            /** @param list<string> $statements */
+            public function __construct(private array &$statements)
+            {
+            }
+
+            public function log(string $sql, array $params, float $milliseconds): void
+            {
+                $this->statements[] = $sql;
+            }
+        });
+        $sorted = $database->from(Post::class)->orderBy(static fn (Post $p) => $p->writer->name);
+
+        self::assertSame(3, $sorted->count());
+        self::assertSame(2, $sorted->take(2)->count());
+        self::assertStringNotContainsString('ORDER BY', $statements[0] ?? 'ORDER BY');
+        self::assertStringContainsString('ORDER BY', $statements[1] ?? '');
+    }
+
+    public function testAPaginatedListIsCountedWithItsSort(): void
+    {
+        $this->posts();
+        $page = new QueryPaginator()->paginate($this->database->filtered(self::writers())->from(Post::class), new Pagination(1, 10), Sort::fromString('writer', ['writer']), sortFields: ['writer' => 'writer.name']);
+
+        self::assertCount(2, $page->items);
+        self::assertSame(2, $page->totalItems);
     }
 
     public function testACountAgreesWithTheListThatLeavesRowsOut(): void
@@ -176,6 +238,37 @@ final class HiddenRowsIntegrationTest extends TestCase
         self::assertSame(['ann'], $filtered->from(Writer::class)->select(static fn (Writer $w) => $w->name)->toList());
         self::assertSame(['live', 'old'], $filtered->from(Post::class)->where(static fn (Post $p) => 'zz' !== $p->writer->name)->orderBy(static fn (Post $p) => $p->title)->select(static fn (Post $p) => $p->title)->toList());
         self::assertSame(1, $filtered->from(Writer::class)->where(static fn (Writer $w) => array_any($w->posts, static fn (Post $p) => $p->views < 10))->count(), 'the condition of Post is not filtered by the one of Writer');
+    }
+
+    public function testTheSubqueriesOfAFilterAreNotFiltered(): void
+    {
+        $this->posts();
+        $this->database->insert(new Remark('spam', $this->post('live')));
+        $filtered = $this->database->filtered(
+            new Only(Post::class, static fn (Post $p) => !array_any($p->remarks, static fn (Remark $r) => 'spam' === $r->body)),
+            new Only(Remark::class, static fn (Remark $r) => 'spam' !== $r->body),
+        );
+
+        self::assertSame(['none', 'old'], $filtered->from(Post::class)->orderBy(static fn (Post $p) => $p->title)->select(static fn (Post $p) => $p->title)->toList());
+    }
+
+    /** With some plans, MySQL gave a row for each time that its value is in the list. */
+    public function testAListWithTheSameValueTwice(): void
+    {
+        $this->posts();
+        $titles = $this->database->from(Post::class)->where(static fn (Post $p) => \in_array($p->title, ['live', 'old', 'live', 'live'], true))->orderBy(static fn (Post $p) => $p->id)->toSql();
+        self::assertSame(['live', 'old'], $this->database->from(Post::class)->where(static fn (Post $p) => \in_array($p->title, ['live', 'old', 'live', 'live'], true))->orderBy(static fn (Post $p) => $p->id)->select(static fn (Post $p) => $p->title)->toList());
+        if (self::isMysql()) {
+            self::assertSame(['["live","old"]'], $titles[1]);
+        }
+    }
+
+    public function testAnInnerQueryIsOnlyAskedForItsOwnEntities(): void
+    {
+        $this->posts();
+        $inner = $this->database->filtered(self::writers());
+
+        self::assertSame(1, $this->database->from(Post::class)->where(static fn (Post $p) => 'zz' !== $p->writer->name && $inner->from(Section::class)->any(static fn (Section $s) => $s->name === $p->title && !$s->archived))->count());
     }
 
     public function testAnIncludedCollectionFilteredThroughARelationLeavesRowsOut(): void

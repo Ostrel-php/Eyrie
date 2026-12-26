@@ -37,8 +37,8 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
  * @phpstan-type Purpose 'where'|'filter'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, inner?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>}
+ * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, inner?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
@@ -228,7 +228,7 @@ final class LambdaCompiler
         }
         if ('include' === $purpose) {
             // the relations are resolved by Query, which also loads them
-            $paths = $filters = $reached = [];
+            $paths = $filters = $reached = $inner = [];
             foreach ($lambda->body instanceof ArrayLiteral ? array_values($lambda->body->items) : [] as $i => $item) {
                 [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
                 $path = $member instanceof Member ? $member->path : throw new LogicException('include() is parsed into members');
@@ -238,10 +238,11 @@ final class LambdaCompiler
                     $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
                     $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins(), 'joined' => $translator->joined(), 'required' => $translator->required()];
                     $reached = [...$reached, ...$translator->reached()];
+                    $inner = [...$inner, ...$translator->inner()];
                 }
             }
 
-            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters, 'entities' => array_values(array_unique($reached))]];
+            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters, 'entities' => array_values(array_unique($reached)), 'inner' => array_values(array_unique($inner))]];
         }
         $translator = $this->dialect->translator($results ?? Metadata::for($class), $alias, 'filter' !== $purpose);
         $sql = match ($purpose) {
@@ -252,7 +253,7 @@ final class LambdaCompiler
             default => ['parts' => $translator->expression($lambda->body), 'nullable' => $translator->nullable($lambda->body)],
         };
 
-        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached(), 'joined' => $translator->joined(), 'required' => $translator->required()]];
+        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached(), 'inner' => $translator->inner(), 'joined' => $translator->joined(), 'required' => $translator->required()]];
     }
 
     /**
