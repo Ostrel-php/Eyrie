@@ -30,6 +30,9 @@ use Eyrie\Schema\ColumnType;
  */
 final class Entities
 {
+    /** The columns whose values MySQL compares with a text as numbers: "abc" is 0. */
+    private const string NUMBERS = '/^(numeric|decimal|smallint|integer|bigint|real|double|float|tinyint|mediumint|int)\b/';
+
     public static function isEntity(string $class): bool
     {
         return class_exists($class) && [] !== new \ReflectionClass($class)->getAttributes(Entity::class);
@@ -41,25 +44,32 @@ final class Entities
      * body, and PostgreSQL throws.
      *
      * @param class-string $class
+     * @param bool         $exact whether an integer has a single form: the identifier of a user, whose failed logins are counted
      *
      * @throws MappingException when the property is not stored in one column
      */
-    public static function value(string $class, string $property, mixed $value): mixed
+    public static function value(string $class, string $property, mixed $value, bool $exact = false): mixed
     {
         $field = self::field($class, $property) ?? throw new MappingException("{$class}::\${$property} is not a property stored in a column, nor a relation to an entity whose primary key has a single one");
+        $type = $field['type'];
         if (\is_object($value)) {
-            return $value;
+            if ($value instanceof $type || $value instanceof \DateTimeInterface || !$value instanceof \Stringable || self::isEntity($value::class)) {
+                return $value;
+            }
+            $value = (string) $value; // such as the text given by $request->string() in Laravel
         }
         if (!\is_scalar($value) || (\is_string($value) && (str_contains($value, "\0") || !mb_check_encoding($value, 'UTF-8')))) {
             return null;
         }
-        $type = $field['type'];
+        if (is_a($type, \DateTimeInterface::class, true)) {
+            return \is_string($value) ? self::date($value, $type) : null;
+        }
         $scalar = match (true) {
             is_subclass_of($type, \BackedEnum::class) => (string) new \ReflectionEnum($type)->getBackingType(),
             default => Converter::valueType($type)->scalar ?? $type,
         };
         $value = match ($scalar) {
-            'int' => self::int($value),
+            'int' => self::int($value, $exact),
             'float' => is_numeric($value) && is_finite((float) $value) ? (float) $value : null,
             'bool' => match ($value) {
                 true, 1, '1' => true,
@@ -67,9 +77,9 @@ final class Entities
                 default => null,
             },
             'string' => \is_bool($value) ? null : (string) $value,
-            default => \is_string($value) ? $value : null, // a date
+            default => $value,
         };
-        if ('string' === $scalar && null !== $value && null !== $field['sqlType'] && 1 === preg_match('/^(numeric|decimal)/i', ColumnType::normalize($field['sqlType'])) && !is_numeric($value)) {
+        if ('string' === $scalar && null !== $field['sqlType'] && 1 === preg_match(self::NUMBERS, ColumnType::normalize($field['sqlType'])) && !is_numeric($value)) {
             return null;
         }
         if (null === $value || $scalar === $type) {
@@ -77,14 +87,17 @@ final class Entities
         }
         try {
             return Converter::fromDb($value, $type);
-        } catch (\Exception|\ValueError|\TypeError) { // refused by the enum, the value object or the date
+        } catch (\Exception|\ValueError|\TypeError) { // refused by the enum or the value object
             return null;
         }
     }
 
-    /** An integer in any of the forms that the validators of the frameworks accept: "12", "+12", "012" or " 12". */
-    private static function int(int|float|string|bool $value): ?int
+    /** An integer in any of the forms that the validators of the frameworks accept: "12", "+12", "012", " 12" or the JSON number 12.0. */
+    private static function int(int|float|string|bool $value, bool $exact): ?int
     {
+        if (\is_float($value)) {
+            return floor($value) === $value && abs($value) < 2 ** 53 ? (int) $value : null;
+        }
         if (!\is_string($value)) {
             return \is_int($value) ? $value : null;
         }
@@ -92,8 +105,30 @@ final class Entities
             return null;
         }
         $digits = ('-' === $match[1] && '0' !== $match[2] ? '-' : '').$match[2];
+        if ($exact && $digits !== $value) {
+            return null;
+        }
 
         return (string) (int) $digits === $digits ? (int) $digits : null; // out of the range of an int
+    }
+
+    /** An ISO 8601 date, in the time zone of PHP unless it has its own. PHP would read "tomorrow", and February 31 as March 3. */
+    private static function date(string $value, string $type): ?\DateTimeInterface
+    {
+        if (1 !== preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/D', $value)) {
+            return null;
+        }
+        try {
+            $date = new \DateTimeImmutable($value, Converter::zone());
+        } catch (\Exception) {
+            return null;
+        }
+        if (false !== \DateTimeImmutable::getLastErrors()) {
+            return null;
+        }
+        $date = $date->setTimezone(Converter::zone());
+
+        return is_a($type, \DateTime::class, true) || is_subclass_of($type, \DateTimeImmutable::class) ? $type::createFromInterface($date) : $date;
     }
 
     /**
@@ -134,7 +169,8 @@ final class Entities
         try {
             return $db->pdo->inTransaction() ? $db->transaction($run) : $run(); // PostgreSQL cancels the transaction of an error
         } catch (\PDOException $e) {
-            return str_starts_with((string) $e->getCode(), '22') ? [] : throw $e;
+            // 1525: a text that MySQL cannot read as a date
+            return str_starts_with((string) $e->getCode(), '22') || 1525 === ($e->errorInfo[1] ?? null) ? [] : throw $e;
         }
     }
 
@@ -216,19 +252,30 @@ final class Entities
         return null !== $meta->tenant && isset($meta->relations[$meta->tenant]) ? $db->from($class)->includePath($meta->tenant) : $db->from($class);
     }
 
+    /** Whether write() can write a property: one in a column, outside of a value object. */
+    public static function isWritable(string $class, string $property): bool
+    {
+        return class_exists($class) && isset(Metadata::for($class)->fields[$property]) && !str_contains($property, '.');
+    }
+
     /**
      * Writes one column of the row of a user, and gives the value to the entity: neither the other changes of the entity nor
-     * its version are written, so that a login does not depend on them.
+     * its version are written, so that a login does not depend on them. A readonly property keeps its value, in the database
+     * too: the session of the user holds the previous one, and would be refused.
      */
     public static function write(Database $db, object $user, string $property, #[\SensitiveParameter] string $value): void
     {
+        if (!self::isWritable($user::class, $property)) {
+            throw new LogicException(\sprintf('%s::$%s is not a property stored in a column: it cannot hold a password nor a token', $user::class, $property));
+        }
+        if (new \ReflectionProperty($user, $property)->isReadOnly()) {
+            return;
+        }
         $meta = Metadata::for($user::class);
-        $field = $meta->fields[$property] ?? throw new LogicException("{$meta->class}::\${$property} is not a property stored in a column: it cannot hold a password nor a token");
+        $field = $meta->fields[$property];
         $where = implode(' AND ', array_map(static fn (string $column) => "\"$column\" = ?", array_values($meta->keyColumns())));
         $typed = 'string' === $field['type'] ? $value : Converter::fromDb($value, $field['type']);
         $db->execute(\sprintf('UPDATE "%s" SET "%s" = ? WHERE %s', $meta->table, $field['column'], $where), [$db->dialect->value($typed, $field['sqlType']), ...Persister::key($user, $db->dialect)]);
-        if (!new \ReflectionProperty($user, $property)->isReadOnly()) {
-            Hydrator::assign($user, $property, $typed);
-        }
+        Hydrator::assign($user, $property, $typed);
     }
 }

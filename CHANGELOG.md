@@ -17,11 +17,13 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 - A query that reads an entity with a `#[Tenant]` through a join inside a subquery needs `forTenant()` or `allTenants()`: it read the rows of every tenant (ADR 0030).
 - A query inside a closure, started from a copy of the database with a filter or a tenant that the query around it does not have, throws a `LogicException`: they were ignored (ADR 0030).
+- The aggregates, such as `count()`, leave out an order that does not choose the rows: PostgreSQL sorted them for nothing.
 
 ### Fixed
 
 - A reference, such as the tenant that `insert()` gives to an entity, can be serialized: storing a new user in the session threw a `LogicException`.
 - `update()` leaves the foreign key of a relation that `include()` read as `null` because its row belongs to another tenant: it was erased.
+- **MySQL:** `in_array()` with a list that holds a value twice could return its rows twice.
 - **Documentation:** `orderBy()` sorts the `null` values last in ascending order, on every database, as on PostgreSQL: the guide and the reference said the opposite.
 
 ## [1.0.0] - 2026-12-25

@@ -17,6 +17,8 @@ use Eyrie\Exception\LogicException;
 use Eyrie\Tests\Fixtures\Accounts\Account;
 use Eyrie\Tests\Fixtures\Accounts\Badge;
 use Eyrie\Tests\Fixtures\Accounts\Client;
+use Eyrie\Tests\Fixtures\Accounts\Contact;
+use Eyrie\Tests\Fixtures\Accounts\Guest;
 use Eyrie\Tests\Fixtures\Accounts\Member;
 use Eyrie\Tests\Fixtures\Accounts\Seat;
 use Eyrie\Tests\Fixtures\Accounts\Shop;
@@ -88,6 +90,8 @@ final class EntitiesInRequestsTest extends TestCase
         yield 'property after the argument' => ['/renamed/alan@example.com', 'alan@example.com'];
         yield 'two properties' => ['/both/alan/1', 'alan@example.com'];
         yield 'primary key with a relation' => ['/accounts/2/seats/7', 'library'];
+        yield 'parameter decoded by a listener' => ['/accounts/x1', 'ada@example.com'];
+        yield 'argument of the query string' => ['/sources/1', 'no filter'];
         yield 'disabled' => ['/disabled/1', 'left to the others'];
         yield 'resolver of the application' => ['/shops/1', 'of the application'];
         yield 'tenant of the request' => ['/members/1?shop=1', 'shared@example.com'];
@@ -162,6 +166,14 @@ final class EntitiesInRequestsTest extends TestCase
         $badge->label = 'deleted';
         self::assertSame(['label: This value is already used.'], $this->violations($badge), 'the unique key still holds the deleted row');
         self::assertSame([], $this->violations(new Badge($this->account('alan@example.com'), 'first')));
+    }
+
+    public function testAPropertyOfAValueObjectIsCompared(): void
+    {
+        $this->database->insert(new Guest('first', new Contact('123')));
+
+        self::assertSame(['contact: This value is already used.'], $this->violations(new Guest('second', new Contact('123'))));
+        self::assertSame([], $this->violations(new Guest('second', new Contact('456'))));
     }
 
     public function testTheFiltersDoNotHideAUsedValue(): void
@@ -271,6 +283,30 @@ final class EntitiesInRequestsTest extends TestCase
 
         new EntityUserProvider($this->database, Client::class, 'email')->upgradePassword($phone, 'ignored');
         self::assertSame('laptop', $provider->loadUserByIdentifier('client@example.com')->password);
+    }
+
+    public function testAReadonlyPasswordKeepsItsHash(): void
+    {
+        $this->database->insert(new Guest('g', new Contact('1'), 'previous'));
+        $provider = new EntityUserProvider($this->database, Guest::class, 'code', 'password');
+        $provider->upgradePassword($provider->loadUserByIdentifier('g'), 'new');
+
+        self::assertSame('previous', $provider->loadUserByIdentifier('g')->password, 'the session holds it');
+    }
+
+    public function testAPasswordInAValueObjectIsReported(): void
+    {
+        $this->expectException(LogicException::class);
+        new EntityUserProvider($this->database, Guest::class, 'code', 'contact.phone');
+    }
+
+    public function testAnIdentifierHasASingleForm(): void
+    {
+        $provider = new EntityUserProvider($this->database, Client::class, 'number');
+        self::assertSame(5, $provider->loadUserByIdentifier('5')->number);
+
+        $this->expectException(UserNotFoundException::class);
+        $provider->loadUserByIdentifier('05');
     }
 
     public function testAWrongPasswordPropertyIsReported(): void

@@ -67,6 +67,7 @@ final class WebKernel extends Kernel
         $services = $container->services();
         $services->set(ShopDatabase::class)->args([service(Database::class), service('request_stack')]);
         $services->set('shop.database', Database::class)->factory([service(ShopDatabase::class), 'get'])->share(false);
+        $services->set(DecodedId::class)->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'decode', 'priority' => 16]);
         $services->set(ShopResolver::class)->tag('controller.argument_value_resolver');
         $services->set(EntityController::class)->tag('controller.service_arguments');
     }
@@ -86,6 +87,7 @@ final class WebKernel extends Kernel
         $routes->add('seat', '/accounts/{account}/seats/{number}')->controller([EntityController::class, 'seat']);
         $routes->add('composite', '/seats/{id}')->controller([EntityController::class, 'composite']);
         $routes->add('badge', '/badges/{token}')->controller([EntityController::class, 'badge']);
+        $routes->add('source', '/sources/{id}')->controller([EntityController::class, 'source']);
         $routes->add('disabled', '/disabled/{id}')->controller([EntityController::class, 'disabled']);
         $routes->add('application', '/shops/{id}')->controller([EntityController::class, 'shop']);
         $routes->add('profile', '/profile')->controller([EntityController::class, 'profile']);
