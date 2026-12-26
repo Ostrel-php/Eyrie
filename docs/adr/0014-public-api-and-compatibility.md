@@ -16,7 +16,7 @@ The public API is what the user documentation describes:
 | Area | Covered |
 |---|---|
 | Querying | `Database`, `Query`, `Groups` and `Tracker`: their public methods and arguments, apart from the constructors of `Query`, `Groups` and `Tracker`. `Page` and its constructor |
-| Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Generated`, `Trigger`, `SqlFunction`, `ValueObject`, `NotMapped`, `SoftDelete` and `Tenant` |
+| Mapping | The attributes `Entity`, `Column`, `PrimaryKey`, `Version`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Check` (since 1.1.0), `Generated`, `Trigger`, `SqlFunction`, `ValueObject`, `NotMapped`, `SoftDelete` and `Tenant` |
 | Schema | `Eyrie\Schema\Migrations`, the format and the names of the migrations, `vendor/bin/eyrie` and its `eyrie.php` file |
 | Translation | What a closure may contain ([translation rules](../guides/translation.md)), and the exceptions `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `MigrationException`, `InvalidCursorException`, `LockNotAvailableException`, `TransactionCancelledException`, `LogicException`, `InvalidArgumentException` and `RuntimeException` of `Eyrie\Exception`, with their interface `EyrieException` |
 | Extension | The interfaces `QueryLogger` and `Filter` |

@@ -96,7 +96,9 @@ $db->from(Invoice::class)
     ->delete();
 ```
 
-`upsert()` and `insertMissing()` refuse an entity with a `#[SoftDelete]`, with an `Eyrie\Exception\LogicException`: a deleted row would match the key, and the entity would get a row that no query returns. Use `insert()` and `update()`, or `restore()`.
+`upsert()` **restores** the deleted row that has the key, as the entity given is not deleted: an import brings back what a user had deleted. An entity whose date of deletion is set writes it. With a key that leaves the deleted rows out, `#[Unique('sku', where: 'deleted_at IS NULL')]` on PostgreSQL and SQLite, a new row is inserted next to the deleted one, and a deleted entity throws an `Eyrie\Exception\LogicException`: it would be inserted again by each call.
+
+`insertMissing()` changes no existing row: it refuses an entity with a `#[SoftDelete]`, with an `Eyrie\Exception\LogicException`, unless its key leaves the deleted rows out.
 
 ## Tenants
 
@@ -176,7 +178,7 @@ A `#[Unique]` of an entity with a `#[Tenant]` should contain the tenant column: 
 
 ## What is not filtered
 
-Raw SQL (`fetchAll()`, `iterate()`, `execute()`), `call()` and `reference()` are not filtered: Eyrie does not change the SQL written by hand, and `reference()` reads no row.
+Raw SQL (`fetchAll()`, `iterate()`, `execute()`), `call()` and `reference()` are not filtered: Eyrie does not change the SQL written by hand, and `reference()` reads no row. The rows of [`fromSql()`](queries.md#entities-from-raw-sql) are filtered, not the tables that its SQL reads.
 
 On PostgreSQL, [row-level security][rls] checks a condition in the database itself, for raw SQL and the other clients too. For example, with the tenant stored in a setting of the transaction:
 

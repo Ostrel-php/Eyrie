@@ -157,6 +157,28 @@ final class Database
     }
 
     /**
+     * Starts a query on the rows of a SELECT, for what has no closure, such as a recursive query or a window function:
+     * `$db->fromSql(Category::class, 'WITH RECURSIVE tree AS (...) SELECT * FROM tree', [$id])->where(...)->toList()`.
+     * Every operator applies, and so do the tenant, the soft delete and the filters, on the rows that the SQL returns. Its
+     * ORDER BY is not kept: use orderBy().
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class  the entity whose columns the SQL returns, by their names
+     * @param string          $sql    a SELECT, with `?` for each parameter
+     * @param list<mixed>     $params the values of the parameters, converted as for fetchAll()
+     *
+     * @return Query<T, T>
+     */
+    public function fromSql(string $class, string $sql, array $params = []): Query
+    {
+        /** @var Query<T, T> $query without select(), the results are the entities */
+        $query = new Query($this, $class, null, $params, rtrim($sql, "; \t\n\r"));
+
+        return $query;
+    }
+
+    /**
      * A copy whose queries also match the conditions of the filters, such as the region of the request:
      * `$db->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this database is
      * unchanged. The conditions are also added to the joins and subqueries that read a filtered entity: include() gives
@@ -445,16 +467,16 @@ final class Database
      * Inserts the entities, or updates the row that has the same key: `upsert(fn(Product $p) => $p->sku, ...$products)`.
      * The key is the primary key or a #[Unique] of their class. Every column that insert() would write is updated, except the
      * key and the primary key. Each entity gets the primary key and the computed values of its row. The entities are written
-     * in a transaction.
+     * in a transaction. With a #[SoftDelete], the row that has the key is restored when it was deleted.
      *
      * @template T of object
      *
      * @param \Closure(T): mixed $key         the property of the key, or an array of them for a composite key
      * @param T                  ...$entities entities of a single class
      *
-     * @throws LogicException           when the key is not a unique key of the class, or when the class has a #[Version] or a
-     *                                  #[SoftDelete]; with a #[Tenant], when the key does not contain it; on MySQL and
-     *                                  MariaDB, when the class has another unique key
+     * @throws LogicException           when the key is not a unique key of the class, or when the class has a #[Version]; with
+     *                                  a #[Tenant], when the key does not contain it; on MySQL and MariaDB, when the class has
+     *                                  another unique key
      * @throws InvalidArgumentException when the entities are not of the same class, or two of them have the same key
      * @throws \PDOException            when the database refuses the statement
      */
@@ -473,7 +495,8 @@ final class Database
      * @param \Closure(T): mixed $key         the property of the key, or an array of them for a composite key
      * @param T                  ...$entities entities of a single class
      *
-     * @throws LogicException           as upsert()
+     * @throws LogicException           as upsert(), and when the class has a #[SoftDelete], unless the #[Unique] of the key
+     *                                  leaves the deleted rows out
      * @throws InvalidArgumentException as upsert()
      * @throws \PDOException            when the database refuses the statement
      */

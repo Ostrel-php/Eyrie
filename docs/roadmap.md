@@ -197,7 +197,7 @@ See [ADR 0029](adr/0029-shared-locks-and-nowait.md):
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 
 - [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped
-- [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.1.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
+- [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.2.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
 
 ## Version 0.12.1: fixes
 
@@ -242,7 +242,15 @@ See [ADR 0032](adr/0032-framework-integrations.md):
 - [x] Symfony: entities in controller arguments, `#[UniqueEntity]` and the user provider
 - [x] Laravel: the user provider, and the rules `Unique` and `Exists`
 
-Last, once the rest of 1.1 is done:
+See [ADR 0033](adr/0033-entities-from-raw-sql.md), [ADR 0034](adr/0034-upsert-and-soft-delete.md) and [ADR 0035](adr/0035-checks-and-comments.md):
+
+- [x] Entities from raw SQL: `fromSql()`
+- [x] `upsert()` restores a soft deleted row
+- [x] Check constraints and comments in the generated migrations
+- [x] Translations of the changed guides
+- [ ] Release 1.1.0: tag, GitHub release, Packagist and the Flex recipe
+
+## Version 1.2.0: document mapper
 
 - [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))
 

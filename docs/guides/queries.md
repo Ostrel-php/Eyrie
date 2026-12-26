@@ -301,6 +301,33 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 
 These inner queries run inside the SQL of the outer one: `$big->toList()` is not called on its own. In memory, these closures would run one query for each element, with the same result.
 
+## Entities from raw SQL
+
+Some queries have no closure: a recursive query on a tree, a `UNION`, a window function. `fromSql()` takes the `SELECT`, and starts a query on its rows:
+
+```php
+$tree = $db->fromSql(Category::class, <<<'SQL'
+    WITH RECURSIVE tree AS (
+        SELECT * FROM categories WHERE id = ?
+        UNION ALL
+        SELECT c.* FROM categories c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT * FROM tree
+    SQL, [$root->id]);
+
+$tree->where(fn(Category $c) => $c->isPublished)->orderBy(fn(Category $c) => $c->name)->toList();
+$tree->count();
+```
+
+Every operator applies, `include()`, `page()` and the set-based `update()` and `delete()` included. So do the [tenant, the soft delete](soft-delete-and-tenants.md) and the [filters](#filters-for-every-query), which `fetchAll()` does not know.
+
+- **The columns:** the `SELECT` returns the ones of the table of the entity, by their names, as `SELECT *` does. The others are ignored.
+- **The parameters** are written `?`, and converted as for [`fetchAll()`](database.md#raw-sql).
+- **The order** of the SQL is not kept: use `orderBy()`.
+- **The tenant and the filters apply to the rows that the SQL returns,** not to the tables that it reads: a sum computed in the SQL adds the rows of every tenant, unless the SQL has the condition.
+- **`forUpdate()` and `forShare()`** throw an `Eyrie\Exception\LogicException`: lock the rows in the SQL.
+- The warm-up and PHPStan do not check the SQL.
+
 ## Filtering and sorting at run time
 
 A filter or a sort chosen by a client, such as a field name in a query string, is not a closure written in the code. `wherePath()` and `orderByPath()` take the path of a property instead:

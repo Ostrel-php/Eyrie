@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 - **Rector:** the rule converting the entities of Doctrine converts `#[ORM\OrderBy]` and `indexBy` into these arguments.
 - **Symfony:** a controller argument typed with an entity receives the one of the route, by its primary key or with `{slug:post}`, and `#[MapEntity]` to choose how. A resolver of the application for its entities still comes first when the route only has an `id`; `#[UniqueEntity]` checks a value during the validation; the provider `eyrie` of `security.yaml` loads the users. The option `request_database` gives the first two the database of the request, such as the one of a tenant (ADR 0032).
 - **Laravel:** the driver `eyrie` of `config/auth.php` loads the users from an entity, and the rules `Unique` and `Exists` read a property of an entity (ADR 0032).
+- `Database::fromSql()`: a query on the entities that a `SELECT` returns, such as a recursive query, a `UNION` or a window function. Every operator applies, and so do the tenant, the soft delete and the filters (ADR 0033).
+- `upsert()` of an entity with a `#[SoftDelete]`, which it refused: the deleted row that has the key is restored. `insertMissing()` accepts one whose `#[Unique]` leaves the deleted rows out (ADR 0034).
+- `#[Check]`: the check constraints in the generated migrations, on the four databases (ADR 0035).
+- `comment:` on `#[Column]`, `#[ForeignKey]` and `#[Entity]`: the comments of the columns and the tables in the generated migrations, except on SQLite. The Rector rule converts the ones of Doctrine (ADR 0035).
 
 ### Changed
 
@@ -23,6 +27,8 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 - A reference, such as the tenant that `insert()` gives to an entity, can be serialized: storing a new user in the session threw a `LogicException`.
 - `update()` leaves the foreign key of a relation that `include()` read as `null` because its row belongs to another tenant: it was erased.
+- **MySQL and MariaDB:** a computed column whose expression changes keeps its indexes, which needed another migration, and the values of an `ENUM` given by `#[Column(type: ...)]` are written as they are, instead of in capitals.
+- **MySQL and MariaDB:** a migration that changes a column keeps it `INVISIBLE`, `VIRTUAL`, and with the check that MariaDB has in its definition: they were lost.
 - **MySQL:** `in_array()` with a list that holds a value twice could return its rows twice.
 - **Documentation:** `orderBy()` sorts the `null` values last in ascending order, on every database, as on PostgreSQL: the guide and the reference said the opposite.
 

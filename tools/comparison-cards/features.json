@@ -19,10 +19,10 @@
       ["Conditions on collections", "Y", "`array_any`, `array_all`, `count()` on relations", "Y", "`EXISTS`, `MEMBER OF`, `SIZE`, `IS EMPTY`"],
       ["Subqueries", "Y", "In conditions: `any()`, aggregates, `IN (SELECT ...)`", "Y", "In `WHERE`, `HAVING`, `SELECT`; not in `FROM`"],
       ["Joins without a relation", "N", "Correlated subqueries only", "Y", "Entity joins with `ON`"],
-      ["UNION, CTE, window functions", "N", "", "L", "Not in DQL; `UNION` and CTE in the DBAL QueryBuilder"],
+      ["UNION, CTE, window functions", "L", "In the SQL of `fromSql()`, which returns entities", "L", "Not in DQL; `UNION` and CTE in the DBAL QueryBuilder"],
       ["Filters and sorting by path", "Y", "`wherePath()`, `orderByPath()`, checked against the mapping", "Y", "QueryBuilder strings"],
       ["Show the SQL", "Y", "`toSql()`", "Y", "`getSQL()`"],
-      ["Raw SQL", "L", "`fetchAll()`, `iterate()`, `execute()`: rows, parameters converted as in queries, no entity hydration", "Y", "`NativeQuery` with `ResultSetMapping` hydrates entities; DBAL connection"],
+      ["Raw SQL", "Y", "`fromSql()`: a query on entities, filtered as the others; `fetchAll()`, `iterate()`, `execute()`: rows", "Y", "`NativeQuery` with `ResultSetMapping` hydrates entities; DBAL connection"],
       ["Hydration modes", "L", "Entities, DTOs, scalars or arrays, chosen by `select()`", "Y", "Object, array, scalar, single scalar, scalar column, custom hydrators"]
     ]],
     ["Reading", [
@@ -99,8 +99,8 @@
       ["Partial indexes", "Y", "PostgreSQL and SQLite", "L", "PostgreSQL only"],
       ["Expression indexes, index methods", "Y", "Expressions on PostgreSQL and MySQL; `using` on PostgreSQL", "U", ""],
       ["Index for soft delete and tenants", "Y", "`(tenant, deleted_at)` added by the migrations", "N", ""],
-      ["Check constraints", "N", "", "N", "Raw SQL in a migration"],
-      ["Column comments", "N", "", "Y", "Per platform"],
+      ["Check constraints", "Y", "`#[Check]`, created and dropped by the migrations", "N", "Raw SQL in a migration"],
+      ["Column comments", "Y", "`comment:` on the columns and the table", "Y", "Per platform"],
       ["Charset and collation per column", "L", "Through the SQL type", "Y", ""],
       ["Database schemas (namespaces)", "N", "", "L", "PostgreSQL and SQL Server"]
     ]],
@@ -110,7 +110,7 @@
       ["MariaDB", "Y", "10.11 to 12.x", "Y", "10.4.3 and later"],
       ["SQLite", "Y", "3.40 and later, STRICT tables; no stored code", "Y", "3.37.2 and later"],
       ["SQL Server, Oracle, Db2", "N", "", "Y", ""],
-      ["MongoDB", "P", "Document mapper planned for 1.1 (ADR 0025)", "X", "Doctrine MongoDB ODM, a separate project"]
+      ["MongoDB", "P", "Document mapper planned for 1.2 (ADR 0025)", "X", "Doctrine MongoDB ODM, a separate project"]
     ]],
     ["Runtimes and tooling", [
       ["FrankenPHP worker mode", "Y", "No per-request state; reconnects after idle or error", "Y", "Measured in bench/shop; entity manager reset per request"],

@@ -110,6 +110,7 @@ $db->upsert(fn(Stock $s) => [$s->product, $s->warehouse], ...$stocks);   // a ke
 
 - The key is the primary key, or a `#[Unique]` of the entity: the database finds the row by its unique index. A partial `#[Unique(where: ...)]` works on PostgreSQL and SQLite. Another key throws an `Eyrie\Exception\LogicException`.
 - Every column that `insert()` would write is updated, except the key and the primary key. After the call, each entity has the primary key and the computed values of its row, whether it was inserted or updated.
+- With a [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), `upsert()` restores the deleted row that has the key: an import brings back what a user had deleted.
 - An uninitialized property keeps the value of the existing row. Its column must have a default value or accept `null`: the database checks the row that it would insert, even when it updates another one.
 - The entities of a call are written in one transaction, even when there is only one: all of them or none. A call without entities does nothing.
 
@@ -120,7 +121,8 @@ Some calls are refused before anything is sent to the database:
 | Entities of different classes: one call takes one class | `Eyrie\Exception\InvalidArgumentException` |
 | Two entities with the same key in one call | `Eyrie\Exception\InvalidArgumentException` |
 | An entity with a `#[Version]`: the version of the existing row cannot be checked. Use `insert()` and `update()` | `Eyrie\Exception\LogicException` |
-| An entity with a `#[SoftDelete]`: a deleted row would have the key, and no query would return it. Use `insert()` and `update()`, or `restore()` | `Eyrie\Exception\LogicException` |
+| With `insertMissing()`, an entity with a `#[SoftDelete]`, unless the `#[Unique]` leaves the deleted rows out: a deleted row would have the key, and no query would return it | `Eyrie\Exception\LogicException` |
+| With a `#[Unique]` that leaves the deleted rows out, an entity whose date of deletion is set: each call would insert it again | `Eyrie\Exception\LogicException` |
 | An entity with a [`#[Tenant]`](soft-delete-and-tenants.md#tenants) whose key does not contain the tenant property | `Eyrie\Exception\LogicException` |
 | On MySQL and MariaDB, an entity with another unique key, or one that gives its primary key (see below) | `Eyrie\Exception\LogicException` |
 
