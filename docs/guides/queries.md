@@ -238,6 +238,24 @@ The result closure keeps its meaning in PHP: given the same groups in memory, it
 
 `groupBy()` throws an `Eyrie\Exception\LogicException` when `orderBy()`, `take()` or `skip()` come before it (they apply to the groups: call them after), or when the query has `distinct()`, `forUpdate()` or `forShare()`.
 
+### Several values in a key
+
+The key closure can return an array. The result closure reads its values from the key:
+
+```php
+$byStatusAndCountry = $db->from(Order::class)->groupBy(
+    fn(Order $o) => ['status' => $o->status, 'country' => $o->user->country?->code],
+    fn(array $key, array $orders) => [
+        'status' => $key['status'],
+        'country' => $key['country'],
+        'total' => array_sum(array_column($orders, 'amount')),
+    ],
+)->toList();
+// ... GROUP BY 1, 2 ORDER BY 1, 2
+```
+
+The names are optional: with `[$o->status, $o->amount]`, the status is `$key[0]`. The result returns the values one by one, and not the whole `$key`.
+
 ### Filtering and ordering groups
 
 `groupBy()` returns an [`Eyrie\Groups`](../api/groups.md). Its methods apply to the groups, and their closures receive the result of each group:

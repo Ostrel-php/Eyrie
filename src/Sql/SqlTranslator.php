@@ -46,7 +46,7 @@ use Eyrie\Schema\ColumnType;
  * @phpstan-type Source array{0: 'entity', 1: class-string, 2?: null}|array{0: 'object', 1: class-string, 2: string}
  * @phpstan-type Several array{columns: array<string, array{sql: string, nullable: bool}>, null: string, source: Source}
  * @phpstan-type Part string|array{0: 'p', 1: int, 2: 'prefix'|'suffix'|'contains'|'characters'|'text'|'concat'|'duration'|'months'|'days'|'seconds'|'trim'|'ltrim'|'rtrim'|null, 3?: ?string}|array{0: 'part', 1: int, 2: Source, 3: int}|array{0: 'several', 1: int, 2: list<array{sql: string, nullable: bool}>, 3: string, 4: bool, 5: Source}|array{0: 'tuples', 1: int, 2: list<string>, 3: list<string>, 4: class-string, 5: string}|array{0: 'eq', 1: int, 2: Parts, 3: bool, 4: bool, 5: ?class-string, 6: ?string}|array{0: 'in', 1: int, 2: Parts, 3: ?class-string, 4: bool, 5: ?string}|array{0: 'each', 1: int, 2: 'any'|'all', 3: Parts}|array{0: 'truth', 1: Parts, 2: bool}|array{0: 'choose', 1: int, 2: Parts, 3: Parts}|array{0: 'zone', 1: ?int}|array{0: 'tenant', 1: string, 2: class-string}|array{0: 'filter', 1: string, 2: class-string, 3: string, 4: ?string}|array{0: 'filtered', 1: string, 2: class-string, 3: Parts, 4: Parts}|array{0: 'where', 1: Parts}|array{0: 'shift', 1: int, 2: Parts}|array{0: 'substring', 1: Parts, 2: array{literal: ?int, slot: ?int}, 3: array{literal: ?int, slot: ?int}|null}
- * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k'}
+ * @phpstan-type Arg array{0: 'c', 1: int, 2: ?string}|array{0: 'o', 1: int, 2: class-string, 3: string, 4: bool}|array{0: 'v', 1: int}|array{0: 'k', 1: string|int|null}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: ?class-string, args: array<int|string, Arg>}
  *
  * @internal
@@ -89,13 +89,48 @@ class SqlTranslator
     }
 
     /**
-     * What the closures after groupBy() can read: the columns `c0` (the key), `c1`... by property or key of the result.
+     * The plan of the results of a groupBy(), whose rows hold the columns of the key, then the ones of the result.
+     *
+     * @param Plan $plan
+     * @param Plan $key
+     *
+     * @return Plan
+     */
+    public static function grouped(array $plan, array $key): array
+    {
+        if ('new' === $key['shape'] || [] === $key['args']) {
+            throw new UntranslatableExpression('The key of groupBy() is a value, or an array of values');
+        }
+        $columns = [];
+        foreach ($key['args'] as $name => $value) {
+            $columns['array' === $key['shape'] ? $name : ''] = match ($value[0]) {
+                'c' => $value,
+                'o' => throw new UntranslatableExpression('A value object of several columns cannot be the key of groupBy(): use its properties'),
+                default => throw new UntranslatableExpression('The key of groupBy() must be read from the entity'),
+            };
+        }
+        foreach ($plan['args'] as $name => $value) {
+            $plan['args'][$name] = match ($value[0]) {
+                'k' => $columns[$value[1] ?? ''] ?? throw new UntranslatableExpression(match (true) {
+                    null === $value[1] => 'The key of the group is an array: return its values, such as $key['.var_export(array_key_first($columns), true).']', 'array' === $key['shape'] => 'The key of the group has no value '.var_export($value[1], true), default => 'The key of the group is a single value, and not an array',
+                }),
+                'c' => ['c', $value[1] + \count($columns), $value[2]],
+                'o' => throw new UntranslatableExpression('A value object of several columns cannot be aggregated: use one of its properties'),
+                'v' => $value,
+            };
+        }
+
+        return $plan;
+    }
+
+    /**
+     * What the closures after groupBy() can read: the columns `c0`, `c1`... by property or key of the result.
      *
      * @param Plan $plan
      *
      * @return array<int|string, array{sql: string, type: ?string}>
      */
-    public static function results(array $plan, ?string $keyType): array
+    public static function results(array $plan): array
     {
         $names = null;
         if ('new' === $plan['shape']) {
@@ -114,10 +149,8 @@ class SqlTranslator
                 null === $names => $key,
                 default => $names[$key] ?? null,
             };
-            if (null !== $name && 'v' !== $argument[0] && 'o' !== $argument[0]) {
-                $columns[$name] = 'k' === $argument[0]
-                    ? ['sql' => 'g.c0', 'type' => null === $keyType ? null : Converter::phpType($keyType)]
-                    : ['sql' => 'g.c'.$argument[1], 'type' => null === $argument[2] ? null : Converter::phpType($argument[2])];
+            if (null !== $name && 'c' === $argument[0]) {
+                $columns[$name] = ['sql' => 'g.c'.$argument[1], 'type' => null === $argument[2] ? null : Converter::phpType($argument[2])];
             }
         }
 
@@ -350,11 +383,9 @@ class SqlTranslator
     }
 
     /**
-     * @param int $firstColumn index of the first column of the projection in the row: 1 after the key of a group
-     *
      * @return array{parts: Parts, plan: Plan}
      */
-    public function select(E\Node $n, int $firstColumn = 0): array
+    public function select(E\Node $n): array
     {
         $items = match (true) {
             $n instanceof E\NewObject => $n->args,
@@ -365,7 +396,7 @@ class SqlTranslator
         foreach ($items as $key => $item) {
             $several = $this->several($item);
             if (null !== $several && 'object' === $several['source'][0]) {
-                $plan[$key] = ['o', $firstColumn + \count($columns), $several['source'][1], $several['source'][2], !\in_array(false, array_column($several['columns'], 'nullable'), true)];
+                $plan[$key] = ['o', \count($columns), $several['source'][1], $several['source'][2], !\in_array(false, array_column($several['columns'], 'nullable'), true)];
                 array_push($columns, ...array_map(static fn (string $sql) => [$sql], array_column($several['columns'], 'sql')));
                 continue;
             }
@@ -374,10 +405,10 @@ class SqlTranslator
                 continue;
             }
             if ($item instanceof E\GroupKey) {
-                $plan[$key] = ['k']; // the key of the group is the first column
+                $plan[$key] = ['k', $item->name];
                 continue;
             }
-            $plan[$key] = ['c', $firstColumn + \count($columns), $this->read($item)];
+            $plan[$key] = ['c', \count($columns), $this->read($item)];
             $columns[] = $this->expression($item);
         }
 

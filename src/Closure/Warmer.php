@@ -105,7 +105,7 @@ final readonly class Warmer
     }
 
     /**
-     * The query closures of a file by position, with their purpose and entity, and for the ones after a groupBy(), its closures.
+     * The query closures of a file by position, with their purpose and entity, and for the result of a groupBy() and the ones after it, its closures.
      *
      * @return iterable<int, array{LambdaSource, 'where'|'order'|'select'|'include'|'update'|'group', class-string, array{LambdaSource, LambdaSource}|null, bool}>
      */
@@ -152,7 +152,7 @@ final readonly class Warmer
                 types: array_map(static fn (Node\Param $param) => LambdaParser::type($param) ?? '', array_values($closure->params)),
             );
 
-            yield $lambda->getStartFilePos() => [$source($lambda), $purpose, $class, 'group' === $purpose || 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])], 'select' === $purpose && 'select' !== $operator];
+            yield $lambda->getStartFilePos() => [$source($lambda), $purpose, $class, 2 !== \count($grouping) ? null : [$source($grouping[0]), $source($grouping[1])], 'select' === $purpose && !\in_array($operator, ['select', 'groupBy'], true)];
         }
     }
 

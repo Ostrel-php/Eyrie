@@ -398,12 +398,14 @@ final class Query implements \IteratorAggregate
      * Groups the rows by a key, and turns each group into a result with the native PHP functions:
      * `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
      * `groupBy(fn(Order $o) => $o->user->id, fn(int $user, array $orders) => ['user' => $user, 'total' => array_sum(array_column($orders, 'amount'))])`.
+     * An array groups by several values: `groupBy(fn(Order $o) => [$o->status, $o->country], fn(array $key, array $orders) => ...)`,
+     * where `$key[0]` is the status.
      * What follows applies to the groups: see Groups.
      *
      * @template K
      * @template S
      *
-     * @param \Closure(E): K                    $key    receives the entity, returns the key of its group: a value or an array
+     * @param \Closure(E): K                    $key    receives the entity, returns the key of its group: a value, or an array of values
      * @param \Closure(K, non-empty-list<E>): S $result receives the key and the rows of a group, which always has rows
      *
      * @return Groups<S>
@@ -920,9 +922,9 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * `SELECT key, aggregates ... GROUP BY 1`, without order.
+     * `SELECT key, aggregates ... GROUP BY 1`, without order. The key comes first, and has several columns when it is an array.
      *
-     * @return array{string, list<mixed>, Plan, list<mixed>, ?string} SQL, parameters, plan of the results, captured values, type of the key
+     * @return array{string, list<mixed>, Plan, list<mixed>, int} SQL, parameters, plan of the results, captured values, number of columns of the key
      */
     private function grouped(\Closure $key, \Closure $result): array
     {
@@ -931,9 +933,10 @@ final class Query implements \IteratorAggregate
         [$artifact, $values] = $this->db->compile($key, 'select', $this->class);
         $this->reach($artifact);
         $this->db->renderer->render($artifact['parts'], $values, $select, $params);
-        $keyType = LambdaCompiler::valueType($artifact);
+        $keys = $artifact['plan'] ?? throw new LogicException('A projection has a plan');
         $joins = array_fill_keys($artifact['joins'], true);
         [$artifact, $slots] = $this->db->compile($result, 'group', $this->class);
+        $plan = SqlTranslator::grouped($artifact['plan'] ?? throw new LogicException('A projection has a plan'), $keys);
         $this->reach($artifact);
         if ([] !== $artifact['parts']) {
             $select .= ', ';
@@ -942,11 +945,11 @@ final class Query implements \IteratorAggregate
         $c = $this->clauses($joins + array_fill_keys($artifact['joins'], true));
 
         return [
-            'SELECT '.$select.' FROM '.$this->source(Metadata::for($this->class)).$this->tail($c).' GROUP BY 1',
+            'SELECT '.$select.' FROM '.$this->source(Metadata::for($this->class)).$this->tail($c).' GROUP BY '.implode(', ', range(1, \count($keys['args']))),
             [...$params, ...$c['params']],
-            $artifact['plan'] ?? throw new LogicException('A projection has a plan'),
+            $plan,
             $slots,
-            $keyType,
+            \count($keys['args']),
         ];
     }
 

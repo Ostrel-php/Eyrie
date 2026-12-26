@@ -239,19 +239,17 @@ final class Hydrator
      * @param iterable<list<int|float|string|bool|null>> $rows
      * @param Plan                                       $plan
      * @param list<mixed>                                $slots
-     * @param ?string                                    $keyType PHP type of the key of a group
      *
      * @return list<mixed>
      */
-    public static function project(iterable $rows, array $plan, array $slots, Dialect $dialect, ?string $keyType = null): array
+    public static function project(iterable $rows, array $plan, array $slots, Dialect $dialect): array
     {
         $out = [];
         foreach ($rows as $row) {
             $values = [];
             foreach ($plan['args'] as $key => $arg) {
                 if ('k' === $arg[0]) {
-                    $values[$key] = null === $keyType ? $row[0] : Converter::fromDb($row[0], $keyType);
-                    continue;
+                    throw new LogicException('The key of a group is a column of its plan');
                 }
                 if ('v' === $arg[0]) {
                     $values[$key] = $slots[$arg[1]];

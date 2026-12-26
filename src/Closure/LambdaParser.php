@@ -360,6 +360,11 @@ final class LambdaParser
             return $this->local($e);
         }
 
+        if ($e instanceof Expr\ArrayDimFetch && $e->var instanceof Expr\Variable && null !== $this->group && $e->var->name === $this->group['key']) {
+            return $e->dim instanceof Node\Scalar\String_ || $e->dim instanceof Node\Scalar\Int_
+                ? new Expression\GroupKey($e->dim->value)
+                : throw $this->untranslatable('The values of the key of a group are read by a literal', $e);
+        }
         if ($e instanceof Expr\Variable && null !== $this->group && \in_array($e->name, $this->group, true)) {
             return $e->name === $this->group['key']
                 ? new Expression\GroupKey()

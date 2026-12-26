@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [Unreleased]
 
+### Added
+
+- `groupBy()` on several values: the key closure returns an array, such as `['status' => $o->status, 'country' => $o->country]`, and the result closure reads `$key['status']` (ADR 0037).
+
 ## [1.1.0] - 2026-12-26
 
 ### Added

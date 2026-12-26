@@ -252,7 +252,9 @@ See [ADR 0033](adr/0033-entities-from-raw-sql.md), [ADR 0034](adr/0034-upsert-an
 
 ## Version 1.2.0: porting from Doctrine
 
-See [ADR 0036](adr/0036-porting-from-doctrine.md):
+- [x] `groupBy()` on several values ([ADR 0037](adr/0037-groups-of-several-values.md))
+
+The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 
 - [ ] The queries: `createQueryBuilder()` and `createQuery()` converted to closures
 - [ ] The repositories, with a trait for `find()`, `findBy()` and `findOneBy()`, and the injected entity managers
