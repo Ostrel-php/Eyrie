@@ -62,6 +62,25 @@ to the database before a method that runs the query, such as toList().
 
 **Throws** `LogicException`: when a function is given on another database than PostgreSQL
 
+### fromSql()
+
+```php
+public function fromSql(string $class, string $sql, array $params = []): \Eyrie\Query
+```
+
+Starts a query on the rows of a SELECT, for what has no closure, such as a recursive query or a window function:
+`$db->fromSql(Category::class, 'WITH RECURSIVE tree AS (...) SELECT * FROM tree', [$id])->where(...)->toList()`.
+Every operator applies, and so do the tenant, the soft delete and the filters, on the rows that the SQL returns. Its
+ORDER BY is not kept: use orderBy().
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$class` | `class-string<T>` |  | the entity whose columns the SQL returns, by their names |
+| `$sql` | `string` |  | a SELECT, with `?` for each parameter |
+| `$params` | `list<mixed>` | `[]` | the values of the parameters, converted as for fetchAll() |
+
+**Returns** `Query<T, T>`
+
 ### filtered()
 
 ```php
@@ -171,14 +190,14 @@ public function upsert(\Closure $key, object ...$entities): void
 Inserts the entities, or updates the row that has the same key: `upsert(fn(Product $p) => $p->sku, ...$products)`.
 The key is the primary key or a #[Unique] of their class. Every column that insert() would write is updated, except the
 key and the primary key. Each entity gets the primary key and the computed values of its row. The entities are written
-in a transaction.
+in a transaction. With a #[SoftDelete], the row that has the key is restored when it was deleted.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$key` | `\Closure(T): mixed` |  | the property of the key, or an array of them for a composite key |
 | `...$entities` | `T` |  | entities of a single class |
 
-**Throws** `LogicException`: when the key is not a unique key of the class, or when the class has a #[Version] or a #[SoftDelete]; with a #[Tenant], when the key does not contain it; on MySQL and MariaDB, when the class has another unique key
+**Throws** `LogicException`: when the key is not a unique key of the class, or when the class has a #[Version]; with a #[Tenant], when the key does not contain it; on MySQL and MariaDB, when the class has another unique key
 
 **Throws** `InvalidArgumentException`: when the entities are not of the same class, or two of them have the same key
 
@@ -199,7 +218,7 @@ The rules of upsert() apply.
 | `$key` | `\Closure(T): mixed` |  | the property of the key, or an array of them for a composite key |
 | `...$entities` | `T` |  | entities of a single class |
 
-**Throws** `LogicException`: as upsert()
+**Throws** `LogicException`: as upsert(), and when the class has a #[SoftDelete], unless the #[Unique] of the key leaves the deleted rows out
 
 **Throws** `InvalidArgumentException`: as upsert()
 

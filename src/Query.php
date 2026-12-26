@@ -80,7 +80,8 @@ final class Query implements \IteratorAggregate
      *
      * @param class-string<E> $class
      * @param string|null     $function  read instead of the table: see Database::from()
-     * @param list<mixed>     $arguments
+     * @param list<mixed>     $arguments of the function, or parameters of the SQL
+     * @param string|null     $sql       read instead of the table: see Database::fromSql()
      *
      * @internal
      */
@@ -89,6 +90,7 @@ final class Query implements \IteratorAggregate
         private readonly string $class,
         private readonly ?string $function = null,
         private readonly array $arguments = [],
+        private readonly ?string $sql = null,
     ) {
     }
 
@@ -340,6 +342,9 @@ final class Query implements \IteratorAggregate
         $method = $share ? 'forShare' : 'forUpdate';
         if ($skipLocked && $noWait) {
             throw new LogicException("$method() takes skipLocked or noWait, not both");
+        }
+        if (null !== $this->sql) {
+            throw new LogicException("$method() cannot lock the rows of fromSql(): lock them in the SQL, or query the entity by their primary keys");
         }
         $q = clone $this;
         $q->lock = $this->db->dialect->lock($share, $skipLocked, $noWait);
@@ -874,7 +879,7 @@ final class Query implements \IteratorAggregate
         $meta = Metadata::for($this->class);
         $table = '"'.$meta->table.'" AS t0';
         $c = $this->clauses();
-        if (null === $this->function && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset && !$this->db->dialect->refusesItself($c['where'], $meta->table)) {
+        if (null === $this->function && null === $this->sql && [] === $c['joins'] && '' === $c['order'] && null === $this->limit && 0 === $this->offset && !$this->db->dialect->refusesItself($c['where'], $meta->table)) {
             return [$table, $c['where'], $c['params']];
         }
         $key = implode(', ', SqlTranslator::names('t0', $meta->keyColumns()));
@@ -945,10 +950,14 @@ final class Query implements \IteratorAggregate
         ];
     }
 
-    /** The table, or the function that returns its rows: its arguments come first in the parameters of clauses(). */
+    /** The table, or the SQL or the function that returns its rows: its parameters come first in the ones of clauses(). */
     private function source(Metadata $meta): string
     {
-        return null === $this->function ? "\"{$meta->table}\" t0" : Database::identifier($this->function).'('.implode(', ', array_fill(0, \count($this->arguments), '?')).') t0';
+        return match (true) {
+            null !== $this->sql => "(\n{$this->sql}\n) t0", // on its own lines: it may end with a comment
+            null !== $this->function => Database::identifier($this->function).'('.implode(', ', array_fill(0, \count($this->arguments), '?')).') t0',
+            default => "\"{$meta->table}\" t0",
+        };
     }
 
     /**
@@ -1009,7 +1018,13 @@ final class Query implements \IteratorAggregate
             $where .= '' === $where ? ' WHERE '.substr($joinsWhere, \strlen(' AND ')) : $joinsWhere;
         }
 
-        return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...array_map($this->db->dialect->value(...), $this->arguments), ...$joinParams, ...$whereParams, ...$joinsWhereParams, ...$orderParams]];
+        return ['joins' => $joins, 'from' => $from, 'where' => $where, 'order' => $order, 'params' => [...$this->arguments(), ...$joinParams, ...$whereParams, ...$joinsWhereParams, ...$orderParams]];
+    }
+
+    /** @return list<mixed> the parameters of a function, or of raw SQL: fetchAll() refuses an array too */
+    private function arguments(): array
+    {
+        return array_map(fn (mixed $value) => null !== $this->sql && \is_array($value) ? $value : $this->db->dialect->value($value), $this->arguments);
     }
 
     /**

@@ -58,10 +58,10 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | Conditions on collections | **Yes**: `array_any`, `array_all`, `count()` on relations | **Yes**: `EXISTS`, `MEMBER OF`, `SIZE`, `IS EMPTY` |
 | Subqueries | **Yes**: In conditions: `any()`, aggregates, `IN (SELECT ...)` | **Yes**: In `WHERE`, `HAVING`, `SELECT`; not in `FROM` |
 | Joins without a relation | **No**: Correlated subqueries only | **Yes**: Entity joins with `ON` |
-| UNION, CTE, window functions | **No** | **With limits**: Not in DQL; `UNION` and CTE in the DBAL QueryBuilder |
+| UNION, CTE, window functions | **With limits**: In the SQL of `fromSql()`, which returns entities | **With limits**: Not in DQL; `UNION` and CTE in the DBAL QueryBuilder |
 | Filters and sorting by path | **Yes**: `wherePath()`, `orderByPath()`, checked against the mapping | **Yes**: QueryBuilder strings |
 | Show the SQL | **Yes**: `toSql()` | **Yes**: `getSQL()` |
-| Raw SQL | **With limits**: `fetchAll()`, `iterate()`, `execute()`: rows, parameters converted as in queries, no entity hydration | **Yes**: `NativeQuery` with `ResultSetMapping` hydrates entities; DBAL connection |
+| Raw SQL | **Yes**: `fromSql()`: a query on entities, filtered as the others; `fetchAll()`, `iterate()`, `execute()`: rows | **Yes**: `NativeQuery` with `ResultSetMapping` hydrates entities; DBAL connection |
 | Hydration modes | **With limits**: Entities, DTOs, scalars or arrays, chosen by `select()` | **Yes**: Object, array, scalar, single scalar, scalar column, custom hydrators |
 
 ### Reading
@@ -159,8 +159,8 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | Partial indexes | **Yes**: PostgreSQL and SQLite | **With limits**: PostgreSQL only |
 | Expression indexes, index methods | **Yes**: Expressions on PostgreSQL and MySQL; `using` on PostgreSQL | **Not checked** |
 | Index for soft delete and tenants | **Yes**: `(tenant, deleted_at)` added by the migrations | **No** |
-| Check constraints | **No** | **No**: Raw SQL in a migration |
-| Column comments | **No** | **Yes**: Per platform |
+| Check constraints | **Yes**: `#[Check]`, created and dropped by the migrations | **No**: Raw SQL in a migration |
+| Column comments | **Yes**: `comment:` on the columns and the table | **Yes**: Per platform |
 | Charset and collation per column | **With limits**: Through the SQL type | **Yes** |
 | Database schemas (namespaces) | **No** | **With limits**: PostgreSQL and SQL Server |
 
@@ -173,7 +173,7 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | MariaDB | **Yes**: 10.11 to 12.x | **Yes**: 10.4.3 and later |
 | SQLite | **Yes**: 3.40 and later, STRICT tables; no stored code | **Yes**: 3.37.2 and later |
 | SQL Server, Oracle, Db2 | **No** | **Yes** |
-| MongoDB | **Planned**: Document mapper planned for 1.1 (ADR 0025) | **Extension**: Doctrine MongoDB ODM, a separate project |
+| MongoDB | **Planned**: Document mapper planned for 1.2 (ADR 0025) | **Extension**: Doctrine MongoDB ODM, a separate project |
 
 ### Runtimes and tooling
 

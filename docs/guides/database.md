@@ -157,7 +157,8 @@ $count = $db->execute('UPDATE users SET status = ? WHERE id = ?', ['disabled', 7
 - A parameter is an `int`, a `float`, a `bool`, a `string`, `null`, or an object converted as in the queries: a date is written in the format that Eyrie stores (with its time zone on PostgreSQL, in UTC on MySQL, MariaDB and SQLite), an enum gives its value, a value object its stored value, and an object with `__toString()` its text. For a column of type `DATE`, give `$date->format('Y-m-d')`. An array throws an `Eyrie\Exception\InvalidArgumentException` (`A value of type array cannot be sent to the database`): give its values one by one, or encode it with `json_encode()`.
 - `iterate()` does not copy the rows into a PHP array, but PostgreSQL sends the whole result to PDO before the first row, and so does MySQL. For a large result, a [`foreach` on a query](queries.md#reading-many-rows) reads it by batches instead.
 - MySQL and MariaDB count the rows whose values changed, not the rows found, unless the connection was opened with `\Pdo\Mysql::ATTR_FOUND_ROWS`, as the Symfony and Laravel bridges do (see [MySQL](mysql.md)).
-- Raw SQL is not changed by Eyrie: the [filters](queries.md#filters-for-every-query), the [tenants and the soft delete](soft-delete-and-tenants.md) are **not** applied. Add their conditions yourself.
+- To get entities, use [`fromSql()`](queries.md#entities-from-raw-sql): the tenant, the soft delete and the filters apply to its rows.
+- The SQL of these methods is not changed by Eyrie: the [filters](queries.md#filters-for-every-query), the [tenants and the soft delete](soft-delete-and-tenants.md) are **not** applied. Add their conditions yourself.
 - The statements are given to the [query logger](#logging-the-statements), and run in the current transaction: wrap several of them in [`$db->transaction()`](writes.md#transactions) to make them atomic.
 - A statement refused by the database throws the `\PDOException` of PDO.
 

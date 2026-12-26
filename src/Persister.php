@@ -78,16 +78,24 @@ final readonly class Persister
         if (null !== $meta->version) {
             throw new LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
         }
-        if (null !== $meta->softDelete) {
-            throw new LogicException("{$meta->class} has a #[SoftDelete]: an upsert would match a deleted row, which no query returns. Use insert() and update(), or restore()");
-        }
         $unique = $this->uniqueKey($meta, $paths, $entities);
+        $where = $unique['where'] ?? '';
+        $isVisible = null !== $meta->softDelete && 1 === preg_match('/\b'.$meta->softDeleteColumn().'\b"?\s+IS\s+NULL\b/i', $where) && 1 !== preg_match('/\bOR\b|\bNOT\s*\(/i', $where);
+        if (!$update && null !== $meta->softDelete && !$isVisible) {
+            throw new LogicException("{$meta->class} has a #[SoftDelete]: insertMissing() would leave a deleted row that has the key, which no query returns. Use upsert(), which restores it, or a #[Unique] with where: '{$meta->softDeleteColumn()} IS NULL'");
+        }
         $seen = [];
         foreach ($this->sort($entities) as $group) {
             $batch = $columns = [];
             foreach ($group as $entity) {
                 $this->checkTenant($entity, $meta);
+                if (null !== $meta->softDelete && !\array_key_exists($meta->softDelete, Hydrator::values($entity))) {
+                    Hydrator::assign($entity, $meta->softDelete, null); // written, to restore a deleted row
+                }
                 $row = $this->row($entity, $meta);
+                if ($isVisible && null !== $row[$meta->softDeleteColumn()]) {
+                    throw new LogicException("A deleted {$meta->class} is given to an upsert whose key leaves the deleted rows out: it would be inserted each time, next to the visible row. Use update() or delete()");
+                }
                 $key = self::uniqueValue($row, $unique['columns'], $meta);
                 if (isset($seen[$key])) {
                     throw new InvalidArgumentException(\sprintf('Two entities of %s have the same key %s: give each row once', $meta->class, $key));

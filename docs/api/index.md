@@ -16,7 +16,7 @@ The public API of Eyrie is what these pages describe: the compatibility promise 
 | [Tracker](tracker.md) | `Tracker` |
 | [Filters and logging](extension.md) | `Filter`, `QueryLogger` |
 | [Migrations](migrations.md) | `Migrations` |
-| [Mapping attributes](mapping.md) | `Entity`, `Column`, `PrimaryKey`, `Generated`, `NotMapped`, `Version`, `SoftDelete`, `Tenant`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `ValueObject`, `Trigger`, `SqlFunction` |
+| [Mapping attributes](mapping.md) | `Entity`, `Column`, `PrimaryKey`, `Generated`, `NotMapped`, `Version`, `SoftDelete`, `Tenant`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Check`, `ValueObject`, `Trigger`, `SqlFunction` |
 | [Exceptions](exceptions.md) | `EyrieException`, `LogicException`, `InvalidArgumentException`, `RuntimeException`, `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `LockNotAvailableException`, `TransactionCancelledException`, `InvalidCursorException`, `MigrationException` |
 | [Bridges](bridges.md) | `ConnectionFactory`, `QueryPaginator`, `QueryFilter`, `GenerateMigrationCommand`, `RunMigrationsCommand`, `MigrationStatusCommand`, `CheckSchemaCommand`, `MapEntity`, `UniqueEntity`, `Symfony: EntityUserProvider`, `Laravel: EntityUserProvider`, `Laravel: Unique`, `Exists` |
 

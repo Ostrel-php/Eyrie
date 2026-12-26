@@ -13,6 +13,7 @@ namespace Eyrie\Tests;
 use Eyrie\Database;
 use Eyrie\Exception\EyrieException;
 use Eyrie\Exception\StaleEntityException;
+use Eyrie\Tests\Fixtures\AccountsPartial\Voucher;
 use Eyrie\Tests\Fixtures\Filters\Only;
 use Eyrie\Tests\Fixtures\Native\Article;
 use Eyrie\Tests\Fixtures\Native\Comment;
@@ -213,10 +214,64 @@ final class NativeFilterIntegrationTest extends TestCase
         self::assertSame(2, $this->shopA->from(Article::class)->count());
     }
 
-    public function testAnUpsertOfASoftDeletedEntityIsRefused(): void
+    public function testAnUpsertRestoresTheDeletedRowOfItsKey(): void
+    {
+        $old = $this->shopA->from(Article::class)->where(static fn (Article $a) => 'old' === $a->slug)->first() ?? self::fail();
+        $this->shopA->softDelete($old);
+
+        $again = new Article('old', 'Restored');
+        $this->shopA->upsert(static fn (Article $a) => [$a->shop, $a->slug], $again, new Article('new'));
+
+        self::assertSame($old->id, $again->id);
+        self::assertNull($again->deletedAt);
+        self::assertSame(['Restored'], $this->shopA->from(Article::class)->where(static fn (Article $a) => 'old' === $a->slug)->select(static fn (Article $a) => $a->title)->toList());
+        self::assertSame(3, $this->shopA->from(Article::class)->withDeleted()->count());
+
+        $deleted = new Article('old');
+        $deleted->deletedAt = new \DateTimeImmutable('2026-01-01');
+        $this->shopA->upsert(static fn (Article $a) => [$a->shop, $a->slug], $deleted);
+        self::assertSame(1, $this->shopA->from(Article::class)->onlyDeleted()->count(), 'the state of the entity is written');
+    }
+
+    public function testAKeyThatLeavesTheDeletedRowsOut(): void
+    {
+        if (self::isMysql()) {
+            self::markTestSkipped('MySQL and MariaDB have no partial index');
+        }
+        self::tables($this->database, __DIR__.'/Fixtures/AccountsPartial');
+        $this->database->insert($deleted = new Voucher('v'));
+        $this->database->softDelete($deleted);
+
+        $this->database->insertMissing(static fn (Voucher $v) => $v->code, $first = new Voucher('v'));
+        $this->database->insertMissing(static fn (Voucher $v) => $v->code, $same = new Voucher('v'));
+        $this->database->upsert(static fn (Voucher $v) => $v->code, $updated = new Voucher('v'));
+
+        self::assertNotSame($deleted->id, $first->id);
+        self::assertSame([$first->id, $first->id], [$same->id, $updated->id]);
+        self::assertSame(1, $this->database->from(Voucher::class)->onlyDeleted()->count());
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('A deleted '.Voucher::class.' is given to an upsert whose key leaves the deleted rows out');
+        $this->database->upsert(static fn (Voucher $v) => $v->code, $deleted);
+    }
+
+    public function testRawSqlHasTheConditionsOfTheTenantAndOfTheSoftDelete(): void
+    {
+        $sql = 'SELECT * FROM native_articles WHERE slug <> ?';
+        self::assertSame(2, $this->shopA->fromSql(Article::class, $sql, ['x'])->count());
+        self::assertSame(4, $this->database->allTenants()->fromSql(Article::class, $sql, ['x'])->count());
+        $this->shopA->softDelete($this->shopA->fromSql(Article::class, $sql, ['news'])->first() ?? self::fail());
+        self::assertSame(['news'], $this->shopA->fromSql(Article::class, $sql, ['x'])->select(static fn (Article $a) => $a->slug)->toList());
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage(Article::class.' has a #[Tenant]: choose it with forTenant()');
+        $this->database->fromSql(Article::class, $sql, ['x'])->count();
+    }
+
+    public function testInsertMissingRefusesASoftDeletedEntity(): void
     {
         $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(Article::class.' has a #[SoftDelete]: an upsert would match a deleted row');
+        $this->expectExceptionMessage(Article::class.' has a #[SoftDelete]: insertMissing() would leave a deleted row');
         $this->shopA->insertMissing(static fn (Article $a) => [$a->shop, $a->slug], new Article('old'));
     }
 
