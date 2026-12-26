@@ -19,7 +19,8 @@ use PhpParser\Node\Expr;
  */
 final readonly class Parameter
 {
-    public function __construct(public Expr $value, public ParameterType $type = ParameterType::Unknown, public bool $isNullable = true)
+    /** @param bool $findsNull whether null finds the rows without a value, as in findBy(), and unlike SQL */
+    public function __construct(public Expr $value, public ParameterType $type = ParameterType::Unknown, public bool $isNullable = true, public bool $findsNull = false)
     {
     }
 }

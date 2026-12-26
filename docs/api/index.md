@@ -12,7 +12,8 @@ The public API of Eyrie is what these pages describe: the compatibility promise 
 | [Database](database.md) | `Database` |
 | [Query](query.md) | `Query` |
 | [Groups](groups.md) | `Groups` |
-| [Page](page.md) | `Page` |
+| [Page](page.md) | `Page`, `Results` |
+| [FindsEntities](finds-entities.md) | `FindsEntities` |
 | [Tracker](tracker.md) | `Tracker` |
 | [Filters and logging](extension.md) | `Filter`, `QueryLogger` |
 | [Migrations](migrations.md) | `Migrations` |

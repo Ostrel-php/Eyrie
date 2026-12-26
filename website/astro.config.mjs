@@ -54,7 +54,7 @@ export default defineConfig({
                 {
                     label: 'API reference',
                     translations: { fr: 'Référence de l’API', es: 'Referencia de la API', it: 'Riferimento API', de: 'API-Referenz', 'pt-BR': 'Referência da API' },
-                    items: ['api', 'api/database', 'api/query', 'api/groups', 'api/page', 'api/tracker', 'api/extension', 'api/migrations', 'api/mapping', 'api/exceptions', 'api/bridges'],
+                    items: ['api', 'api/database', 'api/query', 'api/groups', 'api/page', 'api/finds-entities', 'api/tracker', 'api/extension', 'api/migrations', 'api/mapping', 'api/exceptions', 'api/bridges'],
                 },
                 {
                     label: 'Integrations',

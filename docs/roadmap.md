@@ -256,8 +256,8 @@ See [ADR 0033](adr/0033-entities-from-raw-sql.md), [ADR 0034](adr/0034-upsert-an
 
 The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 
-- [ ] The queries: `createQueryBuilder()` and `createQuery()` converted to closures
-- [ ] The repositories, with a trait for `find()`, `findBy()` and `findOneBy()`, and the injected entity managers
+- [x] The queries: `createQueryBuilder()` and `createQuery()` converted to closures
+- [x] The repositories, with a trait for `find()`, `findBy()` and `findOneBy()`, and the injected entity managers
 - [ ] The analysis of the project, and the conversion of `flush()`
 - [ ] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
 - [ ] The collections, the report and the guide

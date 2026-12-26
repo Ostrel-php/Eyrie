@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 ### Added
 
 - `groupBy()` on several values: the key closure returns an array, such as `['status' => $o->status, 'country' => $o->country]`, and the result closure reads `$key['status']` (ADR 0037).
+- `FindsEntities`: a trait that gives `find()`, `findAll()`, `findBy()`, `findOneBy()` and `count()` to a repository, as the ones of Doctrine (ADR 0036).
+- `Results`: a page of results by number, with the total given by `count()`.
 
 ## [1.1.0] - 2026-12-26
 

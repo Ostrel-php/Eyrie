@@ -40,7 +40,7 @@ use Eyrie\Sql\SqlTranslator;
  * @phpstan-import-type Parts from SqlTranslator
  * @phpstan-import-type Artifact from LambdaCompiler
  * @phpstan-import-type Purpose from LambdaCompiler
- * @phpstan-import-type Results from LambdaCompiler
+ * @phpstan-import-type Results from LambdaCompiler as GroupResults
  */
 final class Database
 {
@@ -358,10 +358,10 @@ final class Database
     /**
      * Translates a closure of a query of this database: see LambdaCompiler::compile().
      *
-     * @param Purpose      $purpose
-     * @param class-string $class
-     * @param Results|null $results
-     * @param array<mixed> $siblings
+     * @param Purpose           $purpose
+     * @param class-string      $class
+     * @param GroupResults|null $results
+     * @param array<mixed>      $siblings
      *
      * @return array{0: Artifact, 1: list<mixed>}
      *

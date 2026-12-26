@@ -437,7 +437,9 @@ final class Expressions
     private function guard(Expr $comparison, string $operator, array $sides): Expr
     {
         $nullable = array_values(array_filter($sides, fn (array $side) => $this->isNullable($side[0])));
-        if ('=' === $operator) {
+        if (array_any($sides, fn (array $side) => $side[0] instanceof AST\InputParameter && $this->context->parameter($side[0]->name)->findsNull)) {
+            $nullable = [];
+        } elseif ('=' === $operator) {
             // one side is enough, preferably the one that PHP knows before the query
             usort($nullable, static fn (array $a, array $b) => ($b[0] instanceof AST\InputParameter) <=> ($a[0] instanceof AST\InputParameter));
             $nullable = 2 === \count($nullable) ? [$nullable[0]] : [];

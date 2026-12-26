@@ -37,9 +37,9 @@ One more rule for the repositories, one for the queries.
 - **For:** the smallest addition, and one tool that the developer knows.
 - **Against:** a rule of Rector sees one file at a time. `flush()` and lazy loading would be left to the developer, and they are the longest part of the work and the easiest to get wrong.
 
-### B. An analysis of the project, then Rector rules that read it (chosen)
+### B. An analysis of the project, then a conversion that reads it (chosen)
 
-- **For:** the rules know what each `flush()` writes, and what is read from the result of each query.
+- **For:** the conversion knows what each `flush()` writes, and what is read from the result of each query.
 - **Against:** two steps, and an analysis to write and maintain.
 
 ### C. A layer that imitates the `EntityManager` on top of Eyrie
@@ -59,7 +59,9 @@ vendor/bin/eyrie-port convert   # changes the files
 vendor/bin/eyrie-port report    # lists what is left to do, by file and line
 ```
 
-`analyse` writes the facts of the project to a file that the rules read. All of them are read before the first change, so the entities and the queries are converted in one run, in any order.
+All the facts of the project are read before the first change, so the entities and the queries are converted in one run.
+
+**Changed during the implementation:** the first version of this decision had Rector rules for the whole application, reading a file of facts. Only the entities are converted by Rector. The rest of the application is changed by one program, with the types of the expressions given by PHPStan and [php-parser][php-parser], which keeps the code that does not change as it was. A query built in several methods, or a `flush()` and the entity that it writes, are changed in several files at once, and a rule of Rector changes one file at a time.
 
 `convert` refuses a Git working tree with changes that are not committed: `git diff` is how the result is reviewed.
 
@@ -149,7 +151,8 @@ final class ArticleRepository
 
 - **The trait is added only to the repositories whose inherited methods are used.** The magic `findOneBySlug($slug)` becomes `findOneBy(['slug' => $slug])`.
 - **An injected `EntityManagerInterface` or `ManagerRegistry`** is replaced by the `Database` when all its uses in the class are converted. Otherwise, the class keeps both.
-- **`$em->getRepository(Article::class)`** becomes a query on `$db->from(Article::class)`, or the repository when the class already receives it.
+- **`$em->getRepository(Article::class)->findBy(...)`** becomes a query on `$db->from(Article::class)`.
+- **`new Paginator($query)`** becomes `new Eyrie\Results($query, $offset, $limit)`: `count()` and `foreach` do the same as before.
 
 ### `flush()`
 
@@ -220,4 +223,5 @@ Each step can be used without the next ones.
 [collectors]: https://phpstan.org/developing-extensions/collectors
 [demo]: https://github.com/symfony/demo
 [middleware]: https://www.doctrine-project.org/projects/doctrine-dbal/en/current/reference/architecture.html#middlewares
+[php-parser]: https://github.com/nikic/PHP-Parser/blob/master/doc/component/Pretty_printing.markdown#formatting-preserving-pretty-printing
 [twig]: https://twig.symfony.com/doc/3.x/internals.html
