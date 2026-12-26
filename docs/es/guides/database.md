@@ -1,7 +1,7 @@
 ---
 title: Funciones y triggers
 description: Mantén las funciones, los procedimientos y los triggers de PostgreSQL junto con el código, úsalos desde las entidades y las consultas, y ejecuta SQL directo.
-source_blob: 1b9c6058fbbe
+source_blob: 203b966a84e4
 ---
 
 Algunas reglas es mejor que las mantenga la base de datos, como un total que debe seguir siendo correcto sea quien sea quien escriba la fila. Eyrie guarda su SQL en tu proyecto, sigue sus cambios en las migraciones, y permite que las entidades y las closures las usen.
@@ -158,7 +158,8 @@ $count = $db->execute('UPDATE users SET status = ? WHERE id = ?', ['disabled', 7
 - Un parámetro es un `int`, un `float`, un `bool`, un `string`, `null`, o un objeto convertido como en las consultas: una fecha se escribe en el formato que almacena Eyrie (con su zona horaria en PostgreSQL, en UTC en MySQL, MariaDB y SQLite), un enum da su valor, un objeto de valor su valor almacenado, y un objeto con `__toString()` su texto. Para una columna de tipo `DATE`, indica `$date->format('Y-m-d')`. Un array lanza una `Eyrie\Exception\InvalidArgumentException` (`A value of type array cannot be sent to the database`): indica sus valores uno a uno, o codifícalo con `json_encode()`.
 - `iterate()` no copia las filas en un array PHP, pero PostgreSQL envía el resultado entero a PDO antes de la primera fila, y MySQL también. Para un resultado grande, un [`foreach` sobre una consulta](queries.md#leer-muchas-filas) lo lee por lotes en su lugar.
 - MySQL y MariaDB cuentan las filas cuyos valores han cambiado, no las filas encontradas, salvo que la conexión se haya abierto con `\Pdo\Mysql::ATTR_FOUND_ROWS`, como hacen los bridges de Symfony y Laravel (consulta [MySQL](mysql.md)).
-- Eyrie no modifica el SQL directo: los [filtros](queries.md#filtros-para-todas-las-consultas), los [tenants y el soft delete](soft-delete-and-tenants.md) **no** se aplican. Añade sus condiciones tú mismo.
+- Para obtener entidades, usa [`fromSql()`](queries.md#entidades-a-partir-de-sql-en-bruto): el tenant, el borrado lógico y los filtros se aplican a sus filas.
+- Eyrie no cambia el SQL de estos métodos: los [filtros](queries.md#filtros-para-todas-las-consultas), los [tenants y el borrado lógico](soft-delete-and-tenants.md) **no** se aplican. Añade sus condiciones tú mismo.
 - Las sentencias se pasan al [logger de consultas](#registrar-las-sentencias) y se ejecutan en la transacción actual: envuelve varias en [`$db->transaction()`](writes.md#transacciones) para que sean atómicas.
 - Una sentencia rechazada por la base de datos lanza la `\PDOException` de PDO.
 

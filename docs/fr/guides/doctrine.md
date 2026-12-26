@@ -1,7 +1,7 @@
 ---
 title: Venir de Doctrine
 description: "Convertir les entités de Doctrine en entités d'Eyrie avec Rector, sur les mêmes tables."
-source_blob: 55ba13ffee5b
+source_blob: 50101a44d7a6
 ---
 
 Pour comparer les deux ORM avant de choisir, lisez [Eyrie face à Doctrine](eyrie-vs-doctrine.md).
@@ -57,7 +57,7 @@ Gardez `doctrine/orm` installé pendant son exécution, et convertissez en même
 - **Colonnes :** elles conservent leurs noms et leurs types. Une colonne sans `name` explicite reçoit le nom que Doctrine lui donne avec sa [stratégie de nommage][naming] `underscore`, que la recette Symfony de Doctrine définit : `createdAt` est stockée dans `created_at`, et la classe `BlogPost` dans la table `blog_post`. Eyrie nomme lui aussi par défaut les colonnes et les tables en snake case : ces noms n'ont donc besoin d'aucun attribut. Un `name` donné à `ORM\Column` ou `ORM\Table` est conservé.
 - **Visibilité :** une closure lit les propriétés, `private` devient donc `public private(set)`. Seule la classe peut encore les écrire.
 - **Null :** le type suit la colonne. Une propriété obligatoire qui commençait à `null` est désormais non initialisée tant qu'elle n'a pas de valeur.
-- **Collections :** elles deviennent des tableaux, y compris dans le constructeur.
+- **Collections :** elles deviennent des tableaux, dans le constructeur aussi. `#[ORM\OrderBy]` et `indexBy` deviennent les arguments [`orderBy:` et `indexBy:`](relations.md#collections-triées-et-indexées) de la relation.
 - **Autres propriétés :** Eyrie mappe chaque propriété. Celles que Doctrine ignorait portent `#[NotMapped]`.
 
 ## Ce qu'il reste à faire
@@ -69,7 +69,7 @@ Ce qui n'a pas d'équivalent conserve son attribut Doctrine, avec les arguments 
 | `cascade: ['persist']` | donnez chaque entité à [`insert()`](writes.md), qui les ordonne |
 | `cascade: ['remove']`, `orphanRemoval`, `onDelete` | les clés étrangères de la base de données conservent leur `ON DELETE` ; sinon, supprimez vous-même les entités |
 | `fetch` | [`include()`](relations.md#charger-les-relations), dans chaque requête |
-| `#[OrderBy]` | une collection est triée par clé primaire : triez le tableau, ou écrivez une requête |
+| `#[OrderBy]` sur une association, `indexBy` sur une association ou une colonne qui peut être nulle | la collection est triée par clé primaire : triez le tableau, ou écrivez une requête |
 | `repositoryClass` | une classe à vous, qui reçoit la `Database` |
 | `#[PrePersist]` et les autres callbacks | le constructeur, ou un [trigger](database.md) |
 | un générateur d'identifiants | `Uuid::v7()` dans le constructeur |

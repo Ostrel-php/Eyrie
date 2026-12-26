@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Eyrie in einer Symfony-Anwendung verwenden, mit dem Aufwärmen des Caches, einem Lint-Befehl und einem Profiler-Panel.
-source_blob: db2b1f348256
+source_blob: c257e3a165fc
 ---
 
 Eyrie liefert ein Symfony-Bundle für Symfony 8.2 und neuer mit.
@@ -51,6 +51,7 @@ Standardmäßig verbindet sich Eyrie mit der PostgreSQL-, [MySQL](mysql.md)-, Ma
 eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true: keeps the connection of each php-fpm process
+    request_database: Eyrie\Database             # die Datenbank der Controller-Argumente und von UniqueEntity
     paths: ['%kernel.project_dir%/src']          # the entities, and the queries to warm up and lint
     migrations: '%kernel.project_dir%/migrations' # directory of the SQL migrations
     ignored_tables: ['messenger_*']              # default: []
@@ -104,17 +105,138 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = $this->security->getUser();
-        if (!$user instanceof User) { // getUser() returns a UserInterface, or null when nobody is logged in
-            throw new \LogicException('No user of the application is logged in');
-        }
+        $user = $this->security->getUser(); // null, wenn niemand angemeldet ist
 
-        return $this->db->forTenant($user->tenant);
+        return $user instanceof User ? $this->db->forTenant($user->tenant) : $this->db;
     }
 }
 ```
 
+Ohne Benutzer ist dies die Datenbank ohne Mandanten: Die öffentlichen Seiten funktionieren, und eine Abfrage auf einer Entität mit einem `#[Tenant]` wirft eine Exception und gibt niemals die Zeilen aller Mandanten zurück. `$user->tenant` muss geladen sein: Der [Provider `eyrie`](#authentifizierung) lädt die mit `#[Tenant]` markierte Relation.
+
 `forTenant()` löst `Eyrie\Exception\InvalidArgumentException` aus, wenn das Objekt weder eine Entität noch ein als Ganzzahl oder Text gespeicherter Wert ist, etwa eine `Uuid` oder ein Backed Enum. Jeder Aufruf gibt eine neue Kopie zurück, die die Verbindung teilt: Im Worker-Modus geht nichts von einer Anfrage zur nächsten über.
+
+## Entitäten in Controllern
+
+Ein mit einer Entität typisiertes Controller-Argument erhält die, die die Route nennt. Ihr Primärschlüssel ist der Parameter der Route mit dem Namen des Arguments, oder `id`:
+
+```php
+use App\Entity\Post;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/posts/{id}')]
+public function show(Post $post): Response
+```
+
+Eine andere Eigenschaft wird in der Route vor dem Argument genannt, mit der [Syntax von Symfony][route-mapping]:
+
+```php
+#[Route('/blog/{slug:post}')]
+public function read(Post $post): Response
+```
+
+Das `#[MapEntity]` von Eyrie nennt einen anderen Parameter oder mehrere Eigenschaften:
+
+```php
+use Eyrie\Bridge\Symfony\Attribute\MapEntity;
+
+#[Route('/posts/{post_id}/comments/{id}')]
+public function comment(#[MapEntity(id: 'post_id')] Post $post, Comment $comment): Response
+
+#[Route('/shops/{shop}/posts/{slug}')]
+public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'slug'])] Post $post): Response
+```
+
+- Eine nicht gefundene Entität ergibt einen 404, dessen Text in der Entwicklung die `message:` von `#[MapEntity]` ist. Ein Argument, das null sein kann, `?Post $post`, erhält `null`.
+- Der Kommentar oben wird anhand seines eigenen Primärschlüssels gelesen: Nichts prüft, ob er zum Artikel gehört. Vergleiche beide im Controller, wenn es darauf ankommt.
+- Eine Entität, deren Primärschlüssel mehrere Spalten hat, braucht ein `mapping:`. Eine Relation, wie `shop` oben, wird durch den Primärschlüssel ihrer Entität angegeben.
+- Ein eigener Resolver für eine Entität kommt zuerst, wenn die Route nur eine `id` hat: Er hat standardmäßig die Priorität 0, der von Eyrie -10. Wenn die Route das Argument nennt, wie `{post}` oder `{slug:post}`, oder mit `#[MapEntity]`, kommt Eyrie zuerst, mit 110.
+- Die Relationen werden nicht geladen. Frage die Entität im Controller ab, wenn er [`include()`](relations.md#relationen-laden) braucht.
+- `#[MapEntity(disabled: true)]` überlässt das Argument den anderen Resolvern. Eine Klasse, die keine Entität von Eyrie ist, wird ihnen immer überlassen, etwa eine noch von Doctrine gemappte Entität.
+
+## Eindeutige Werte
+
+`#[UniqueEntity]` prüft während der [Validierung][validation], dass keine andere Entität denselben Wert hat. Es braucht `symfony/validator`:
+
+```php
+use Eyrie\Bridge\Symfony\Validator\UniqueEntity;
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Unique;
+
+#[Entity(table: 'users')]
+#[UniqueEntity(['email'], message: 'The address {{ value }} is already used.')]
+final class User
+{
+    public private(set) int $id;
+
+    #[Unique]
+    public string $email;
+}
+```
+
+Mehrere Eigenschaften sind gemeinsam eindeutig: `#[UniqueEntity(['shop', 'slug'], errorPath: 'slug')]`. Eine Entität mit einem `null` in einer davon ist gültig, außer mit `ignoreNull: false`. Eine aus der Datenbank gelesene Entität darf ihren eigenen Wert behalten: Sie wird an ihrem Primärschlüssel erkannt, den der Constraint aus diesem Grund nicht prüfen kann.
+
+Die Prüfung liest dieselben Zeilen wie der eindeutige Schlüssel der Datenbank:
+
+- die, die ein [Filter](queries.md#filter-für-jede-abfrage) verbirgt;
+- die mit einem [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete) gelöschten, es sei denn, das `#[Unique]` lässt sie aus, mit `where: 'deleted_at IS NULL'`;
+- im Mandanten der Anfrage, oder in allen Mandanten mit `allTenants: true`.
+
+Behalte das [`#[Unique]`](migrations.md#die-tabellen-beschreiben) der Datenbank: Zwei Anfragen können die Prüfung gleichzeitig ausführen, bevor eine von beiden schreibt.
+
+## Authentifizierung
+
+Der Provider `eyrie` lädt die Benutzer aus einer Entität, die `UserInterface` implementiert, und `PasswordAuthenticatedUserInterface`, wenn sie ein Passwort hat. Er braucht `symfony/security-bundle`:
+
+```yaml
+# config/packages/security.yaml
+security:
+    password_hashers:
+        App\Entity\User: auto
+    providers:
+        users:
+            eyrie:
+                class: App\Entity\User
+                property: email               # was getUserIdentifier() zurückgibt
+                password_property: password   # optional
+```
+
+- Mit einer Session wird der Benutzer bei jeder Anfrage erneut gelesen, anhand des Primärschlüssels.
+- `password_property` nennt die Eigenschaft, die den Hash enthält. Wenn sich der Algorithmus oder seine Kosten ändern, hasht Symfony das Passwort bei der nächsten Anmeldung neu, und Eyrie schreibt nur diese Spalte. Ohne sie, oder wenn die Eigenschaft `readonly` ist, bleibt der bisherige Hash erhalten: Deklariere sie als `private(set)`.
+- Der Benutzer wird mit der durch `#[Tenant]` markierten Relation geladen, und mit keiner anderen. Eine Entität mit eigenem `__serialize()` muss ihren Primärschlüssel in der Session behalten.
+- Der Provider liest die Benutzer **aller Mandanten**, da der Mandant meist vom Benutzer kommt. `property` muss dann unter allen eindeutig sein: Zwei gefundene Benutzer werfen eine `Eyrie\Exception\LogicException`. Setze ein `#[Unique]` auf diese Eigenschaft allein, das `eyrie:schema:check` meldet, da es den Mandanten nicht enthält, und `#[UniqueEntity(['email'], allTenants: true)]`. Wenn eine Adresse von mehreren Mandanten verwendet werden kann, schreibe einen [eigenen Provider][user-provider], der zuerst den Mandanten findet, etwa anhand des Hosts.
+
+## Die Datenbank einer Anfrage
+
+`#[MapEntity]` und `#[UniqueEntity]` lesen den Service `Eyrie\Database`. Eine Entität mit einem [`#[Tenant]`](soft-delete-and-tenants.md#mandanten) wirft dort eine Exception, da der Mandant nicht gewählt ist. Gib ihnen die Datenbank der Anfrage, hier die der `TenantDatabase` [von oben](#nach-dem-aktuellen-benutzer-filtern):
+
+```yaml
+# config/services.yaml
+services:
+    app.request_database:
+        class: Eyrie\Database
+        factory: ['@App\TenantDatabase', 'get']
+        shared: false   # eine für jede Verwendung: nie für die nächste Anfrage behalten
+
+# config/packages/eyrie.yaml
+eyrie:
+    request_database: app.request_database
+```
+
+Ein Artikel eines anderen Mandanten ist dann ein 404, und eine Adresse ist in ihrem Mandanten eindeutig. Die [Filter](queries.md#filter-für-jede-abfrage) von `filtered()` verbergen die Entitäten der Argumente auf dieselbe Weise; `#[UniqueEntity]` liest die Zeilen, die sie verbergen.
+
+## Entitäten in Formularen
+
+Ein `ChoiceType` listet Entitäten auf, ohne einen eigenen Typ:
+
+```php
+$builder->add('category', ChoiceType::class, [
+    'choices' => $this->db->from(Category::class)->orderBy(fn(Category $c) => $c->name)->toList(),
+    'choice_value' => 'id',
+    'choice_label' => 'name',
+]);
+```
 
 ## Cache und Umgebungen
 
@@ -159,3 +281,6 @@ final readonly class Deployer
 Der Service `Database` ist auch als öffentlicher Service `eyrie` verfügbar, ein Alias von `Eyrie\Database`.
 
 [flex]: https://symfony.com/doc/current/setup/flex.html
+[route-mapping]: https://symfony.com/doc/current/routing.html#parameter-conversion
+[validation]: https://symfony.com/doc/current/validation.html
+[user-provider]: https://symfony.com/doc/current/security/user_providers.html#creating-a-custom-user-provider

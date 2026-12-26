@@ -1,7 +1,7 @@
 ---
 title: Escribir datos
 description: Inserta, actualiza y elimina entidades, modifica muchas filas a la vez, haz un seguimiento de los cambios y usa transacciones.
-source_blob: 26cce5bc248f
+source_blob: 702457837f68
 ---
 
 Eyrie escribe solo lo que le pides, cuando se lo pides: no hay ninguna unit of work que haga el flush de todas las entidades cargadas. Cada método de esta página envía sus sentencias en el momento, y termina cuando la base de datos ha respondido.
@@ -32,6 +32,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - El orden de los argumentos no importa: `$db->insert($line, $order, $customer)` inserta el cliente, el pedido y después la línea, y `delete()` hace lo contrario. Una entidad que no se pasa nunca se escribe, aunque otra haga referencia a ella: `$db->insert($order, ...$order->lines)`.
 - Las entidades de una clase se insertan con una sola sentencia: `$db->insert(...$countries)` inserta 1000 entidades en unos milisegundos.
 - `update()` escribe todas las columnas inicializadas, hayan cambiado o no. Para escribir solo las columnas que han cambiado, consulta [Seguimiento de cambios](#seguimiento-de-cambios).
+- Una relación que `include()` leyó como `null` porque un filtro o el tenant oculta su entidad conserva su clave foránea. No es así para un `clone`, ni para una entidad recuperada de una sesión o una caché: `update()` borra la clave foránea, salvo que la copia tenga un [seguimiento](queries.md#actualizar-la-copia-de-una-entidad-con-una-relación-oculta).
 
 Un id generado por la base de datos se puede declarar sin argumento en el constructor, con la visibilidad asimétrica de PHP 8.4: se puede leer desde cualquier lugar, y solo Eyrie lo asigna.
 
@@ -110,6 +111,7 @@ $db->upsert(fn(Stock $s) => [$s->product, $s->warehouse], ...$stocks);   // a ke
 
 - La clave es la clave primaria, o un `#[Unique]` de la entidad: la base de datos encuentra la fila por su índice único. Un `#[Unique(where: ...)]` parcial funciona en PostgreSQL y SQLite. Otra clave lanza una `Eyrie\Exception\LogicException`.
 - Se actualiza cada columna que `insert()` escribiría, salvo la clave y la clave primaria. Después de la llamada, cada entidad tiene la clave primaria y los valores calculados de su fila, tanto si se insertó como si se actualizó.
+- Con un [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), `upsert()` restaura la fila borrada que tiene la clave: una importación recupera lo que un usuario había borrado.
 - Una propiedad sin inicializar conserva el valor de la fila existente. Su columna debe tener un valor por defecto o aceptar `null`: la base de datos comprueba la fila que insertaría, incluso cuando actualiza otra.
 - Las entidades de una llamada se escriben en una sola transacción, aunque solo haya una: todas o ninguna. Una llamada sin entidades no hace nada.
 
@@ -120,7 +122,8 @@ Algunas llamadas se rechazan antes de enviar nada a la base de datos:
 | Entidades de clases distintas: una llamada recibe una sola clase | `Eyrie\Exception\InvalidArgumentException` |
 | Dos entidades con la misma clave en una llamada | `Eyrie\Exception\InvalidArgumentException` |
 | Una entidad con un `#[Version]`: la versión de la fila existente no se puede comprobar. Usa `insert()` y `update()` | `Eyrie\Exception\LogicException` |
-| Una entidad con un `#[SoftDelete]`: una fila eliminada tendría la clave, y ninguna consulta la devolvería. Usa `insert()` y `update()`, o `restore()` | `Eyrie\Exception\LogicException` |
+| Con `insertMissing()`, una entidad con un `#[SoftDelete]`, salvo que el `#[Unique]` excluya las filas borradas: una fila borrada tendría la clave, y ninguna consulta la devolvería | `Eyrie\Exception\LogicException` |
+| Con un `#[Unique]` que excluye las filas borradas, una entidad cuya fecha de borrado está definida: cada llamada la insertaría de nuevo | `Eyrie\Exception\LogicException` |
 | Una entidad con un [`#[Tenant]`](soft-delete-and-tenants.md#tenants) cuya clave no contiene la propiedad del tenant | `Eyrie\Exception\LogicException` |
 | En MySQL y MariaDB, una entidad con otra clave única, o una que indica su clave primaria (ver abajo) | `Eyrie\Exception\LogicException` |
 

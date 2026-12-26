@@ -1,7 +1,7 @@
 ---
 title: Scrivere dati
 description: Inserisci, aggiorna ed elimina entità, modifica molte righe in una volta, traccia le modifiche e usa le transazioni.
-source_blob: 26cce5bc248f
+source_blob: 702457837f68
 ---
 
 Eyrie scrive solo ciò che chiedi, quando lo chiedi: non esiste una unit of work che esegue il flush di ogni entità caricata. Ogni metodo di questa pagina invia subito le sue istruzioni, e restituisce il controllo quando il database ha risposto.
@@ -32,6 +32,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - L'ordine degli argomenti non conta: `$db->insert($line, $order, $customer)` inserisce il cliente, l'ordine e poi la riga, e `delete()` fa il contrario. Un'entità non passata non viene mai scritta, anche quando un'altra vi fa riferimento: `$db->insert($order, ...$order->lines)`.
 - Le entità di una classe vengono inserite con una sola istruzione: `$db->insert(...$countries)` inserisce 1.000 entità in pochi millisecondi.
 - `update()` scrive ogni colonna inizializzata, che sia cambiata o meno. Per scrivere solo le colonne modificate, vedi [Tracciare le modifiche](#tracciare-le-modifiche).
+- Una relazione che `include()` ha letto come `null` perché un filtro o il tenant nasconde la sua entità mantiene la sua chiave esterna. Non è così per un `clone`, né per un'entità ripresa da una sessione o una cache: `update()` cancella la chiave esterna, a meno che la copia sia [tracciata](queries.md#aggiornare-la-copia-di-unentità-con-una-relazione-nascosta).
 
 Un id generato dal database può essere dichiarato senza argomento del costruttore, con la visibilità asimmetrica di PHP 8.4: può essere letto ovunque, e solo Eyrie lo assegna.
 
@@ -110,6 +111,7 @@ $db->upsert(fn(Stock $s) => [$s->product, $s->warehouse], ...$stocks);   // a ke
 
 - La chiave è la chiave primaria, o un `#[Unique]` dell'entità: il database trova la riga tramite il suo indice univoco. Un `#[Unique(where: ...)]` parziale funziona su PostgreSQL e SQLite. Un'altra chiave lancia una `Eyrie\Exception\LogicException`.
 - Ogni colonna che `insert()` scriverebbe viene aggiornata, tranne la chiave e la chiave primaria. Dopo la chiamata, ogni entità ha la chiave primaria e i valori calcolati della sua riga, sia che sia stata inserita sia che sia stata aggiornata.
+- Con un [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), `upsert()` ripristina la riga eliminata che ha la chiave: un'importazione riporta ciò che un utente aveva eliminato.
 - Una proprietà non inizializzata mantiene il valore della riga esistente. La sua colonna deve avere un valore predefinito o accettare `null`: il database verifica la riga che inserirebbe, anche quando ne aggiorna un'altra.
 - Le entità di una chiamata vengono scritte in un'unica transazione, anche quando ce n'è una sola: tutte o nessuna. Una chiamata senza entità non fa nulla.
 
@@ -120,7 +122,8 @@ Alcune chiamate vengono rifiutate prima che qualsiasi cosa venga inviata al data
 | Entità di classi diverse: una chiamata riceve una sola classe | `Eyrie\Exception\InvalidArgumentException` |
 | Due entità con la stessa chiave in una chiamata | `Eyrie\Exception\InvalidArgumentException` |
 | Un'entità con un `#[Version]`: la versione della riga esistente non può essere verificata. Usa `insert()` e `update()` | `Eyrie\Exception\LogicException` |
-| Un'entità con un `#[SoftDelete]`: una riga eliminata avrebbe la chiave, e nessuna query la restituirebbe. Usa `insert()` e `update()`, oppure `restore()` | `Eyrie\Exception\LogicException` |
+| Con `insertMissing()`, un'entità con un `#[SoftDelete]`, a meno che il `#[Unique]` escluda le righe eliminate: una riga eliminata avrebbe la chiave, e nessuna query la restituirebbe | `Eyrie\Exception\LogicException` |
+| Con un `#[Unique]` che esclude le righe eliminate, un'entità la cui data di eliminazione è impostata: ogni chiamata la inserirebbe di nuovo | `Eyrie\Exception\LogicException` |
 | Un'entità con un [`#[Tenant]`](soft-delete-and-tenants.md#tenant) la cui chiave non contiene la proprietà del tenant | `Eyrie\Exception\LogicException` |
 | Su MySQL e MariaDB, un'entità con un'altra chiave univoca, o che fornisce la sua chiave primaria (vedi sotto) | `Eyrie\Exception\LogicException` |
 

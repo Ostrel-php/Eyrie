@@ -1,7 +1,7 @@
 ---
 title: Erros e solução de problemas
 description: Todas as exceções que o Eyrie lança, quando são lançadas e o que fazer, e as soluções para os problemas frequentes.
-source_blob: bacb4b461172
+source_blob: d91d724ac453
 ---
 
 O Eyrie falha cedo e de forma visível: uma closure que não pode ser traduzida, um mapeamento incorreto ou um uso indevido lança uma exceção com uma mensagem que nomeia a classe, a propriedade ou a linha com problema. Nada é avaliado silenciosamente em PHP no lugar, e nada é carregado sem você saber.
@@ -42,7 +42,7 @@ Todas as classes estão no namespace `Eyrie\Exception`.
 | `TransactionCancelledException` | `\PDOException` | O MySQL ou o MariaDB cancelou a transação inteira após um deadlock: lançada pela instrução que o sofreu, com o SQLSTATE `40001`, e por qualquer instrução enviada depois dela na mesma transação. | Execute a transação inteira novamente desde o início. Veja [Deadlocks](writes.md#deadlocks-no-mysql-e-no-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | O cursor passado para `Query::page()` está malformado, ou foi criado para uma consulta com outra ordenação: `The cursor is invalid, or was built for another sort.` | O cursor geralmente vem de uma URL: responda com um HTTP 400, ou recomece a partir da primeira página. |
 | `MigrationException` | `\RuntimeException` | Uma migração não pode ser gerada ou executada: uma migração alterada depois de ter sido executada, uma migração ainda não executada durante a comparação, uma instrução que falhou, uma migração apenas com comentários, nenhuma entidade encontrada. | Leia a mensagem: ela nomeia a migração e a correção. Veja [Migrações](migrations.md). |
-| `LogicException` | `\LogicException` | Um uso indevido do Eyrie, a corrigir no código: uma consulta sem o seu tenant, `forUpdate()` fora de uma transação, a leitura de uma referência, uma relação desconhecida, `upsert()` em uma entidade com `#[Version]`, um recurso que o banco de dados não tem. | Corrija o código: a mensagem diz o que é esperado. |
+| `LogicException` | `\LogicException` | Um uso incorreto do Eyrie, a corrigir no código: uma consulta sem o seu tenant, `forUpdate()` fora de uma transação, a leitura de uma referência, uma relação desconhecida, o `include()` de uma relação que não pode ser nula cuja linha pertence a outro tenant, uma consulta dentro de uma closure em outra cópia do banco de dados, `upsert()` em uma entidade com `#[Version]`, um recurso que o banco de dados não tem. | Corrija o código: a mensagem diz o que é esperado. |
 | `InvalidArgumentException` | `\InvalidArgumentException` | Um valor que o Eyrie não aceita: um driver não suportado, um parâmetro de SQL bruto que não é um escalar, entidades de classes diferentes em um mesmo `upsert()`, um alvo da classe errada em `link()`, um nome de procedimento inválido, um tamanho de página menor que 1. | Corrija o valor informado: a mensagem o nomeia. |
 | `RuntimeException` | `\RuntimeException` | Um erro do ambiente, como um diretório de cache em que não é possível escrever. | Corrija o ambiente, como as permissões do diretório de cache. |
 
@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 ```
 
 Uma `Eyrie\Exception\LogicException`. A entidade foi passada para `update()`, `delete()` ou como relação antes de ser inserida. Insira-a antes, ou na mesma chamada de `insert()` que as entidades que fazem referência a ela.
+
+### Uma chave estrangeira virou NULL depois de update()
+
+Nenhum erro é lançado. A entidade foi lida com `include()` de um banco de dados com um [filtro](queries.md#filtros-para-todas-as-consultas) ou um [tenant](soft-delete-and-tenants.md#tenants) que oculta a entidade relacionada, então a sua propriedade é `null`. Depois, uma **cópia** dela foi atualizada: um `clone`, ou uma entidade recuperada de uma sessão, de um cache ou de uma fila. O Eyrie só protege a chave estrangeira do objeto que a consulta retornou.
+
+Grave a cópia com [`$db->track($copy)`](queries.md#atualizando-a-cópia-de-uma-entidade-com-uma-relação-oculta), que grava apenas as colunas alteradas.
 
 ### Consultas que não correspondem ao código após uma implantação
 

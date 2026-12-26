@@ -1,7 +1,7 @@
 ---
 title: Escrevendo consultas
 description: Filtre, ordene, pagine, projete, agrupe e bloqueie linhas com o Eyrie.
-source_blob: 1d6ff0ebba7a
+source_blob: 01e4b14731e4
 ---
 
 Uma consulta começa com `$db->from(Entity::class)` e encadeia operadores. Cada operador retorna uma nova consulta e deixa inalterada aquela em que foi chamado: uma consulta pode ser guardada e reutilizada como base.
@@ -302,6 +302,33 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 
 Essas consultas internas são executadas dentro do SQL da consulta externa: `$big->toList()` não é chamado sozinho. Em memória, essas closures executariam uma consulta para cada elemento, com o mesmo resultado.
 
+## Entidades a partir de SQL puro
+
+Algumas consultas não têm closure: uma consulta recursiva em uma árvore, um `UNION`, uma função de janela. `fromSql()` recebe o `SELECT`, e inicia uma consulta sobre as suas linhas:
+
+```php
+$tree = $db->fromSql(Category::class, <<<'SQL'
+    WITH RECURSIVE tree AS (
+        SELECT * FROM categories WHERE id = ?
+        UNION ALL
+        SELECT c.* FROM categories c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT * FROM tree
+    SQL, [$root->id]);
+
+$tree->where(fn(Category $c) => $c->isPublished)->orderBy(fn(Category $c) => $c->name)->toList();
+$tree->count();
+```
+
+Todos os operadores se aplicam, incluindo `include()`, `page()` e os `update()` e `delete()` em conjunto. O mesmo vale para o [tenant, a exclusão lógica](soft-delete-and-tenants.md) e os [filtros](#filtros-para-todas-as-consultas), que `fetchAll()` não conhece.
+
+- **As colunas:** o `SELECT` retorna as da tabela da entidade, pelos seus nomes, como faz `SELECT *`. As outras são ignoradas.
+- **Os parâmetros** são escritos `?`, e convertidos como em [`fetchAll()`](database.md#sql-bruto).
+- **A ordem** do SQL não é mantida: use `orderBy()`.
+- **O tenant e os filtros se aplicam às linhas que o SQL retorna,** não às tabelas que ele lê: uma soma calculada no SQL soma as linhas de todos os tenants, a menos que o SQL tenha a condição.
+- **`forUpdate()` e `forShare()`** lançam uma `Eyrie\Exception\LogicException`: bloqueie as linhas no SQL.
+- O aquecimento e o PHPStan não verificam o SQL.
+
 ## Filtrando e ordenando em tempo de execução
 
 Um filtro ou uma ordenação escolhidos por um cliente, como um nome de campo em uma query string, não são uma closure escrita no código. `wherePath()` e `orderByPath()` recebem, em vez disso, o caminho de uma propriedade:
@@ -372,13 +399,24 @@ As condições são adicionadas às consultas da entidade, aos seus agregados, p
 - `insert()`, `update()`, `delete()` e `upsert()` de entidades, que gravam os objetos informados;
 - `reference()`, `call()` e SQL bruto.
 
-Uma consulta que lê uma entidade filtrada através de uma relação para uma entidade, em uma condição, uma projeção, uma ordenação ou `include()`, ou através de `array_any()` em uma coleção, lança uma `Eyrie\Exception\LogicException` quando é executada:
+As condições também alcançam as entidades filtradas que uma consulta lê através de uma relação ou de uma subconsulta:
 
-```
-This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+- **Uma coleção,** em `array_any()`, `array_all()` e `count()`, e uma consulta sobre [outra entidade](#outras-entidades) em uma closure: as linhas ocultas não são encontradas nem contadas.
+- **Uma relação que pode ser nula,** como `?Customer $customer`: um cliente oculto é lido como `null`, como seria um ausente. Uma projeção dá `null`, `include()` dá `null` à propriedade, e uma condição compara um `null`: `$i->customer?->name === 'Smith'` é falso, `$i->customer?->name !== 'Smith'` é verdadeiro.
+- **Uma relação que não pode ser nula,** como `Customer $customer`: a linha que a lê é deixada de fora, como faria um inner join. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` não retorna nenhum nome para as faturas de um cliente oculto, e `include(fn(Invoice $i) => $i->customer)` deixa essas faturas de fora. `count()`, `any()` e os outros métodos da mesma consulta também as deixam de fora.
+
+A chave estrangeira em si é uma coluna da fatura, que não oculta nada: `$i->customer->id`, `$i->customer === $customer` e `$i->customer === null` a leem, também para um cliente oculto.
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith')->toList();
+// WHERE ("t0.customer"."name" = ?) AND (t0."region_id" = ?) AND ("t0.customer"."id" IS NULL OR ("t0.customer"."region_id" = ?))
 ```
 
-A condição ainda não pode ser adicionada ali, e a consulta retornaria linhas que o filtro oculta. Consulte a própria entidade filtrada, ou remova o filtro com `unfiltered()`. `#[SoftDelete]` e `#[Tenant]` não têm essa limitação.
+Dê o filtro às duas entidades, como faz `RegionFilter`, para que nenhuma linha se refira a uma oculta. A condição de um filtro não é filtrada: quando ela lê outra entidade, como `fn(Customer $c) => $c->country->region === $this->region`, os filtros de `Country` não são adicionados a ela.
+
+- **Gravar uma entidade com uma relação oculta:** `update()` deixa a sua chave estrangeira inalterada. Uma cópia da entidade precisa de `track()`: veja [abaixo](#atualizando-a-cópia-de-uma-entidade-com-uma-relação-oculta).
+- **Uma consulta dentro de uma closure** é executada no SQL da que a envolve, com os filtros dela: parta da mesma cópia nas duas. Uma consulta interna com um filtro, ou um tenant, que a externa não tem lança uma `Eyrie\Exception\LogicException`.
 
 No PostgreSQL, a [row-level security](soft-delete-and-tenants.md#o-que-não-é-filtrado) verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes.
 
@@ -395,6 +433,34 @@ final class Invoices
 
 $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 ```
+
+### Atualizando a cópia de uma entidade com uma relação oculta
+
+`include()` dá `null` a uma relação que pode ser nula cuja entidade é oculta por um filtro, ou pertence a outro tenant. A linha ainda tem a sua chave estrangeira: o `null` só diz que você não pode ver a entidade. `update()` e `upsert()` sabem disso, e deixam a chave estrangeira inalterada:
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$invoice = $db->from(Invoice::class)->include(fn(Invoice $i) => $i->customer)->first();
+$invoice->customer;               // null: o cliente está em outra região
+
+$invoice->total = 1200;
+$db->update($invoice);            // a linha mantém o seu customer_id
+```
+
+**Uma cópia perde essa informação,** que o Eyrie associa ao objeto retornado pela consulta. Um `clone`, ou uma entidade recuperada de uma sessão, de um cache ou de uma fila, contém um `null` como qualquer outro, e `update()` o grava: **a chave estrangeira é apagada, sem erro**.
+
+Chame `track()` na cópia, antes de alterá-la. O seu `save()` grava apenas as colunas alteradas:
+
+```php
+$copy = clone $invoice;           // ou unserialize(...)
+$tracker = $db->track($copy);
+$copy->total = 1200;
+$tracker->save();                 // UPDATE "invoices" SET "total" = ? WHERE "id" = ?
+```
+
+As outras soluções são carregar a entidade de novo antes da alteração, ou não fazer `include()` da relação: uma relação não carregada não está inicializada, o que uma cópia mantém, e nunca é gravada.
+
+Para mudar a relação, dê a ela outra entidade. Para esvaziá-la, leia a entidade de um banco de dados que mostra a relação, com `unfiltered()` ou `allTenants()`, e grave `null`.
 
 ## Executando uma consulta
 

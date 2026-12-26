@@ -1,7 +1,7 @@
 ---
 title: Errores y resolución de problemas
 description: Cada excepción que lanza Eyrie, cuándo se lanza y qué hacer, y las soluciones a los problemas frecuentes.
-source_blob: bacb4b461172
+source_blob: d91d724ac453
 ---
 
 Eyrie falla pronto y de forma visible: una closure que no se puede traducir, un mapeo incorrecto o un mal uso lanza una excepción con un mensaje que nombra la clase, la propiedad o la línea responsable. Nada se evalúa en PHP de forma silenciosa en su lugar, y nada se carga a tus espaldas.
@@ -42,7 +42,7 @@ Todas las clases están en el namespace `Eyrie\Exception`.
 | `TransactionCancelledException` | `\PDOException` | MySQL o MariaDB han cancelado la transacción entera después de un deadlock: la lanza la sentencia que lo ha sufrido, con el SQLSTATE `40001`, y cualquier sentencia enviada después en la misma transacción. | Vuelve a ejecutar la transacción entera desde su inicio. Consulta [Deadlocks](writes.md#deadlocks-en-mysql-y-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | El cursor pasado a `Query::page()` está mal formado, o se construyó para una consulta con otro orden: `The cursor is invalid, or was built for another sort.` | El cursor suele venir de una URL: responde con un HTTP 400, o vuelve a empezar desde la primera página. |
 | `MigrationException` | `\RuntimeException` | Una migración no se puede generar o ejecutar: una migración modificada después de ejecutarse, una migración aún no ejecutada al comparar, una sentencia fallida, una migración con solo comentarios, ninguna entidad encontrada. | Lee el mensaje: nombra la migración y la solución. Consulta [Migraciones](migrations.md). |
-| `LogicException` | `\LogicException` | Un mal uso de Eyrie, que hay que corregir en el código: una consulta sin su tenant, `forUpdate()` fuera de una transacción, leer una referencia, una relación desconocida, `upsert()` sobre una entidad con `#[Version]`, una funcionalidad que la base de datos no tiene. | Corrige el código: el mensaje dice lo que se espera. |
+| `LogicException` | `\LogicException` | Un mal uso de Eyrie, que hay que corregir en el código: una consulta sin su tenant, `forUpdate()` fuera de una transacción, leer una referencia, una relación desconocida, el `include()` de una relación que no puede ser nula cuya fila pertenece a otro tenant, una consulta dentro de una closure sobre otra copia de la base de datos, `upsert()` en una entidad con `#[Version]`, una función que la base de datos no tiene. | Corrige el código: el mensaje dice lo que se espera. |
 | `InvalidArgumentException` | `\InvalidArgumentException` | Un valor que Eyrie no acepta: un driver no admitido, un parámetro de SQL directo que no es un escalar, entidades de clases distintas en un mismo `upsert()`, un destino de la clase equivocada en `link()`, un nombre de procedimiento no válido, un tamaño de página inferior a 1. | Corrige el valor indicado: el mensaje lo nombra. |
 | `RuntimeException` | `\RuntimeException` | Un error del entorno, como un directorio de caché en el que no se puede escribir. | Corrige el entorno, como los permisos del directorio de caché. |
 
@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 ```
 
 Una `Eyrie\Exception\LogicException`. La entidad se ha pasado a `update()`, `delete()` o como relación antes de insertarse. Insértala antes, o en la misma llamada a `insert()` que las entidades que hacen referencia a ella.
+
+### Una clave foránea pasó a NULL después de update()
+
+No se lanza ningún error. La entidad se leyó con `include()` desde una base de datos con un [filtro](queries.md#filtros-para-todas-las-consultas) o un [tenant](soft-delete-and-tenants.md#tenants) que oculta la entidad relacionada, así que su propiedad es `null`. Después se actualizó una **copia**: un `clone`, o una entidad recuperada de una sesión, una caché o una cola. Eyrie solo protege la clave foránea del objeto que devolvió la consulta.
+
+Escribe la copia con [`$db->track($copy)`](queries.md#actualizar-la-copia-de-una-entidad-con-una-relación-oculta), que solo escribe las columnas que cambiaron.
 
 ### Consultas que no coinciden con el código después de un despliegue
 

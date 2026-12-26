@@ -1,7 +1,7 @@
 ---
 title: Mise à jour
-description: "Que faire après chaque mise à jour d'Eyrie, et les changements à vérifier lors d'une mise à jour depuis la 0.12."
-source_blob: 2f1c47c10fa1
+description: "Que faire après chaque mise à jour d'Eyrie, et les changements à vérifier en venant de la 0.12 ou de la 1.0."
+source_blob: eb364e2833b5
 ---
 
 Cette page indique que faire après une mise à jour d'Eyrie, et liste les changements qui peuvent nécessiter une modification de votre code. Le [changelog][changelog] liste chaque changement de chaque version.
@@ -20,9 +20,20 @@ Cette page indique que faire après une mise à jour d'Eyrie, et liste les chang
 L'API publique est ce que la documentation décrit, listé dans l'[ADR 0014][adr-0014]. Les classes et méthodes marquées `@internal` n'en font pas partie, pas plus que le SQL généré, le contenu du répertoire de cache, le panneau du profiler et les messages d'erreur.
 
 - **Avant la 1.0,** une version mineure pouvait casser l'API publique. Chaque rupture est listée dans le changelog sous « Changed » ou « Removed ».
-- **À partir de la 1.0,** une version mineure ou corrective ne casse rien. Une fonctionnalité est dépréciée pendant au moins une version mineure avant d'être supprimée dans une version majeure, et chaque version majeure est accompagnée d'un fichier `UPGRADE-x.0.md`.
+- **Depuis la 1.0,** une version mineure ou corrective ne casse rien, à part une requête qui ignorait un tenant ou un filtre sans le dire : elle peut désormais lever une exception. Une fonctionnalité est dépréciée pendant au moins une version mineure avant d'être retirée dans une version majeure, et chaque version majeure vient avec un fichier `UPGRADE-x.0.md`.
 
 Exigez `ostrel-php/eyrie:^1.0` : Composer accepte alors toutes les versions 1.x, sans rupture.
+
+## De la 1.0 à la 1.1
+
+Deux requêtes s'exécutaient en 1.0 alors qu'elles ignoraient un tenant ou un filtre. Elles lèvent désormais une `Eyrie\Exception\LogicException` :
+
+- **Une entité portant un `#[Tenant]` lue par une jointure dans une sous-requête,** comme `array_any($p->comments, fn(Comment $c) => $c->author->name === $name)`, sur une base de données sans tenant : elle lisait les lignes de tous les tenants. Utilisez la copie de `forTenant()`, ou `allTenants()` si c'est ce que vous voulez.
+- **Une requête dans une closure qui part d'une autre copie de la base de données,** avec un filtre ou un tenant que la requête autour n'a pas : ils n'étaient pas appliqués. Partez de la même copie pour les deux requêtes.
+
+Dans Symfony, un argument de contrôleur typé par une entité est désormais résolu par Eyrie. Votre propre résolveur passe toujours en premier lorsque la route a un `id`. Lorsque la route nomme l'argument, comme `/posts/{post}`, donnez au vôtre une priorité supérieure à 110, ou mettez `#[MapEntity(disabled: true)]` sur l'argument : voir [Les entités dans les contrôleurs](symfony.md#les-entités-dans-les-contrôleurs).
+
+Le SQL généré par `Query::count()` ne trie plus, et une requête qui levait une exception à cause d'un filtre sur une autre entité s'exécute désormais : voir [Filtres pour toutes les requêtes](queries.md#filtres-pour-toutes-les-requêtes).
 
 ## De 0.12 à 1.0
 

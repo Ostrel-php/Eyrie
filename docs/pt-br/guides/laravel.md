@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Use o Eyrie em uma aplicação Laravel, incluindo o Octane, com o aquecimento do cache no php artisan optimize.
-source_blob: 12145fe61314
+source_blob: 3494c0c4c557
 ---
 
 O Eyrie traz um service provider para o Laravel 13.
@@ -77,7 +77,7 @@ No `php artisan tinker`, uma consulta lança `Eyrie\Exception\UntranslatableExpr
 O [tenant](soft-delete-and-tenants.md#tenants) e os [filtros](queries.md#filtros-para-todas-as-consultas) dependem da requisição: construa o banco de dados da requisição quando ele for necessário, a partir do usuário atual, em vez de guardá-lo em um singleton.
 
 ```php
-use App\Models\User;
+use App\Entities\User;
 use Eyrie\Database;
 use Illuminate\Support\Facades\Auth;
 
@@ -89,17 +89,105 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = Auth::user();
-        if (!$user instanceof User) { // Auth::user() returns an Authenticatable, or null when nobody is logged in
-            throw new \LogicException('No user of the application is logged in');
-        }
+        $user = Auth::user(); // null quando ninguém está autenticado
 
-        return $this->db->forTenant($user->tenant);
+        return $user instanceof User ? $this->db->forTenant($user->tenant) : $this->db;
     }
 }
 ```
 
+`User` é a classe do `model` de `config/auth.php`, aqui uma entidade do [driver `eyrie`](#autenticação), que carrega a sua relação marcada com `#[Tenant]`. Sem usuário, é o banco de dados sem tenant: as páginas públicas funcionam, e uma consulta sobre uma entidade com `#[Tenant]` lança uma exceção, sem nunca retornar as linhas de todos os tenants.
+
 Cada chamada retorna uma nova cópia, que compartilha a conexão: nada passa de uma requisição para a seguinte com o Octane.
+
+## Entidades nas rotas
+
+O Laravel resolve sozinho os modelos Eloquent de uma rota, não as entidades. Diga a ele como encontrar uma:
+
+```php
+// app/Providers/AppServiceProvider.php, em boot()
+use App\Entities\Post;
+use Eyrie\Database;
+use Illuminate\Support\Facades\Route;
+
+Route::bind('post', fn(string $id) => app(Database::class)
+    ->from(Post::class)
+    ->where(fn(Post $p) => $p->id === (int) $id)
+    ->first() ?? abort(404));
+```
+
+```php
+// routes/web.php
+Route::get('/posts/{post}', fn(Post $post) => $post->title);
+```
+
+Para uma entidade com um [`#[Tenant]`](soft-delete-and-tenants.md#tenants), use o banco de dados da requisição: `app(TenantDatabase::class)->get()`.
+
+## Validação
+
+As regras `Unique` e `Exists` do Eyrie leem uma propriedade de uma entidade, com as mensagens das regras `unique` e `exists` do Laravel:
+
+```php
+use Eyrie\Bridge\Laravel\Rules\Exists;
+use Eyrie\Bridge\Laravel\Rules\Unique;
+
+$request->validate([
+    'email' => ['required', 'email', new Unique(User::class, 'email')],
+    'category' => ['required', new Exists(Category::class, 'id')],
+]);
+```
+
+- `ignore:` informa a entidade que está sendo atualizada, que pode manter o seu valor: `new Unique(User::class, 'email', ignore: $user)`.
+- `Unique` lê as mesmas linhas que a chave única do banco de dados: as que um filtro oculta, e as excluídas com um [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), a menos que o `#[Unique]` as deixe de fora, com `where: 'deleted_at IS NULL'`.
+- Um valor que a propriedade não pode conter, como `abc` para um `int`, não existe em lugar nenhum: `Exists` o recusa, e `Unique` o deixa para as outras regras.
+- `db:` informa o banco de dados da requisição, para um tenant ou [filtros](queries.md#filtros-para-todas-as-consultas): `new Unique(User::class, 'email', db: $tenantDatabase->get())`. O valor é então único nesse tenant, ou em todos os tenants com `$db->allTenants()`.
+- Mantenha o [`#[Unique]`](migrations.md#descrevendo-as-tabelas) do banco de dados: duas requisições podem executar a regra ao mesmo tempo, antes que uma delas grave.
+
+## Autenticação
+
+O driver `eyrie` carrega os usuários a partir de uma entidade:
+
+```php
+// config/auth.php
+'providers' => [
+    'users' => [
+        'driver' => 'eyrie',
+        'model' => App\Entities\User::class,
+    ],
+],
+```
+
+A entidade implementa `Illuminate\Contracts\Auth\Authenticatable`. Os seus nomes são os das propriedades, e `getAuthIdentifier()` retorna o valor daquela indicada por `getAuthIdentifierName()`:
+
+```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Unique;
+use Illuminate\Contracts\Auth\Authenticatable;
+
+#[Entity(table: 'users')]
+final class User implements Authenticatable
+{
+    public private(set) int $id;
+
+    public ?string $rememberToken = null;
+
+    public function __construct(#[Unique] public string $email, public string $password)
+    {
+    }
+
+    public function getAuthIdentifierName(): string { return 'id'; }
+    public function getAuthIdentifier(): int { return $this->id; }
+    public function getAuthPasswordName(): string { return 'password'; }
+    public function getAuthPassword(): string { return $this->password; }
+    public function getRememberTokenName(): string { return 'rememberToken'; }
+    public function getRememberToken(): ?string { return $this->rememberToken; }
+    public function setRememberToken($value): void { $this->rememberToken = $value; }
+}
+```
+
+`Auth::attempt(['email' => $email, 'password' => $password])` encontra o usuário pelas propriedades informadas, exceto a senha. O token de "lembrar-me", e uma senha cujo hash é recalculado quando a configuração muda, são gravados sozinhos, na sua coluna. Uma senha `readonly` mantém o hash anterior: declare-a `private(set)`. O usuário é carregado com a relação marcada com `#[Tenant]`, e nenhuma outra.
+
+O provedor lê os usuários de **todos os tenants**, pois o tenant geralmente vem do usuário. O endereço deve então ser único entre todos eles: dois usuários encontrados lançam uma `Eyrie\Exception\LogicException`.
 
 ## Cache
 

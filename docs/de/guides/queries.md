@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie Zeilen filtern, sortieren, paginieren, projizieren, gruppieren und sperren.
-source_blob: 1d6ff0ebba7a
+source_blob: 01e4b14731e4
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück und lässt die, auf der er aufgerufen wurde, unverändert: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -302,6 +302,33 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 
 Diese inneren Abfragen laufen innerhalb des SQL der äußeren: `$big->toList()` wird nicht eigenständig aufgerufen. Im Speicher würden diese Closures eine Abfrage pro Element ausführen, mit demselben Ergebnis.
 
+## Entitäten aus rohem SQL
+
+Manche Abfragen haben keine Closure: eine rekursive Abfrage auf einem Baum, ein `UNION`, eine Fensterfunktion. `fromSql()` nimmt das `SELECT` und beginnt eine Abfrage auf seinen Zeilen:
+
+```php
+$tree = $db->fromSql(Category::class, <<<'SQL'
+    WITH RECURSIVE tree AS (
+        SELECT * FROM categories WHERE id = ?
+        UNION ALL
+        SELECT c.* FROM categories c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT * FROM tree
+    SQL, [$root->id]);
+
+$tree->where(fn(Category $c) => $c->isPublished)->orderBy(fn(Category $c) => $c->name)->toList();
+$tree->count();
+```
+
+Jeder Operator gilt, einschließlich `include()`, `page()` und des mengenbasierten `update()` und `delete()`. Ebenso der [Mandant, das Soft Delete](soft-delete-and-tenants.md) und die [Filter](#filter-für-jede-abfrage), die `fetchAll()` nicht kennt.
+
+- **Die Spalten:** Das `SELECT` gibt die der Tabelle der Entität unter ihren Namen zurück, wie `SELECT *` es tut. Die anderen werden ignoriert.
+- **Die Parameter** werden als `?` geschrieben und wie bei [`fetchAll()`](database.md#rohes-sql) umgewandelt.
+- **Die Reihenfolge** des SQL bleibt nicht erhalten: Verwende `orderBy()`.
+- **Der Mandant und die Filter gelten für die Zeilen, die das SQL zurückgibt,** nicht für die Tabellen, die es liest: Eine im SQL berechnete Summe addiert die Zeilen aller Mandanten, es sei denn, das SQL enthält die Bedingung.
+- **`forUpdate()` und `forShare()`** werfen eine `Eyrie\Exception\LogicException`: Sperre die Zeilen im SQL.
+- Das Warmup und PHPStan prüfen das SQL nicht.
+
 ## Zur Laufzeit filtern und sortieren
 
 Ein von einem Client gewählter Filter oder eine Sortierung, etwa ein Feldname in einem Query-String, ist keine im Code geschriebene Closure. `wherePath()` und `orderByPath()` erhalten stattdessen den Pfad einer Eigenschaft:
@@ -372,13 +399,24 @@ Die Bedingungen werden den Abfragen der Entität hinzugefügt, ihren Aggregaten,
 - `insert()`, `update()`, `delete()` und `upsert()` von Entitäten, die die übergebenen Objekte schreiben;
 - `reference()`, `call()` und rohem SQL.
 
-Eine Abfrage, die eine gefilterte Entität über eine Relation zu einer Entität liest, in einer Bedingung, einer Projektion, einer Sortierung oder `include()`, oder über `array_any()` auf einer Collection, löst beim Ausführen eine `Eyrie\Exception\LogicException` aus:
+Die Bedingungen erreichen auch die gefilterten Entitäten, die eine Abfrage über eine Relation oder eine Unterabfrage liest:
 
-```
-This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+- **Eine Collection** in `array_any()`, `array_all()` und `count()` und eine Abfrage auf [einer anderen Entität](#andere-entitäten) in einer Closure: Die verborgenen Zeilen werden weder gefunden noch gezählt.
+- **Eine Relation, die null sein kann,** etwa `?Customer $customer`: Ein verborgener Kunde wird als `null` gelesen, wie es ein fehlender würde. Eine Projektion ergibt `null`, `include()` gibt der Eigenschaft `null`, und eine Bedingung vergleicht ein `null`: `$i->customer?->name === 'Smith'` ist falsch, `$i->customer?->name !== 'Smith'` ist wahr.
+- **Eine Relation, die nicht null sein kann,** etwa `Customer $customer`: Die Zeile, die sie liest, wird ausgelassen, wie es ein Inner Join täte. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` gibt für die Rechnungen eines verborgenen Kunden keinen Namen zurück, und `include(fn(Invoice $i) => $i->customer)` lässt diese Rechnungen aus. `count()`, `any()` und die anderen Methoden derselben Abfrage lassen sie ebenfalls aus.
+
+Der Fremdschlüssel selbst ist eine Spalte der Rechnung, die nichts verbirgt: `$i->customer->id`, `$i->customer === $customer` und `$i->customer === null` lesen ihn, auch bei einem verborgenen Kunden.
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith')->toList();
+// WHERE ("t0.customer"."name" = ?) AND (t0."region_id" = ?) AND ("t0.customer"."id" IS NULL OR ("t0.customer"."region_id" = ?))
 ```
 
-Die Bedingung kann dort noch nicht hinzugefügt werden, und die Abfrage würde Zeilen zurückgeben, die der Filter ausblendet. Frage die gefilterte Entität selbst ab oder entferne den Filter mit `unfiltered()`. `#[SoftDelete]` und `#[Tenant]` haben diese Einschränkung nicht.
+Gib den Filter beiden Entitäten, wie `RegionFilter` es tut, damit keine Zeile auf eine verborgene verweist. Die Bedingung eines Filters wird selbst nicht gefiltert: Wenn sie eine andere Entität liest, etwa `fn(Customer $c) => $c->country->region === $this->region`, werden ihr die Filter von `Country` nicht hinzugefügt.
+
+- **Eine Entität mit einer verborgenen Relation schreiben:** `update()` lässt ihren Fremdschlüssel unverändert. Eine Kopie der Entität braucht `track()`: siehe [unten](#eine-kopie-einer-entität-mit-einer-verborgenen-relation-aktualisieren).
+- **Eine Abfrage innerhalb einer Closure** läuft im SQL der umgebenden Abfrage, mit deren Filtern: Beginne beide mit derselben Kopie. Eine innere Abfrage mit einem Filter oder einem Mandanten, den die äußere nicht hat, wirft eine `Eyrie\Exception\LogicException`.
 
 Unter PostgreSQL prüft die [Row-Level Security](soft-delete-and-tenants.md#was-nicht-gefiltert-wird) eine Bedingung in der Datenbank selbst, auch für rohes SQL und die anderen Clients.
 
@@ -395,6 +433,34 @@ final class Invoices
 
 $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 ```
+
+### Eine Kopie einer Entität mit einer verborgenen Relation aktualisieren
+
+`include()` gibt einer Relation `null`, die null sein kann und deren Entität ein Filter verbirgt oder die zu einem anderen Mandanten gehört. Die Zeile hat weiterhin ihren Fremdschlüssel: Das `null` sagt nur, dass du die Entität nicht sehen darfst. `update()` und `upsert()` wissen das und lassen den Fremdschlüssel unverändert:
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$invoice = $db->from(Invoice::class)->include(fn(Invoice $i) => $i->customer)->first();
+$invoice->customer;               // null: der Kunde ist in einer anderen Region
+
+$invoice->total = 1200;
+$db->update($invoice);            // die Zeile behält ihre customer_id
+```
+
+**Eine Kopie verliert dieses Wissen,** das Eyrie an das von der Abfrage zurückgegebene Objekt knüpft. Ein `clone` oder eine aus einer Session, einem Cache oder einer Queue zurückgeholte Entität enthält ein `null` wie jedes andere, und `update()` schreibt es: **Der Fremdschlüssel wird gelöscht, ohne Fehler**.
+
+Rufe `track()` auf der Kopie auf, bevor du sie änderst. Sein `save()` schreibt nur die geänderten Spalten:
+
+```php
+$copy = clone $invoice;           // oder unserialize(...)
+$tracker = $db->track($copy);
+$copy->total = 1200;
+$tracker->save();                 // UPDATE "invoices" SET "total" = ? WHERE "id" = ?
+```
+
+Die anderen Wege sind, die Entität vor der Änderung neu zu laden oder die Relation nicht mit `include()` zu laden: Eine nicht geladene Relation ist nicht initialisiert, was eine Kopie beibehält, und wird nie geschrieben.
+
+Um die Relation zu ändern, gib ihr eine andere Entität. Um sie zu leeren, lies die Entität mit `unfiltered()` oder `allTenants()` aus einer Datenbank, die die Relation zeigt, und schreibe dann `null`.
 
 ## Eine Abfrage ausführen
 

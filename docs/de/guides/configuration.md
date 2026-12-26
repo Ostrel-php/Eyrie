@@ -1,7 +1,7 @@
 ---
 title: Konfigurationsreferenz
 description: "Jede Einstellung von Eyrie an einem Ort: die Konstruktoren von Database und Migrations, die Schlüssel für Symfony und Laravel, die Verbindungs-URLs und die Befehle."
-source_blob: e7fb81485777
+source_blob: 8fbb30fcb684
 ---
 
 Diese Seite listet jede Einstellung von Eyrie mit ihrem Typ und ihrem Standardwert auf, für die drei Arten der Verwendung: reines PHP, das Symfony-Bundle und der Laravel-Service-Provider. Die Anleitungen erklären, wann man sie ändert: [Symfony](symfony.md), [Laravel](laravel.md), [Migrationen](migrations.md), [Cache und Laufzeitumgebungen](runtimes.md).
@@ -68,6 +68,7 @@ Die Schlüssel von `config/packages/eyrie.yaml`. `bin/console config:dump-refere
 |---|---|---|---|
 | `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | Verbindungs-URL: siehe [Verbindungs-URLs](#verbindungs-urls). Sie darf nicht leer sein. |
 | `persistent` | `bool` | `false` | Behält die Verbindung eines php-fpm-Prozesses für seine nächsten Anfragen: siehe [Persistente Verbindungen](runtimes.md#persistente-verbindungen). |
+| `request_database` | `string` | `Eyrie\Database` | Der Service, der den Controller-Argumenten und `#[UniqueEntity]` die Datenbank einer Anfrage gibt: ein `Eyrie\Database` mit `shared: false`. Siehe [Die Datenbank einer Anfrage](symfony.md#die-datenbank-einer-anfrage). |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Wo sich die Entitäten befinden, für die Migrationen und die Schemaprüfung, und wo das Aufwärmen des Caches und `eyrie:lint` die Abfragen suchen. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Verzeichnis der SQL-Migrationen. Es darf nicht leer sein. |
 | `ignored_tables` | `list<string>` | `[]` | Siehe `ignoredTables` oben. |

@@ -1,7 +1,7 @@
 ---
 title: Venire da Doctrine
 description: "Convertire le entità di Doctrine in entità di Eyrie con Rector, sulle stesse tabelle."
-source_blob: 55ba13ffee5b
+source_blob: 50101a44d7a6
 ---
 
 Per confrontare i due ORM prima di scegliere, leggi [Eyrie vs Doctrine](eyrie-vs-doctrine.md).
@@ -57,7 +57,7 @@ Mantieni `doctrine/orm` installato mentre viene eseguita, e converti nello stess
 - **Colonne:** mantengono i loro nomi e i loro tipi. Una colonna senza un `name` esplicito riceve il nome che le dà Doctrine con la sua [strategia di denominazione][naming] `underscore`, impostata dalla ricetta Symfony di Doctrine: `createdAt` viene salvata in `created_at`, e la classe `BlogPost` nella tabella `blog_post`. Anche Eyrie nomina colonne e tabelle in snake case per impostazione predefinita, quindi questi nomi non richiedono alcun attributo. Un `name` fornito a `ORM\Column` o `ORM\Table` viene mantenuto.
 - **Visibilità:** una closure legge le proprietà, quindi `private` diventa `public private(set)`. Solo la classe può ancora scriverle.
 - **Null:** il tipo segue la colonna. Una proprietà obbligatoria che partiva da `null` è ora non inizializzata finché non ha un valore.
-- **Collezioni:** diventano array, anche nel costruttore.
+- **Collezioni:** diventano array, anche nel costruttore. `#[ORM\OrderBy]` e `indexBy` diventano gli argomenti [`orderBy:` e `indexBy:`](relations.md#collezioni-ordinate-e-indicizzate) della relazione.
 - **Altre proprietà:** Eyrie mappa ogni proprietà. Quelle che Doctrine ignorava hanno `#[NotMapped]`.
 
 ## Cosa resta da fare
@@ -69,7 +69,7 @@ Ciò che non ha equivalente mantiene il suo attributo Doctrine, con gli argoment
 | `cascade: ['persist']` | passa ogni entità a [`insert()`](writes.md), che le ordina |
 | `cascade: ['remove']`, `orphanRemoval`, `onDelete` | le chiavi esterne del database mantengono il loro `ON DELETE`; altrimenti, elimina tu le entità |
 | `fetch` | [`include()`](relations.md#caricare-le-relazioni), in ogni query |
-| `#[OrderBy]` | una collezione è ordinata per chiave primaria: ordina l'array, o scrivi una query |
+| `#[OrderBy]` su un'associazione, `indexBy` su un'associazione o su una colonna che può essere nulla | la collezione è ordinata per chiave primaria: ordina l'array, o scrivi una query |
 | `repositoryClass` | una tua classe, che riceve il `Database` |
 | `#[PrePersist]` e le altre callback | il costruttore, o un [trigger](database.md) |
 | un generatore di identificatori | `Uuid::v7()` nel costruttore |

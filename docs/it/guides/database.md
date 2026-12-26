@@ -1,7 +1,7 @@
 ---
 title: Funzioni e trigger
 description: Conserva funzioni, procedure e trigger di PostgreSQL insieme al codice, usali dalle entità e dalle query, ed esegui SQL grezzo.
-source_blob: 1b9c6058fbbe
+source_blob: 203b966a84e4
 ---
 
 Alcune regole è meglio che le custodisca il database, come un totale che deve restare corretto qualunque cosa scriva la riga. Eyrie conserva il loro SQL nel tuo progetto, ne segue le modifiche nelle migrazioni, e permette alle entità e alle closure di usarle.
@@ -158,7 +158,8 @@ $count = $db->execute('UPDATE users SET status = ? WHERE id = ?', ['disabled', 7
 - Un parametro è un `int`, un `float`, un `bool`, una `string`, `null`, o un oggetto convertito come nelle query: una data viene scritta nel formato in cui Eyrie la salva (con il suo fuso orario su PostgreSQL, in UTC su MySQL, MariaDB e SQLite), una enum fornisce il suo valore, un oggetto valore il suo valore salvato, e un oggetto con `__toString()` il suo testo. Per una colonna di tipo `DATE`, fornisci `$date->format('Y-m-d')`. Un array lancia una `Eyrie\Exception\InvalidArgumentException` (`A value of type array cannot be sent to the database`): fornisci i suoi valori uno per uno, o codificalo con `json_encode()`.
 - `iterate()` non copia le righe in un array PHP, ma PostgreSQL invia l'intero risultato a PDO prima della prima riga, e così fa MySQL. Per un risultato di grandi dimensioni, un [`foreach` su una query](queries.md#leggere-molte-righe) lo legge invece a blocchi.
 - MySQL e MariaDB contano le righe i cui valori sono cambiati, non le righe trovate, a meno che la connessione non sia stata aperta con `\Pdo\Mysql::ATTR_FOUND_ROWS`, come fanno i bridge Symfony e Laravel (vedi [MySQL](mysql.md)).
-- L'SQL grezzo non viene modificato da Eyrie: i [filtri](queries.md#filtri-per-ogni-query), i [tenant e il soft delete](soft-delete-and-tenants.md) **non** vengono applicati. Aggiungi tu le loro condizioni.
+- Per ottenere entità, usa [`fromSql()`](queries.md#entità-da-sql-grezzo): il tenant, la cancellazione logica e i filtri si applicano alle sue righe.
+- Eyrie non modifica l'SQL di questi metodi: i [filtri](queries.md#filtri-per-ogni-query), i [tenant e la cancellazione logica](soft-delete-and-tenants.md) **non** vengono applicati. Aggiungi tu le loro condizioni.
 - Le istruzioni vengono fornite al [logger delle query](#registrare-le-istruzioni), ed eseguite nella transazione corrente: racchiudine diverse in [`$db->transaction()`](writes.md#transazioni) per renderle atomiche.
 - Un'istruzione rifiutata dal database lancia la `\PDOException` di PDO.
 

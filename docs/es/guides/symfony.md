@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Usa Eyrie en una aplicación Symfony, con el precalentamiento de la caché, un comando de lint y un panel del profiler.
-source_blob: db2b1f348256
+source_blob: c257e3a165fc
 ---
 
 Eyrie incluye un bundle de Symfony, para Symfony 8.2 y posterior.
@@ -51,6 +51,7 @@ Por defecto, Eyrie se conecta a la base de datos PostgreSQL, [MySQL](mysql.md), 
 eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true: keeps the connection of each php-fpm process
+    request_database: Eyrie\Database             # la base de datos de los argumentos de controlador y de UniqueEntity
     paths: ['%kernel.project_dir%/src']          # the entities, and the queries to warm up and lint
     migrations: '%kernel.project_dir%/migrations' # directory of the SQL migrations
     ignored_tables: ['messenger_*']              # default: []
@@ -104,17 +105,138 @@ final readonly class TenantDatabase
 
     public function get(): Database
     {
-        $user = $this->security->getUser();
-        if (!$user instanceof User) { // getUser() returns a UserInterface, or null when nobody is logged in
-            throw new \LogicException('No user of the application is logged in');
-        }
+        $user = $this->security->getUser(); // null cuando nadie ha iniciado sesión
 
-        return $this->db->forTenant($user->tenant);
+        return $user instanceof User ? $this->db->forTenant($user->tenant) : $this->db;
     }
 }
 ```
 
+Sin usuario, es la base de datos sin tenant: las páginas públicas funcionan, y una consulta sobre una entidad con `#[Tenant]` lanza una excepción, sin devolver nunca las filas de todos los tenants. `$user->tenant` debe estar cargado: el [proveedor `eyrie`](#autenticación) carga la relación marcada con `#[Tenant]`.
+
 `forTenant()` lanza `Eyrie\Exception\InvalidArgumentException` cuando el objeto no es ni una entidad ni un valor almacenado como entero o como texto, como un `Uuid` o un backed enum. Cada llamada devuelve una nueva copia, que comparte la conexión: en modo worker no pasa nada de una petición a la siguiente.
+
+## Entidades en los controladores
+
+Un argumento de controlador tipado con una entidad recibe la que nombra la ruta. Su clave primaria es el parámetro de la ruta con el nombre del argumento, o `id`:
+
+```php
+use App\Entity\Post;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/posts/{id}')]
+public function show(Post $post): Response
+```
+
+Otra propiedad se nombra en la ruta, antes del argumento, con la [sintaxis de Symfony][route-mapping]:
+
+```php
+#[Route('/blog/{slug:post}')]
+public function read(Post $post): Response
+```
+
+El `#[MapEntity]` de Eyrie nombra otro parámetro, o varias propiedades:
+
+```php
+use Eyrie\Bridge\Symfony\Attribute\MapEntity;
+
+#[Route('/posts/{post_id}/comments/{id}')]
+public function comment(#[MapEntity(id: 'post_id')] Post $post, Comment $comment): Response
+
+#[Route('/shops/{shop}/posts/{slug}')]
+public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'slug'])] Post $post): Response
+```
+
+- Una entidad que no se encuentra da un 404, cuyo texto en desarrollo es el `message:` de `#[MapEntity]`. Un argumento que puede ser nulo, `?Post $post`, recibe `null`.
+- El comentario de arriba se lee por su propia clave primaria: nada comprueba que pertenece al artículo. Compáralos en el controlador cuando importe.
+- Una entidad cuya clave primaria tiene varias columnas necesita un `mapping:`. Una relación, como `shop` arriba, se da por la clave primaria de su entidad.
+- Tu propio resolver para una entidad va primero cuando la ruta solo tiene un `id`: tiene una prioridad de 0 por defecto, y el de Eyrie -10. Cuando la ruta nombra el argumento, como `{post}` o `{slug:post}`, o con `#[MapEntity]`, Eyrie va primero, con 110.
+- Las relaciones no se cargan. Consulta la entidad en el controlador cuando necesite [`include()`](relations.md#cargar-relaciones).
+- `#[MapEntity(disabled: true)]` deja el argumento a los demás resolvers. Una clase que no es una entidad de Eyrie siempre se les deja, como una entidad que aún mapea Doctrine.
+
+## Valores únicos
+
+`#[UniqueEntity]` comprueba, durante la [validación][validation], que ninguna otra entidad tiene el mismo valor. Necesita `symfony/validator`:
+
+```php
+use Eyrie\Bridge\Symfony\Validator\UniqueEntity;
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Unique;
+
+#[Entity(table: 'users')]
+#[UniqueEntity(['email'], message: 'The address {{ value }} is already used.')]
+final class User
+{
+    public private(set) int $id;
+
+    #[Unique]
+    public string $email;
+}
+```
+
+Varias propiedades son únicas en conjunto: `#[UniqueEntity(['shop', 'slug'], errorPath: 'slug')]`. Una entidad con un `null` en una de ellas es válida, salvo con `ignoreNull: false`. Una entidad leída de la base de datos puede conservar su propio valor: se reconoce por su clave primaria, que la restricción no puede comprobar por esta razón.
+
+La comprobación lee las mismas filas que la clave única de la base de datos:
+
+- las que oculta un [filtro](queries.md#filtros-para-todas-las-consultas);
+- las borradas con un [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), salvo que el `#[Unique]` las excluya, con `where: 'deleted_at IS NULL'`;
+- en el tenant de la petición, o en todos los tenants con `allTenants: true`.
+
+Conserva el [`#[Unique]`](migrations.md#describir-las-tablas) de la base de datos: dos peticiones pueden ejecutar la comprobación al mismo tiempo, antes de que ninguna escriba.
+
+## Autenticación
+
+El proveedor `eyrie` carga los usuarios desde una entidad que implementa `UserInterface`, y `PasswordAuthenticatedUserInterface` cuando tiene contraseña. Necesita `symfony/security-bundle`:
+
+```yaml
+# config/packages/security.yaml
+security:
+    password_hashers:
+        App\Entity\User: auto
+    providers:
+        users:
+            eyrie:
+                class: App\Entity\User
+                property: email               # lo que devuelve getUserIdentifier()
+                password_property: password   # opcional
+```
+
+- Con una sesión, el usuario se vuelve a leer en cada petición, por clave primaria.
+- `password_property` nombra la propiedad que contiene el hash. Cuando cambia el algoritmo o su coste, Symfony vuelve a calcular el hash de la contraseña en el siguiente inicio de sesión, y Eyrie escribe solo esta columna. Sin ella, o cuando la propiedad es `readonly`, se conserva el hash anterior: declárala `private(set)`.
+- El usuario se carga con la relación marcada con `#[Tenant]`, y ninguna otra. Una entidad con su propio `__serialize()` debe conservar su clave primaria en la sesión.
+- El proveedor lee los usuarios de **todos los tenants**, ya que el tenant suele venir del usuario. `property` debe ser entonces única entre todos ellos: dos usuarios encontrados lanzan una `Eyrie\Exception\LogicException`. Pon un `#[Unique]` solo en esta propiedad, que `eyrie:schema:check` señala porque no contiene el tenant, y `#[UniqueEntity(['email'], allTenants: true)]`. Cuando varios tenants pueden usar la misma dirección, escribe un [proveedor propio][user-provider], que encuentre primero el tenant, por ejemplo a partir del host.
+
+## La base de datos de una petición
+
+`#[MapEntity]` y `#[UniqueEntity]` leen el servicio `Eyrie\Database`. Una entidad con un [`#[Tenant]`](soft-delete-and-tenants.md#tenants) lanza ahí una excepción, porque el tenant no está elegido. Dales la base de datos de la petición, aquí la del `TenantDatabase` [de arriba](#filtrar-por-el-usuario-actual):
+
+```yaml
+# config/services.yaml
+services:
+    app.request_database:
+        class: Eyrie\Database
+        factory: ['@App\TenantDatabase', 'get']
+        shared: false   # una para cada uso: nunca se guarda para la siguiente petición
+
+# config/packages/eyrie.yaml
+eyrie:
+    request_database: app.request_database
+```
+
+Un artículo de otro tenant es entonces un 404, y una dirección es única en su tenant. Los [filtros](queries.md#filtros-para-todas-las-consultas) de `filtered()` ocultan del mismo modo las entidades de los argumentos; `#[UniqueEntity]` lee las filas que ocultan.
+
+## Entidades en los formularios
+
+Un `ChoiceType` enumera entidades, sin un tipo propio:
+
+```php
+$builder->add('category', ChoiceType::class, [
+    'choices' => $this->db->from(Category::class)->orderBy(fn(Category $c) => $c->name)->toList(),
+    'choice_value' => 'id',
+    'choice_label' => 'name',
+]);
+```
 
 ## Caché y entornos
 
@@ -159,3 +281,6 @@ final readonly class Deployer
 El servicio `Database` también está disponible como el servicio público `eyrie`, un alias de `Eyrie\Database`.
 
 [flex]: https://symfony.com/doc/current/setup/flex.html
+[route-mapping]: https://symfony.com/doc/current/routing.html#parameter-conversion
+[validation]: https://symfony.com/doc/current/validation.html
+[user-provider]: https://symfony.com/doc/current/security/user_providers.html#creating-a-custom-user-provider

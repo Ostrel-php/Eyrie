@@ -1,7 +1,7 @@
 ---
 title: Migraciones
 description: Genera migraciones SQL a partir de las entidades, ejecútalas y comprueba la base de datos en la CI.
-source_blob: 803e2f4b865c
+source_blob: 744758cb9458
 ---
 
 Eyrie compara las entidades con la base de datos y escribe la diferencia como una migración SQL. Las entidades son la única descripción del esquema.
@@ -64,6 +64,50 @@ Las opciones cubren los demás índices de PostgreSQL, en SQL. Un índice sobre 
 ```
 
 Eyrie reconoce estos índices por el final de su nombre, un hash de su definición: consérvalo cuando renombres uno.
+
+### Restricciones de comprobación
+
+`#[Check]` es una condición, en SQL, que la base de datos comprueba en cada fila que escribe. Es la última protección frente al SQL en bruto, otra aplicación o un `update()` sobre el conjunto, que no ejecutan ninguna validación:
+
+```php
+#[Entity(table: 'products')]
+#[Check('discount_price IS NULL OR discount_price < price')]
+final class Product
+{
+    public private(set) int $id;
+
+    #[Check('price >= 0')]
+    public int $price;
+
+    public ?int $discountPrice = null;
+}
+```
+
+- Se pone en una propiedad o en la clase, tantas veces como haga falta. El lugar no cambia nada.
+- La expresión nombra las columnas, no las propiedades. Se acepta una fila para la que es `null`.
+- Una fila que la incumple lanza una `\PDOException`, cuyo mensaje lleva el nombre de la restricción, formado por la tabla y la expresión: `products_price_0_1a2b3c4d`. Su final es un hash que Eyrie reconoce: consérvalo.
+- Añadir una restricción falla cuando una fila ya la incumple: corrige primero las filas, en la misma migración.
+- Una restricción cuya expresión cambia, o que ya no se declara, la elimina la migración siguiente. No se pierde ningún dato, y la regla anterior rechazaría valores que la entidad acepta. Las restricciones que escribiste a mano no se tocan.
+
+### Comentarios
+
+`comment:` escribe un comentario en una columna o una tabla, para las personas y las herramientas que leen la base de datos sin el código:
+
+```php
+#[Entity(table: 'products', comment: 'What the shop sells')]
+final class Product
+{
+    #[Column(comment: 'In cents, without tax')]
+    public int $price;
+
+    #[ForeignKey(comment: 'Who makes it')]
+    public Supplier $supplier;
+}
+```
+
+`eyrie:migrations:generate` escribe los comentarios que faltan o son distintos, y `eyrie:schema:check` no los señala: las entidades funcionan sin ellos. Un comentario de la base de datos sin `comment:` se deja como está. SQLite no tiene comentarios, y los ignora.
+
+### La clave primaria
 
 La clave primaria es la propiedad `id`, o las marcadas con `#[PrimaryKey]`. La base de datos genera una clave `int`; otro tipo necesita un `default`, o un valor proporcionado por la aplicación.
 

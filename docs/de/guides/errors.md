@@ -1,7 +1,7 @@
 ---
 title: Fehler und Fehlerbehebung
 description: Jede Exception, die Eyrie auslöst, wann sie ausgelöst wird und was zu tun ist, sowie die Lösungen für häufige Probleme.
-source_blob: bacb4b461172
+source_blob: d91d724ac453
 ---
 
 Eyrie scheitert früh und deutlich: Eine Closure, die nicht übersetzt werden kann, ein fehlerhaftes Mapping oder eine falsche Verwendung löst eine Exception mit einer Meldung aus, die die fehlerhafte Klasse, Eigenschaft oder Zeile nennt. Nichts wird stattdessen stillschweigend in PHP ausgewertet, und nichts wird hinter deinem Rücken geladen.
@@ -42,7 +42,7 @@ Alle Klassen befinden sich im Namespace `Eyrie\Exception`.
 | `TransactionCancelledException` | `\PDOException` | MySQL oder MariaDB die gesamte Transaktion nach einem Deadlock abgebrochen hat: ausgelöst von der Anweisung, die ihn erlitten hat, mit dem SQLSTATE `40001`, und von jeder danach in derselben Transaktion gesendeten Anweisung. | Führe die gesamte Transaktion von ihrem Anfang an erneut aus. Siehe [Deadlocks](writes.md#deadlocks-unter-mysql-und-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | Der an `Query::page()` übergebene Cursor fehlerhaft ist oder für eine Abfrage mit einer anderen Sortierung erstellt wurde: `The cursor is invalid, or was built for another sort.` | Der Cursor stammt meist aus einer URL: Antworte mit einem HTTP 400 oder beginne erneut mit der ersten Seite. |
 | `MigrationException` | `\RuntimeException` | Eine Migration nicht generiert oder ausgeführt werden kann: eine Migration, die nach ihrer Ausführung geändert wurde, eine beim Vergleichen noch nicht ausgeführte Migration, eine fehlgeschlagene Anweisung, eine Migration nur mit Kommentaren, keine Entität gefunden. | Lies die Meldung: Sie nennt die Migration und die Lösung. Siehe [Migrationen](migrations.md). |
-| `LogicException` | `\LogicException` | Eine falsche Verwendung von Eyrie, die im Code zu korrigieren ist: eine Abfrage ohne ihren Mandanten, `forUpdate()` außerhalb einer Transaktion, das Lesen einer Referenz, eine unbekannte Relation, `upsert()` auf einer Entität mit `#[Version]`, eine Funktion, die die Datenbank nicht hat. | Korrigiere den Code: Die Meldung sagt, was erwartet wird. |
+| `LogicException` | `\LogicException` | Eine falsche Verwendung von Eyrie, die im Code zu beheben ist: eine Abfrage ohne ihren Mandanten, `forUpdate()` außerhalb einer Transaktion, das Lesen einer Referenz, eine unbekannte Relation, `include()` einer Relation, die nicht null sein kann und deren Zeile zu einem anderen Mandanten gehört, eine Abfrage innerhalb einer Closure auf einer anderen Kopie der Datenbank, `upsert()` auf einer Entität mit `#[Version]`, eine Funktion, die die Datenbank nicht hat. | Korrigiere den Code: Die Meldung sagt, was erwartet wird. |
 | `InvalidArgumentException` | `\InvalidArgumentException` | Ein Wert, den Eyrie nicht akzeptiert: ein nicht unterstützter Treiber, ein Parameter von rohem SQL, der kein Skalar ist, Entitäten verschiedener Klassen in einem `upsert()`, ein Ziel der falschen Klasse in `link()`, ein ungültiger Prozedurname, eine Seitengröße unter 1. | Korrigiere den übergebenen Wert: Die Meldung nennt ihn. |
 | `RuntimeException` | `\RuntimeException` | Ein Fehler der Umgebung, etwa ein Cache-Verzeichnis, in das nicht geschrieben werden kann. | Korrigiere die Umgebung, etwa die Berechtigungen des Cache-Verzeichnisses. |
 
@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 ```
 
 Eine `Eyrie\Exception\LogicException`. Die Entität wurde an `update()`, `delete()` oder als Relation übergeben, bevor sie eingefügt wurde. Füge sie zuerst ein oder im selben `insert()`-Aufruf wie die Entitäten, die auf sie verweisen.
+
+### Ein Fremdschlüssel wurde nach update() zu NULL
+
+Es wird kein Fehler geworfen. Die Entität wurde mit `include()` aus einer Datenbank gelesen, in der ein [Filter](queries.md#filter-für-jede-abfrage) oder ein [Mandant](soft-delete-and-tenants.md#mandanten) die verknüpfte Entität verbirgt, daher ist ihre Eigenschaft `null`. Danach wurde eine **Kopie** davon aktualisiert: ein `clone` oder eine Entität, die aus einer Session, einem Cache oder einer Queue zurückgeholt wurde. Eyrie schützt nur den Fremdschlüssel des Objekts, das die Abfrage zurückgegeben hat.
+
+Schreibe die Kopie mit [`$db->track($copy)`](queries.md#eine-kopie-einer-entität-mit-einer-verborgenen-relation-aktualisieren), das nur die geänderten Spalten schreibt.
 
 ### Abfragen, die nach einem Deployment nicht zum Code passen
 

@@ -1,7 +1,7 @@
 ---
 title: Fonctions et triggers
 description: Conserver les fonctions, procédures et triggers de PostgreSQL avec le code, les utiliser depuis les entités et les requêtes, et exécuter du SQL brut.
-source_blob: 1b9c6058fbbe
+source_blob: 203b966a84e4
 ---
 
 Certaines règles sont mieux gardées par la base de données, comme un total qui doit rester juste quel que soit ce qui écrit la ligne. Eyrie conserve leur SQL dans votre projet, suit leurs modifications dans les migrations, et permet aux entités et aux closures de les utiliser.
@@ -158,7 +158,8 @@ $count = $db->execute('UPDATE users SET status = ? WHERE id = ?', ['disabled', 7
 - Un paramètre est un `int`, un `float`, un `bool`, une `string`, `null`, ou un objet converti comme dans les requêtes : une date est écrite dans le format qu'Eyrie stocke (avec son fuseau horaire sur PostgreSQL, en UTC sur MySQL, MariaDB et SQLite), une enum donne sa valeur, un objet valeur sa valeur stockée, et un objet avec `__toString()` son texte. Pour une colonne de type `DATE`, donnez `$date->format('Y-m-d')`. Un tableau lève une `Eyrie\Exception\InvalidArgumentException` (`A value of type array cannot be sent to the database`) : donnez ses valeurs une par une, ou encodez-le avec `json_encode()`.
 - `iterate()` ne copie pas les lignes dans un tableau PHP, mais PostgreSQL envoie tout le résultat à PDO avant la première ligne, et MySQL aussi. Pour un résultat volumineux, un [`foreach` sur une requête](queries.md#lire-beaucoup-de-lignes) le lit plutôt par lots.
 - MySQL et MariaDB comptent les lignes dont les valeurs ont changé, pas les lignes trouvées, sauf si la connexion a été ouverte avec `\Pdo\Mysql::ATTR_FOUND_ROWS`, comme le font les bridges Symfony et Laravel (voir [MySQL](mysql.md)).
-- Le SQL brut n'est pas modifié par Eyrie : les [filtres](queries.md#filtres-pour-toutes-les-requêtes), les [tenants et le soft delete](soft-delete-and-tenants.md) ne sont **pas** appliqués. Ajoutez vous-même leurs conditions.
+- Pour obtenir des entités, utilisez [`fromSql()`](queries.md#des-entités-depuis-du-sql-brut) : le tenant, la suppression logique et les filtres s'appliquent à ses lignes.
+- Le SQL de ces méthodes n'est pas modifié par Eyrie : les [filtres](queries.md#filtres-pour-toutes-les-requêtes), les [tenants et la suppression logique](soft-delete-and-tenants.md) ne sont **pas** appliqués. Ajoutez leurs conditions vous-même.
 - Les instructions sont transmises au [logger de requêtes](#journaliser-les-instructions), et s'exécutent dans la transaction courante : englobez-en plusieurs dans [`$db->transaction()`](writes.md#transactions) pour les rendre atomiques.
 - Une instruction refusée par la base de données lève la `\PDOException` de PDO.
 

@@ -1,7 +1,7 @@
 ---
 title: Écrire des données
 description: Insérer, mettre à jour et supprimer des entités, modifier de nombreuses lignes à la fois, suivre les modifications et utiliser les transactions.
-source_blob: 26cce5bc248f
+source_blob: 702457837f68
 ---
 
 Eyrie n'écrit que ce que vous lui demandez, quand vous le lui demandez : aucune unit of work ne fait le flush de chaque entité chargée. Chaque méthode de cette page envoie immédiatement ses instructions, et retourne lorsque la base de données a répondu.
@@ -32,6 +32,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - L'ordre des arguments ne compte pas : `$db->insert($line, $order, $customer)` insère le client, la commande, puis la ligne, et `delete()` fait l'inverse. Une entité qui n'est pas donnée n'est jamais écrite, même quand une autre y fait référence : `$db->insert($order, ...$order->lines)`.
 - Les entités d'une même classe sont insérées en une seule instruction : `$db->insert(...$countries)` insère 1 000 entités en quelques millisecondes.
 - `update()` écrit chaque colonne initialisée, qu'elle ait changé ou non. Pour n'écrire que les colonnes modifiées, voir [Suivre les modifications](#suivre-les-modifications).
+- Une relation que `include()` a lue comme `null` parce qu'un filtre ou le tenant masque son entité garde sa clé étrangère. Ce n'est pas vrai pour un `clone`, ni pour une entité reprise d'une session ou d'un cache : `update()` efface la clé étrangère, sauf si la copie est [suivie](queries.md#modifier-la-copie-dune-entité-dont-une-relation-est-masquée).
 
 Un id généré par la base de données peut être déclaré sans argument de constructeur, grâce à la visibilité asymétrique de PHP 8.4 : il est lisible partout, et seul Eyrie l'affecte.
 
@@ -110,6 +111,7 @@ $db->upsert(fn(Stock $s) => [$s->product, $s->warehouse], ...$stocks);   // une 
 
 - La clé est la clé primaire, ou un `#[Unique]` de l'entité : la base de données trouve la ligne grâce à son index unique. Un `#[Unique(where: ...)]` partiel fonctionne sur PostgreSQL et SQLite. Une autre clé lève une `Eyrie\Exception\LogicException`.
 - Chaque colonne que `insert()` écrirait est mise à jour, sauf la clé et la clé primaire. Après l'appel, chaque entité a la clé primaire et les valeurs calculées de sa ligne, qu'elle ait été insérée ou mise à jour.
+- Avec un [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete), `upsert()` restaure la ligne supprimée qui a la clé : un import fait revenir ce qu'un utilisateur avait supprimé.
 - Une propriété non initialisée conserve la valeur de la ligne existante. Sa colonne doit avoir une valeur par défaut ou accepter `null` : la base de données vérifie la ligne qu'elle insérerait, même quand elle en met à jour une autre.
 - Les entités d'un appel sont écrites dans une seule transaction, même lorsqu'il n'y en a qu'une : toutes ou aucune. Un appel sans entités ne fait rien.
 
@@ -120,7 +122,8 @@ Certains appels sont refusés avant que quoi que ce soit ne soit envoyé à la b
 | Des entités de classes différentes : un appel prend une seule classe | `Eyrie\Exception\InvalidArgumentException` |
 | Deux entités avec la même clé dans un même appel | `Eyrie\Exception\InvalidArgumentException` |
 | Une entité portant un `#[Version]` : la version de la ligne existante ne peut pas être vérifiée. Utilisez `insert()` et `update()` | `Eyrie\Exception\LogicException` |
-| Une entité portant un `#[SoftDelete]` : une ligne supprimée aurait la clé, et aucune requête ne la retournerait. Utilisez `insert()` et `update()`, ou `restore()` | `Eyrie\Exception\LogicException` |
+| Avec `insertMissing()`, une entité portant un `#[SoftDelete]`, sauf si le `#[Unique]` écarte les lignes supprimées : une ligne supprimée aurait la clé, et aucune requête ne la retournerait | `Eyrie\Exception\LogicException` |
+| Avec un `#[Unique]` qui écarte les lignes supprimées, une entité dont la date de suppression est définie : chaque appel l'insérerait de nouveau | `Eyrie\Exception\LogicException` |
 | Une entité portant un [`#[Tenant]`](soft-delete-and-tenants.md#tenants) dont la clé ne contient pas la propriété du tenant | `Eyrie\Exception\LogicException` |
 | Sur MySQL et MariaDB, une entité avec une autre clé unique, ou qui donne sa clé primaire (voir ci-dessous) | `Eyrie\Exception\LogicException` |
 

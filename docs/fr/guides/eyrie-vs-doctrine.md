@@ -1,7 +1,7 @@
 ---
 title: Eyrie face à Doctrine
 description: Ce que propose chaque ORM, fonctionnalité par fonctionnalité, avec les différences mesurées.
-source_blob: b3a448b35e8e
+source_blob: b2194ae56335
 ---
 
 Eyrie et Doctrine ORM mappent tous deux des objets PHP sur des tables, avec des conceptions différentes. Eyrie écrit les requêtes sous forme de closures PHP, écrit de manière explicite et versionne les procédures stockées, les fonctions et les triggers avec le schéma. Doctrine apporte une unit of work, l'héritage, des événements et davantage de bases de données. Les deux suivent le versionnage sémantique : Eyrie depuis la 1.0, Doctrine ORM dans ses versions 3.x. Cette page les compare pour vous aider à choisir ; [Venir de Doctrine](doctrine.md) montre comment convertir une application.
@@ -59,10 +59,10 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | Conditions sur les collections | **Oui** : `array_any`, `array_all`, `count()` sur les relations | **Oui** : `EXISTS`, `MEMBER OF`, `SIZE`, `IS EMPTY` |
 | Sous-requêtes | **Oui** : dans les conditions : `any()`, agrégats, `IN (SELECT ...)` | **Oui** : dans `WHERE`, `HAVING`, `SELECT` ; pas dans `FROM` |
 | Jointures sans relation | **Non** : sous-requêtes corrélées uniquement | **Oui** : jointures d'entités avec `ON` |
-| UNION, CTE, fonctions de fenêtrage | **Non** | **Avec limites** : pas en DQL ; `UNION` et CTE dans le QueryBuilder de DBAL |
+| UNION, CTE, fonctions de fenêtre | **Avec limites** : dans le SQL de `fromSql()`, qui retourne des entités | **Avec limites** : pas en DQL ; `UNION` et CTE dans le QueryBuilder du DBAL |
 | Filtres et tri par chemin | **Oui** : `wherePath()`, `orderByPath()`, vérifiés par rapport au mapping | **Oui** : chaînes du QueryBuilder |
 | Afficher le SQL | **Oui** : `toSql()` | **Oui** : `getSQL()` |
-| SQL brut | **Avec limites** : `fetchAll()`, `iterate()`, `execute()` : des lignes, paramètres convertis comme dans les requêtes, pas d'hydratation d'entités | **Oui** : `NativeQuery` avec `ResultSetMapping` hydrate des entités ; connexion DBAL |
+| SQL brut | **Oui** : `fromSql()` : une requête sur des entités, filtrée comme les autres ; `fetchAll()`, `iterate()`, `execute()` : des lignes | **Oui** : `NativeQuery` avec `ResultSetMapping` hydrate des entités ; connexion DBAL |
 | Modes d'hydratation | **Avec limites** : entités, DTO, scalaires ou tableaux, choisis par `select()` | **Oui** : objet, tableau, scalaire, scalaire unique, colonne scalaire, hydrateurs personnalisés |
 
 ### Lecture
@@ -74,7 +74,7 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | Pagination par clé (keyset) | **Oui** : `page(20, $cursor)`, curseurs suivant et précédent | **Oui** : `CursorPaginator` (3.7) |
 | Verrous pessimistes | **Oui** : `forUpdate()`, `forShare()`, `skipLocked`, `noWait` avec `LockNotAvailableException` | **Avec limites** : verrous en lecture et en écriture ; `SKIP LOCKED` uniquement dans le QueryBuilder de DBAL |
 | Verrous optimistes | **Oui** : `#[Version]` (entier) | **Oui** : `#[Version]` |
-| Filtres globaux | **Avec limites** : `filtered()` avec une closure de `Filter` ; une jointure ou une sous-requête sur une entité filtrée lève une exception | **Oui** : `SQLFilter`, chaînes SQL ajoutées à chaque requête |
+| Filtres globaux | **Oui** : `filtered()` avec une closure `Filter`, y compris dans les jointures et les sous-requêtes | **Oui** : `SQLFilter`, chaînes SQL ajoutées à chaque requête |
 | Soft delete | **Oui** : `#[SoftDelete]` : masqué dans les requêtes, les collections et les sous-requêtes, `withDeleted()`, `restore()` | **Extension** : un `SQLFilter`, ou l'extension SoftDeleteable de Gedmo |
 | Multi-tenant | **Oui** : `#[Tenant]`, `forTenant()` : requêtes, jointures et écritures vérifiées ; un tenant oublié lève une exception | **Avec limites** : un `SQLFilter` sur les requêtes ; `persist()` et `flush()` ne sont pas vérifiés |
 
@@ -105,8 +105,8 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | Lazy loading | **Non** : une relation non chargée est non initialisée et lève une exception à la lecture | **Oui** : lazy ghosts, collections `EXTRA_LAZY` |
 | Eager loading | **Oui** : `include()` par requête, chaînable ; collections dans une seconde requête | **Oui** : fetch joins, `fetch: EAGER` par lots |
 | Cascade, suppression des orphelins | **Non** : `insert()` ordonne les entités liées ; la base de données conserve son `ON DELETE` | **Oui** : `persist`, `remove`, `refresh`, `detach`, `orphanRemoval` |
-| Collections triées | **Non** : triées par clé primaire | **Oui** : `#[OrderBy]` |
-| Collections indexées | **Non** | **Oui** : `indexBy`, `INDEX BY` |
+| Collections triées | **Oui** : `orderBy:` sur `#[ReferencedBy]` et `#[LinkedBy]` | **Oui** : `#[OrderBy]` |
+| Collections indexées | **Oui** : `indexBy:` sur `#[ReferencedBy]` et `#[LinkedBy]` | **Oui** : `indexBy`, `INDEX BY` |
 
 ### Écriture
 
@@ -160,8 +160,8 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | Index partiels | **Oui** : PostgreSQL et SQLite | **Avec limites** : PostgreSQL uniquement |
 | Index sur expression, méthodes d'index | **Oui** : expressions sur PostgreSQL et MySQL ; `using` sur PostgreSQL | **Non vérifié** |
 | Index pour le soft delete et les tenants | **Oui** : `(tenant, deleted_at)` ajouté par les migrations | **Non** |
-| Contraintes check | **Non** | **Non** : SQL brut dans une migration |
-| Commentaires de colonnes | **Non** | **Oui** : par plateforme |
+| Contraintes de vérification | **Oui** : `#[Check]`, créées et supprimées par les migrations | **Non** : SQL brut dans une migration |
+| Commentaires de colonnes | **Oui** : `comment:` sur les colonnes et la table | **Oui** : selon la plateforme |
 | Jeu de caractères et collation par colonne | **Avec limites** : via le type SQL | **Oui** |
 | Schémas de base de données (namespaces) | **Non** | **Avec limites** : PostgreSQL et SQL Server |
 
@@ -174,15 +174,15 @@ Le micro-benchmark a été mesuré avec `make bench` le 25 décembre 2026 ; la b
 | MariaDB | **Oui** : 10.11 à 12.x | **Oui** : 10.4.3 et plus |
 | SQLite | **Oui** : 3.40 et plus, tables STRICT ; pas de code stocké | **Oui** : 3.37.2 et plus |
 | SQL Server, Oracle, Db2 | **Non** | **Oui** |
-| MongoDB | **Prévu** : mapper de documents prévu pour la 1.1 (ADR 0025) | **Extension** : Doctrine MongoDB ODM, un projet séparé |
+| MongoDB | **Prévu** : mapper de documents prévu pour la 1.2 (ADR 0025) | **Extension** : Doctrine MongoDB ODM, un projet séparé |
 
 ### Runtimes et outillage
 
 | Fonctionnalité | Eyrie | Doctrine |
 |---|---|---|
 | Mode worker de FrankenPHP | **Oui** : aucun état par requête ; se reconnecte après une inactivité ou une erreur | **Oui** : mesuré dans bench/shop ; entity manager réinitialisé à chaque requête |
-| Symfony | **Oui** : bundle, recette Flex, panneau du profiler, préchauffage du cache | **Oui** : DoctrineBundle, DoctrineMigrationsBundle |
-| Laravel | **Oui** : service provider, compatible avec Octane | **Extension** : laravel-doctrine/orm, tiers |
+| Symfony | **Oui** : bundle, recette Flex, panneau du profiler, préchauffage du cache, entités dans les contrôleurs, `UniqueEntity`, fournisseur d'utilisateurs | **Oui** : DoctrineBundle, DoctrineMigrationsBundle |
+| Laravel | **Oui** : service provider, compatible Octane, fournisseur d'utilisateurs, règles `Unique` et `Exists` | **Extension** : laravel-doctrine/orm, projet tiers |
 | PHPStan | **Oui** : extension utilisant le vrai traducteur | **Extension** : phpstan/phpstan-doctrine |
 | Migrer de l'un à l'autre | **Oui** : une règle Rector convertit les entités Doctrine ; fonctionne sur les tables de Doctrine | **Non vérifié** |
 | Une interface pour toutes les exceptions | **Oui** : `EyrieException` | **Non vérifié** |

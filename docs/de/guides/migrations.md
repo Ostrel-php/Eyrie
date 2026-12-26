@@ -1,7 +1,7 @@
 ---
 title: Migrationen
 description: SQL-Migrationen aus den Entitäten generieren, ausführen und die Datenbank in der CI prüfen.
-source_blob: 803e2f4b865c
+source_blob: 744758cb9458
 ---
 
 Eyrie vergleicht die Entitäten mit der Datenbank und schreibt den Unterschied als SQL-Migration. Die Entitäten sind die einzige Beschreibung des Schemas.
@@ -64,6 +64,50 @@ Optionen decken die anderen Indizes von PostgreSQL ab, in SQL. Ein Index auf ein
 ```
 
 Eyrie erkennt diese Indizes am Ende ihres Namens, einem Hash ihrer Definition: Behalte es bei, wenn du einen umbenennst.
+
+### Check-Constraints
+
+`#[Check]` ist eine Bedingung in SQL, die die Datenbank bei jeder Zeile prüft, die sie schreibt. Sie ist der letzte Schutz gegen rohes SQL, eine andere Anwendung oder ein mengenbasiertes `update()`, die keine Validierung ausführen:
+
+```php
+#[Entity(table: 'products')]
+#[Check('discount_price IS NULL OR discount_price < price')]
+final class Product
+{
+    public private(set) int $id;
+
+    #[Check('price >= 0')]
+    public int $price;
+
+    public ?int $discountPrice = null;
+}
+```
+
+- Es steht auf einer Eigenschaft oder auf der Klasse, beliebig oft. Die Stelle ändert nichts.
+- Der Ausdruck nennt die Spalten, nicht die Eigenschaften. Eine Zeile, für die er `null` ist, wird akzeptiert.
+- Eine Zeile, die dagegen verstößt, wirft eine `\PDOException`, deren Meldung den Namen des Constraints enthält, gebildet aus der Tabelle und dem Ausdruck: `products_price_0_1a2b3c4d`. Sein Ende ist ein Hash, den Eyrie erkennt: Behalte es.
+- Das Hinzufügen eines Constraints schlägt fehl, wenn eine Zeile bereits dagegen verstößt: Korrigiere zuerst die Zeilen, in derselben Migration.
+- Ein Constraint, dessen Ausdruck sich ändert oder der nicht mehr deklariert ist, wird von der nächsten Migration entfernt. Dabei gehen keine Daten verloren, und die bisherige Regel würde Werte ablehnen, die die Entität akzeptiert. Die von Hand geschriebenen Constraints bleiben unangetastet.
+
+### Kommentare
+
+`comment:` schreibt einen Kommentar auf eine Spalte oder eine Tabelle, für die Menschen und Werkzeuge, die die Datenbank ohne den Code lesen:
+
+```php
+#[Entity(table: 'products', comment: 'What the shop sells')]
+final class Product
+{
+    #[Column(comment: 'In cents, without tax')]
+    public int $price;
+
+    #[ForeignKey(comment: 'Who makes it')]
+    public Supplier $supplier;
+}
+```
+
+`eyrie:migrations:generate` schreibt die fehlenden oder abweichenden Kommentare, und `eyrie:schema:check` meldet sie nicht: Die Entitäten funktionieren ohne sie. Ein Kommentar der Datenbank ohne `comment:` bleibt, wie er ist. SQLite hat keine Kommentare und ignoriert sie.
+
+### Der Primärschlüssel
 
 Der Primärschlüssel ist die Eigenschaft `id` oder die mit `#[PrimaryKey]` markierten. Die Datenbank generiert einen `int`-Schlüssel; ein anderer Typ benötigt einen `default` oder einen von der Anwendung übergebenen Wert.
 

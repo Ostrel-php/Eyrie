@@ -1,7 +1,7 @@
 ---
 title: Soft delete e tenant
 description: Nascondi le righe eliminate e limita ogni tenant alle proprie righe, in ogni query e in ogni scrittura.
-source_blob: b9773990202f
+source_blob: 61c028e1bae8
 ---
 
 Due attributi di mapping nascondono righe da ogni query di un'entità e ne verificano le scritture:
@@ -97,7 +97,9 @@ $db->from(Invoice::class)
     ->delete();
 ```
 
-`upsert()` e `insertMissing()` rifiutano un'entità con un `#[SoftDelete]`, con una `Eyrie\Exception\LogicException`: una riga eliminata corrisponderebbe alla chiave, e l'entità riceverebbe una riga che nessuna query restituisce. Usa `insert()` e `update()`, oppure `restore()`.
+`upsert()` **ripristina** la riga eliminata che ha la chiave, poiché l'entità fornita non è eliminata: un'importazione riporta ciò che un utente aveva eliminato. Un'entità la cui data di eliminazione è impostata la scrive. Con una chiave che esclude le righe eliminate, `#[Unique('sku', where: 'deleted_at IS NULL')]` su PostgreSQL e SQLite, viene inserita una nuova riga accanto a quella eliminata, e un'entità eliminata lancia una `Eyrie\Exception\LogicException`: ogni chiamata la inserirebbe di nuovo.
+
+`insertMissing()` non modifica alcuna riga esistente: rifiuta un'entità con un `#[SoftDelete]`, con una `Eyrie\Exception\LogicException`, a meno che la sua chiave escluda le righe eliminate.
 
 ## Tenant
 
@@ -143,7 +145,9 @@ La condizione sul tenant viene aggiunta a:
 - le query di un'altra entità scritte in una closure;
 - la clausola `ON` dei join di una relazione verso un'entità, anche quando il percorso proviene da `orderByPath()` o `wherePath()`.
 
-Quando i dati sono coerenti, una riga correlata ha lo stesso tenant, e la condizione del join non cambia nulla. Un join fatto all'interno di una sottoquery, come `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, non riceve la condizione: la sottoquery ha la condizione della propria entità.
+Quando i dati sono coerenti, una riga correlata ha lo stesso tenant, e la condizione del join non cambia nulla. Dalla 1.1, un join fatto all'interno di una sottoquery, come `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, la riceve anch'esso: una query che vi legge un'entità con un `#[Tenant]` richiede `forTenant()` o `allTenants()`, come ogni altra.
+
+Quando i dati non sono coerenti, una relazione verso una riga di un altro tenant viene letta come `null`. L'`include()` di una relazione che non può essere nulla lancia allora una `Eyrie\Exception\LogicException` che la nomina: correggi la chiave esterna, o leggi la riga con `allTenants()`.
 
 ### Scrittura
 
@@ -165,6 +169,8 @@ $db->insert($invoice);          // $invoice->tenant is now $customer
 
 Con `allTenants()`, le scritture non vengono verificate: le entità forniscono il proprio tenant.
 
+Una relazione che può essere nulla verso una riga di un altro tenant viene letta come `null` da `include()`, e `update()` mantiene la sua chiave esterna. Usa `track()` per aggiornare un `clone` dell'entità, o una ripresa da una sessione: vedi [Aggiornare la copia di un'entità con una relazione nascosta](queries.md#aggiornare-la-copia-di-unentità-con-una-relazione-nascosta).
+
 ### Schema
 
 Una migrazione generata (`eyrie:migrations:generate`) crea un indice sulla colonna del tenant, poi sulla colonna della data di eliminazione, letti da ogni query dell'entità: `(tenant_id, deleted_at)`, o una sola delle due quando l'entità ha un solo attributo. Serve anche una chiave esterna verso il tenant, e non viene creato quando un indice inizia già con queste colonne. Vedi [Migrazioni](migrations.md).
@@ -173,7 +179,7 @@ Un `#[Unique]` di un'entità con un `#[Tenant]` dovrebbe contenere la colonna de
 
 ## Cosa non viene filtrato
 
-L'SQL grezzo (`fetchAll()`, `iterate()`, `execute()`), `call()` e `reference()` non vengono filtrati: Eyrie non modifica l'SQL scritto a mano, e `reference()` non legge alcuna riga.
+L'SQL grezzo (`fetchAll()`, `iterate()`, `execute()`), `call()` e `reference()` non vengono filtrati: Eyrie non modifica l'SQL scritto a mano, e `reference()` non legge alcuna riga. Le righe di [`fromSql()`](queries.md#entità-da-sql-grezzo) vengono filtrate, non le tabelle che legge il suo SQL.
 
 Su PostgreSQL, la [row-level security][rls] verifica una condizione nel database stesso, anche per l'SQL grezzo e gli altri client. Per esempio, con il tenant memorizzato in un'impostazione della transazione:
 
