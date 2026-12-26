@@ -262,6 +262,7 @@ The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 - [x] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
 - [x] The collections, converted to arrays
 - [x] The report, the command and the guide
+- [x] Release 1.2.0: tag, GitHub release, Packagist and the Flex recipe
 
 ## Version 1.3.0: document mapper
 
