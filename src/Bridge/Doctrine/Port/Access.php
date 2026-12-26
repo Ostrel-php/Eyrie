@@ -265,6 +265,7 @@ final class Access
     {
         $root = $receiver;
         while ($root instanceof Expr\MethodCall && $root->name instanceof Identifier && \in_array(strtolower($root->name->toString()), self::STEPS, true)) {
+            $this->checkManager($root);
             $root = $root->var;
         }
         if ($root instanceof Expr\PropertyFetch && $root->var instanceof Expr\Variable && 'this' === $root->var->name && $root->name instanceof Identifier) {
@@ -274,6 +275,11 @@ final class Access
                 return $this->ofRepository($class);
             }
             $holder = self::property($class, $property);
+            foreach (new NodeFinder()->findInstanceOf([$class], Expr\Assign::class) as $assign) {
+                if ($assign->var instanceof Expr\PropertyFetch && $assign->var->var instanceof Expr\Variable && 'this' === $assign->var->var->name && $assign->var->name instanceof Identifier && $property === $assign->var->name->toString()) {
+                    array_map($this->checkManager(...), new NodeFinder()->findInstanceOf([$assign->expr], Expr\MethodCall::class));
+                }
+            }
 
             return $this->ofClass($class, null !== $holder && $this->isDoctrine($root) ? $holder : null);
         }
@@ -289,6 +295,22 @@ final class Access
         return $this->variable($root, (string) $root->name);
     }
 
+    /** Refuses `$doctrine->getManager('archive')`: the database that the code receives is the default one. */
+    private function checkManager(Expr\MethodCall $call): void
+    {
+        $name = $call->name instanceof Identifier ? $call->name->toLowerString() : '';
+        $args = array_values(array_filter($call->args, static fn (Node $arg) => $arg instanceof Arg));
+        $manager = match (true) {
+            'getmanager' === $name => $args[0] ?? null,
+            'getrepository' === $name && !$this->isManager($call->var) => array_find($args, static fn (Arg $arg, int $i) => 'persistentManagerName' === ($arg->name?->toString() ?? (1 === $i ? 'persistentManagerName' : null))),
+            default => null,
+        };
+        $value = $manager?->value;
+        if (null !== $value && !($value instanceof Node\Scalar\String_ && 'default' === $value->value) && !($value instanceof Expr\ConstFetch && 'null' === $value->name->toLowerString())) {
+            throw new NotConvertible('another entity manager than the default one: give its own Eyrie\Database to the class');
+        }
+    }
+
     private function isDoctrine(Expr $expr): bool
     {
         return $this->project->types->is($expr, ObjectManager::class, ConnectionRegistry::class);
@@ -296,6 +318,11 @@ final class Access
 
     private function ofRepository(Stmt\ClassLike $class): Expr
     {
+        $name = (string) self::nameOf($class);
+        $constructor = class_exists($name) ? new \ReflectionClass($name)->getConstructor() : null;
+        if (null === $class->getMethod('__construct') && isset($this->project->classes[strtolower((string) $constructor?->getDeclaringClass()->getName())])) {
+            throw new NotConvertible('the repository has the constructor of its parent class: add one that receives the database');
+        }
         $this->added[$class] = 'db';
         $this->found = $class;
 

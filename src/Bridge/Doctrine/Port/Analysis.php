@@ -55,7 +55,7 @@ final class Analysis
 
         return (string) json_encode([
             'includes' => array_values($extensions),
-            'parameters' => ['level' => 0, 'customRulesetUsed' => true, 'paths' => $paths, 'tmpDir' => $folder],
+            'parameters' => ['level' => 0, 'customRulesetUsed' => true, 'paths' => $paths, 'excludePaths' => ['analyse' => array_values(array_filter(["$root/vendor", "$root/var", "$root/node_modules"], is_dir(...)))], 'tmpDir' => $folder],
             'services' => [
                 ['class' => TypeCollector::class, 'tags' => ['phpstan.collector']],
                 ['class' => TypeRule::class, 'tags' => ['phpstan.rules.rule'], 'arguments' => ['file' => $folder.'/types.json']],

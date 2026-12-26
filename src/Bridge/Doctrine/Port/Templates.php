@@ -63,7 +63,7 @@ final class Templates
     private array $files = [];
     /** @var array<string, ModuleNode|null> */
     private array $modules = [];
-    /** @var array<string, array<int, list<array{string, string}>>> what to replace, by path and line */
+    /** @var array<string, array<int, list<array{string, string, string}>>> what to replace, by path and line, with the method that it called */
     public array $edits = [];
     /** @var array<string, array<int, array<string, true>>> what is left to the developer, by path and line */
     public array $todos = [];
@@ -576,7 +576,8 @@ final class Templates
         $key = strtolower($name);
         $code = $this->code($node->getNode('node'));
         if (isset(self::ON_COLLECTION[$key]) && null !== $code) {
-            $edit = ['/(?<![\w.])'.preg_quote($code, '/').'\.'.$name.'\b(?:\(\))?/', \sprintf(self::ON_COLLECTION[$key], $code)];
+            $steps = implode('(?:\(\))?\.', array_map(static fn (string $step) => preg_quote($step, '/'), explode('.', $code)));
+            $edit = ['/(?<![\w.])('.$steps.'(?:\(\))?)\.'.$name.'\b(?:\(\))?/', \sprintf(self::ON_COLLECTION[$key], '$1'), $name];
             if (!\in_array($edit, $this->edits[$path][$node->getTemplateLine()] ?? [], true)) {
                 $this->edits[$path][$node->getTemplateLine()][] = $edit;
             }
@@ -611,15 +612,19 @@ final class Templates
             foreach (array_unique([...array_keys($this->edits[$path] ?? []), ...array_keys($this->todos[$path] ?? [])]) as $number) {
                 $line = $lines[$number - 1] ?? '';
                 $changed = $line;
-                foreach ($this->edits[$path][$number] ?? [] as [$pattern, $code]) {
-                    $changed = (string) preg_replace($pattern, addcslashes($code, '\\$'), $changed);
+                $todos = $this->todos[$path][$number] ?? [];
+                foreach ($this->edits[$path][$number] ?? [] as [$pattern, $code, $name]) {
+                    $changed = (string) preg_replace($pattern, $code, $changed, count: $count);
+                    if (0 === $count) {
+                        $todos["the collections are arrays now, without $name()"] = true;
+                    }
                 }
                 $first = self::start($lines, $number - 1);
                 $indent = substr($lines[$first], 0, strspn($lines[$first], " \t"));
                 // a comment ends the white space that `{%-` removes
                 [$open, $close] = 1 === preg_match('/^\s*\{[{%]-/', $lines[$first]) ? ['{#- ', ' -#}'] : ['{# ', ' #}'];
                 $comments = $changed === $line ? [] : [$indent.$open.Source::ORIGINAL.' '.str_replace('#}', '# }', trim($line)).$close];
-                foreach (array_keys($this->todos[$path][$number] ?? []) as $todo) {
+                foreach (array_keys($todos) as $todo) {
                     $comments[] = $indent.$open.'TODO eyrie: '.$todo.$close;
                 }
                 $new[$number - 1] = $changed;

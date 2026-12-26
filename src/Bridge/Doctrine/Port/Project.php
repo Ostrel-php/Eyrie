@@ -266,9 +266,9 @@ final class Project
         }
         $plans = [...array_map($this->plan(...), array_keys($this->methods)), ...$written];
         $rewriter->add(new Arguments($this)->plan($plans));
-        $comparisons = new Comparisons($this);
+        $comparisons = new Comparisons($this, $flow);
         $entities = new Entities($this);
-        $collections = new Collections($this, $plans);
+        $collections = new Collections($this, $plans, $flow);
         foreach ($this->sources as $source) {
             $rewriter->add($collections->plan($source));
             $rewriter->add($comparisons->plan($source));
@@ -280,6 +280,8 @@ final class Project
         foreach ($this->sources as $source) {
             $rewriter->apply($source);
             $collections->types($source);
+        }
+        foreach ($this->sources as $source) {
             $injections->apply($source);
             $attributes->apply($source);
             $conflicts->apply($source);

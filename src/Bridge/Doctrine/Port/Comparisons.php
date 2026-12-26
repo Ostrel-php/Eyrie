@@ -28,7 +28,7 @@ use PhpParser\NodeFinder;
  */
 final readonly class Comparisons
 {
-    public function __construct(private Project $project)
+    public function __construct(private Project $project, private Flow $flow)
     {
     }
 
@@ -83,7 +83,20 @@ final readonly class Comparisons
             return $isNot ? new Expr\BooleanNot($same) : $same;
         }
         $id = $this->id($left);
-        $keys = array_map(fn (Expr $side) => $this->project->types->isNullable($side) ? new Expr\NullsafePropertyFetch($side, $id) : new Expr\PropertyFetch($side, $id), [$expr->left, $expr->right]);
+        $sides = [$expr->left, $expr->right];
+        $isSaved = fn (Expr $side) => $this->flow->isLoaded($side) || !$this->project->doctrine->getClassMetadata($left)->usesIdGenerator();
+        // null is not a new entity, and `?? null` would mix them
+        $isExact = array_any($sides, fn (Expr $side) => $isSaved($side) && !$this->project->types->isNullable($side));
+        if (!$isExact && !array_all($sides, $isSaved)) {
+            $same = $this->same($expr->left, $expr->right, $left);
+
+            return $isNot ? new Expr\BooleanNot($same) : $same;
+        }
+        $keys = array_map(fn (Expr $side) => match (true) {
+            !$isSaved($side) => new BinaryOp\Coalesce(new Expr\PropertyFetch($side, $id), new Expr\ConstFetch(new Name('null'))),
+            $this->project->types->isNullable($side) => new Expr\NullsafePropertyFetch($side, $id),
+            default => new Expr\PropertyFetch($side, $id),
+        }, $sides);
 
         return $isNot ? new BinaryOp\NotIdentical(...$keys) : new BinaryOp\Identical(...$keys);
     }

@@ -176,7 +176,7 @@ final readonly class QueryTranslator
             $query = new Expr\MethodCall($query, 'distinct');
         }
 
-        return $this->run($context, $query, $method, true, self::isUnique($statement, $select), $limit);
+        return $this->run($context, $query, $method, true, self::isUnique($statement, $select), $limit, $expressions->isNullable($visible[0]->expression ?? null));
     }
 
     /** @return list<AST\AggregateExpression> the aggregates of a node, without the ones of its subqueries */
@@ -358,8 +358,12 @@ final readonly class QueryTranslator
         return null === $limit ? $query : new Expr\MethodCall($query, 'take', [new Arg(Context::copy($limit))]);
     }
 
-    /** The method that runs the query. */
-    private function run(Context $context, Expr $query, ?string $method, bool $isProjection, bool $isUnique, ?Expr $limit): Expr
+    /**
+     * The method that runs the query.
+     *
+     * @param bool $isNullable whether the first value of a row can be null
+     */
+    private function run(Context $context, Expr $query, ?string $method, bool $isProjection, bool $isUnique, ?Expr $limit, bool $isNullable = false): Expr
     {
         if (!$isProjection && \in_array($method, ['getArrayResult', 'getScalarResult', 'getSingleScalarResult', 'getSingleColumnResult'], true)) {
             throw new NotConvertible("$method() reads an entity as an array");
@@ -368,11 +372,19 @@ final readonly class QueryTranslator
             $context->note("first() returns the first of several results, where $method() threw a NonUniqueResultException");
         }
 
+        $none = new Expr\Throw_(new Expr\New_(new Name\FullyQualified(\Doctrine\ORM\NoResultException::class)));
+        if ('getSingleScalarResult' === $method && $isNullable) {
+            // first() gives null for no row, and for a row whose value is null
+            $rows = new Expr\MethodCall(null === $limit ? self::limit($query, null, new Int_(1)) : $query, 'toList');
+
+            return new Expr\ArrayDimFetch(new Expr\Ternary($rows, null, $none), new Int_(0));
+        }
+
         return match ($method) {
             null, 'toIterable' => $query,
             'getResult', 'getArrayResult', 'getScalarResult', 'getSingleColumnResult', 'execute' => new Expr\MethodCall($query, 'toList'),
             'getOneOrNullResult' => new Expr\MethodCall($query, 'first'),
-            'getSingleResult', 'getSingleScalarResult' => new BinaryOp\Coalesce(new Expr\MethodCall($query, 'first'), new Expr\Throw_(new Expr\New_(new Name\FullyQualified(\Doctrine\ORM\NoResultException::class)))),
+            'getSingleResult', 'getSingleScalarResult' => new BinaryOp\Coalesce(new Expr\MethodCall($query, 'first'), $none),
             default => throw new NotConvertible("no equivalent for $method()"),
         };
     }
@@ -518,7 +530,7 @@ final readonly class QueryTranslator
             $query = new Expr\MethodCall($query, 'DESC' === strtoupper($item->type) ? 'orderByDescending' : 'orderBy', $onResult($inResult->value($item->expression)));
         }
 
-        return $this->run($context, self::limit($query, $offset, $limit), 'toIterable' === $method ? 'getResult' : $method, true, false, $limit);
+        return $this->run($context, self::limit($query, $offset, $limit), 'toIterable' === $method ? 'getResult' : $method, true, false, $limit, $inGroup->isNullable($visible[0]->expression ?? null));
     }
 
     /**

@@ -41,12 +41,15 @@ final class Flow
     private array $created = [];
     /** @var array<string, Summary> by function */
     public private(set) array $summaries = [];
+    /** @var \SplObjectStorage<Expr, list<Path>> the entities that an expression gives */
+    private \SplObjectStorage $paths;
     private Summary $summary;
     private string $function = '';
     private Stmt $statement;
 
     public function __construct(private readonly Project $project)
     {
+        $this->paths = new \SplObjectStorage();
     }
 
     public function run(): void
@@ -202,6 +205,18 @@ final class Flow
         return [] === $found ? [$path] : Value::unique($found);
     }
 
+    /** Whether an expression only gives entities that the database holds, as far as the code tells. */
+    public function isLoaded(Expr $expr): bool
+    {
+        $origins = array_merge(...array_map($this->origins(...), $this->paths[$expr] ?? []));
+
+        return [] !== $origins && array_all($origins, function (Path $origin): bool {
+            $function = Origin::Parameter === $origin->root->origin ? $this->project->methods[$origin->root->function] ?? null : null;
+
+            return Origin::Loaded === $origin->root->origin || ($function instanceof Stmt\ClassMethod && Access::isAction($function));
+        });
+    }
+
     // Statements
 
     /**
@@ -329,6 +344,9 @@ final class Flow
     private function value(Expr $expr, array &$variables): Value
     {
         $value = $this->evaluated($expr, $variables);
+        if ([] !== $value->paths) {
+            $this->paths[$expr] = Value::unique([...$this->paths[$expr] ?? [], ...$value->paths]);
+        }
         $classes = array_values(array_unique(array_filter(array_map($this->classOf(...), $value->paths))));
         if (1 === \count($classes)) {
             $isCollection = array_map($this->isCollection(...), $value->paths);

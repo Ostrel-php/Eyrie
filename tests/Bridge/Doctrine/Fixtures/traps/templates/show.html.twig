@@ -1,0 +1,4 @@
+<h1>{{ article.title }}, by {{ article.author.name }}</h1>
+{{ article.comments().count }} comments
+{% if article.comments().isEmpty() %}None{% endif %}
+{{ article['tags'].count }} tags

@@ -121,6 +121,41 @@ final class PortCommandTest extends TestCase
         self::assertSame($before, self::git('diff'));
     }
 
+    public function testTheFilesThatGitDoesNotKnowAreKept(): void
+    {
+        $file = self::$root.'/src/Draft.php';
+        copy(self::$root.'/src/ArticleRepository.php', $file);
+        try {
+            [$code, $printed] = self::port('convert');
+            self::assertSame(Command::FAILURE, $code);
+            self::assertStringContainsString('Git does not know some of the files to convert', $printed);
+            self::assertStringContainsString('src/Draft.php', $printed);
+            self::assertFileEquals(self::$root.'/src/ArticleRepository.php', $file);
+            self::assertSame('', self::git('diff'));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    /** The code of some packages is at the root of the project. */
+    public function testTheDependenciesAreNotRead(): void
+    {
+        $file = self::$root.'/vendor/Package.php';
+        file_put_contents($file, "<?php\n\n// TODO eyrie: not the code of the project\n");
+        try {
+            [$code, $printed] = self::port('report', ['paths' => ['.']]);
+            self::assertSame(Command::SUCCESS, $code, $printed);
+            self::assertStringNotContainsString('Package.php', $printed);
+            self::assertStringContainsString('src/Articles.php', $printed);
+
+            [$code, $printed] = self::port('analyse', ['paths' => ['./']]);
+            self::assertSame(Command::SUCCESS, $code, $printed);
+            self::assertStringContainsString('6 parts of the code can be converted', $printed);
+        } finally {
+            unlink($file);
+        }
+    }
+
     public function testTheDatabaseMustBeKnown(): void
     {
         file_put_contents(self::$root.'/.env', '');

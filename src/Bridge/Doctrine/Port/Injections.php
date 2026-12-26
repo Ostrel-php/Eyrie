@@ -10,7 +10,9 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge\Doctrine\Port;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
+use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\Persistence\ObjectRepository;
 use Eyrie\Database;
 use Eyrie\FindsEntities;
@@ -193,7 +195,9 @@ final readonly class Injections
         $entity = $this->project->access->entityOf($name);
         $needs = null !== $this->name($class);
         if (null === $entity || $this->isLeft($class)) {
-            if ($needs) {
+            if ($needs && null === $class->getMethod('__construct')) {
+                $this->construct($class, $entity);
+            } elseif ($needs) {
                 $this->inject($class, 'db');
             }
 
@@ -223,6 +227,28 @@ final readonly class Injections
         self::undocument($class);
     }
 
+    /**
+     * The constructor of a repository that only Doctrine created.
+     *
+     * @param class-string|null $entity
+     */
+    private function construct(Stmt\Class_ $class, ?string $entity): void
+    {
+        $this->inject($class, 'db');
+        $constructor = $class->getMethod('__construct') ?? throw new \LogicException('The constructor has just been added');
+        $manager = new Expr\Variable('em');
+        $metadata = new Expr\Variable('class');
+        $params = [new Param($manager, type: new Name\FullyQualified(EntityManagerInterface::class))];
+        if (null === $entity) {
+            $params[] = new Param($metadata, type: new Name\FullyQualified(ClassMetadata::class));
+        } else {
+            $metadata = new Expr\MethodCall($manager, 'getClassMetadata', [new Node\Arg(new Expr\ClassConstFetch(new Name\FullyQualified($entity), 'class'))]);
+        }
+        $constructor->params = [...$params, ...$constructor->params];
+        $constructor->stmts = [new Stmt\Expression(new Expr\StaticCall(new Name('parent'), '__construct', [new Node\Arg($manager), new Node\Arg($metadata)]))];
+        Source::keep($constructor, null, 'Doctrine cannot create this repository any more: declare it as a service, and inject it in place of getRepository()');
+    }
+
     /** Removes the types that the documentation of a repository gives to its parent. */
     private function forgetParent(Stmt\Class_ $class): void
     {
@@ -247,6 +273,12 @@ final readonly class Injections
         if (array_any($this->project->classes, static fn (Stmt\ClassLike $other) => $other instanceof Stmt\Class_ && $other->extends instanceof Name && Source::name($other->extends) === $name)) {
             return true;
         }
+        foreach ($this->project->sources as $source) {
+            $isCalled = fn (Node $node) => ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) && $node->name instanceof Identifier && [$name] === $this->project->types->classes($node->var) && self::isInherited($class, $name, $node->name->toString());
+            if (null !== $this->finder->findFirst($source->stmts, $isCalled)) {
+                return true;
+            }
+        }
 
         return null !== $this->finder->findFirst($class->stmts, static function (Node $node) use ($class, $name): bool {
             if ($node instanceof Expr\StaticCall && $node->class instanceof Name && 'parent' === $node->class->toString()) {
@@ -258,11 +290,16 @@ final readonly class Injections
             if (!$node instanceof Expr\MethodCall || !$node->var instanceof Expr\Variable || 'this' !== $node->var->name || !$node->name instanceof Identifier) {
                 return false;
             }
-            $method = $node->name->toString();
 
-            return null === $class->getMethod($method) && !isset(Finders::METHODS[strtolower($method)])
-                && (!method_exists($name, $method) || str_starts_with(new \ReflectionMethod($name, $method)->getDeclaringClass()->getName(), 'Doctrine\\'));
+            return self::isInherited($class, $name, $node->name->toString());
         });
+    }
+
+    /** Whether Doctrine gives a method to a repository, and the trait of the finders does not. */
+    private static function isInherited(Stmt\Class_ $class, string $name, string $method): bool
+    {
+        return null === $class->getMethod($method) && !isset(Finders::METHODS[strtolower($method)])
+            && (!method_exists($name, $method) || str_starts_with(new \ReflectionMethod($name, $method)->getDeclaringClass()->getName(), 'Doctrine\\'));
     }
 
     /** Removes what the docblock says of the parent class. */

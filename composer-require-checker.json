@@ -11,6 +11,7 @@
         "Doctrine\\ORM\\Mapping\\Driver\\AttributeDriver",
         "Doctrine\\ORM\\Mapping\\FieldMapping",
         "Doctrine\\ORM\\Mapping\\OneToManyAssociationMapping",
+        "Doctrine\\ORM\\Mapping\\ToManyAssociationMapping",
         "Doctrine\\ORM\\Mapping\\ToOneOwningSideMapping",
         "Doctrine\\ORM\\NoResultException",
         "Doctrine\\ORM\\Query",

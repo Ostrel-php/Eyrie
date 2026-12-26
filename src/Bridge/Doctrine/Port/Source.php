@@ -125,7 +125,7 @@ final class Source
         $code = new Printer(['shortArraySyntax' => true, 'phpVersion' => PhpVersion::getNewestSupported()])->printFormatPreserving($this->stmts, $original, $this->tokens);
 
         // the printer puts no empty line around the members that it adds
-        return (string) preg_replace(['/(^[ \t]*\*\/\n)[ \t]+\n/m', '/^([ \t]*)\*\/\n\1\/\* '.self::ORIGINAL.'\n/m', '/^ +use FindsEntities;\n(?=\S| +\S)/m', '/^ +private const string ENTITY = .*;\n(?= +\S)/m'], ['$1', '', "$0\n", "$0\n"], $code);
+        return (string) preg_replace(['/(^[ \t]*(?:\*\/|\/\/ TODO eyrie: .*)\n)[ \t]+\n/m', '/^([ \t]*)\*\/\n\1\/\* '.self::ORIGINAL.'\n/m', '/^ +use FindsEntities;\n(?=\S| +\S)/m', '/^ +private const string ENTITY = .*;\n(?= +\S)/m'], ['$1', '', "$0\n", "$0\n"], $code);
     }
 
     /** Imports the classes of the generated code, and removes the imports that nothing uses any more. */

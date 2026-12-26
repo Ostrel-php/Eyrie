@@ -169,7 +169,7 @@ For each `flush()`, the analysis looks for the entities that can reach it with a
 
 - **A `persist()` far from its `flush()`** is converted where the `flush()` is, when the entity can be followed that far. Otherwise, both are left as they were.
 - **Code outside the project that changes an entity:** the analysis knows `Form::handleRequest()`, the `Serializer` with `OBJECT_TO_POPULATE`, and the entities that Symfony gives to the arguments of a controller.
-- **A `flush()` with nothing found** is left as it was: an entity may be changed where the analysis does not see it.
+- **A `flush()` with nothing found** is left as it was, or removed with a comment when the function has other writes that are converted: an entity may be changed where the analysis does not see it.
 - **`wrapInTransaction()`** becomes `transaction()`, and `getReference()` becomes `reference()`.
 - **Listeners and lifecycle callbacks** have no equivalent: they are listed, with the entities whose writes they followed.
 
@@ -224,6 +224,15 @@ Both applications of the next section were converted, on December 26, 2026. The 
 - PHPStan gives no type to the result of a query without `phpstan-doctrine`: the analysis gives the one that it followed, or the collections of this entity were not converted.
 - A `catch` of `OptimisticLockException` caught nothing any more.
 
+A review of the converter then looked for the code that it changed without a word. Each case is now converted, or marked, and `PortTrapsTest` runs them on both ORMs:
+
+- A write was lost next to a `remove()` in another branch, after a first `flush()`, or before an early `return` of a transaction. A new child of an entity that may be new was inserted twice.
+- A `flush()` without any change found was removed silently.
+- `getManager('archive')` became the default database.
+- A comparison, or a condition of an entity, read a property that has no value before the `INSERT`.
+- `getSingleScalarResult()` took a `NULL` value for a missing row.
+- A repository lost its parent class while other code called `matching()` or `createQueryBuilder()` on it.
+
 ## How it is tested
 
 - **Each conversion** has its original and its expected result, as for `DoctrineEntityRector`.
@@ -234,7 +243,7 @@ Both applications of the next section were converted, on December 26, 2026. The 
 ## Consequences
 
 - A migration starts from code that runs in most places, and from a list of the others.
-- A wrong `include()` costs a query, and a missing one an `Error` when the relation is read. A missing `save()` loses a change without a word: this is why a `flush()` that is not understood is never removed.
+- A wrong `include()` costs a query, and a missing one an `Error` when the relation is read. A missing `save()` loses a change without a word: this is why a `flush()` that is not understood is left, and one without any change found is removed with a comment.
 - The translator follows the DQL of Doctrine ORM 3. ORM 2 is not supported: update Doctrine first.
 - The document mapper ([ADR 0025](0025-document-mapper.md)) moves to 1.3.0.
 

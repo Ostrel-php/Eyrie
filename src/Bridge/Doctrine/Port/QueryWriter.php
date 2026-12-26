@@ -338,15 +338,14 @@ final class QueryWriter
         $end = $steps[\count($steps) - 1]->expr->getEndFilePos();
         $finder = new NodeFinder();
         $assigned = [];
-        foreach ($finder->find($function?->getStmts() ?? [], static fn (\PhpParser\Node $node) => $node instanceof Expr\Assign || $node instanceof Expr\AssignOp || $node instanceof Expr\PreInc || $node instanceof Expr\PostInc || $node instanceof Expr\PreDec || $node instanceof Expr\PostDec) as $node) {
-            $variable = $node instanceof Expr\Assign || $node instanceof Expr\AssignOp || $node instanceof Expr\PreInc || $node instanceof Expr\PostInc || $node instanceof Expr\PreDec || $node instanceof Expr\PostDec ? $node->var : null;
-            if ($variable instanceof Expr\Variable && \is_string($variable->name)) {
-                $assigned[$variable->name][] = $node->getStartFilePos();
+        foreach ($finder->findInstanceOf($function?->getStmts() ?? [], \PhpParser\Node::class) as $node) {
+            foreach (self::changedBy($node) as $name) {
+                $assigned[$name][] = $node->getStartFilePos();
             }
         }
         foreach (array_filter([...array_values($after->parameters), $after->offset, $after->limit]) as $value) {
-            foreach ($finder->findInstanceOf([$value], Expr\Variable::class) as $variable) {
-                foreach (\is_string($variable->name) ? $assigned[$variable->name] ?? [] : [] as $position) {
+            foreach ($finder->findInstanceOf([$value], Expr::class) as $read) {
+                foreach ($assigned[self::nameOf($read) ?? ''] ?? [] as $position) {
                     if ($position > $value->getEndFilePos() && $position < $end) {
                         return false;
                     }
@@ -355,6 +354,40 @@ final class QueryWriter
         }
 
         return true;
+    }
+
+    /** @return list<string> the variables and the properties that a node changes */
+    private static function changedBy(\PhpParser\Node $node): array
+    {
+        $changed = match (true) {
+            $node instanceof Expr\Assign, $node instanceof Expr\AssignRef, $node instanceof Expr\AssignOp, $node instanceof Expr\PreInc, $node instanceof Expr\PostInc, $node instanceof Expr\PreDec, $node instanceof Expr\PostDec => [$node->var],
+            $node instanceof Stmt\Foreach_ => array_filter([$node->keyVar, $node->valueVar]),
+            $node instanceof Stmt\Unset_ => $node->vars,
+            // `$filter->reset();`
+            $node instanceof Stmt\Expression && $node->expr instanceof Expr\MethodCall && !($node->expr->var instanceof Expr\Variable && 'this' === $node->expr->var->name) => [$node->expr->var],
+            default => [],
+        };
+        $names = [];
+        while (null !== $one = array_shift($changed)) {
+            if ($one instanceof Expr\Array_ || $one instanceof Expr\List_) {
+                array_push($changed, ...array_values(array_filter(array_map(static fn (?\PhpParser\Node\ArrayItem $item) => $item?->value, $one->items))));
+            } elseif ($one instanceof Expr\ArrayDimFetch) {
+                $changed[] = $one->var;
+            } elseif (null !== $name = self::nameOf($one)) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    private static function nameOf(Expr $expr): ?string
+    {
+        return match (true) {
+            $expr instanceof Expr\Variable && \is_string($expr->name) => '$'.$expr->name,
+            $expr instanceof Expr\PropertyFetch && $expr->name instanceof Identifier => '->'.$expr->name->toString(),
+            default => null,
+        };
     }
 
     /** The query of a builder, from its creation. */
@@ -590,6 +623,11 @@ final class QueryWriter
     {
         if ($code instanceof BinaryOp\Coalesce) {
             $code->left = $this->from($code->left, $start, $entity);
+
+            return $code;
+        }
+        if ($code instanceof Expr\ArrayDimFetch && $code->var instanceof Expr\Ternary) {
+            $code->var->cond = $this->from($code->var->cond, $start, $entity);
 
             return $code;
         }

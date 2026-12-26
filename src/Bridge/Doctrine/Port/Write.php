@@ -36,12 +36,24 @@ final class Write
     public array $reset = [];
     /** @var array<string, list<Expr>> the entities inserted with a saved one, by its variable */
     public array $related = [];
+    /** @var array<string, list<Arg>> the entities inserted when a saved one exists, by its variable */
+    public array $added = [];
     /** @var array<string, true> */
     public array $notes = [];
 
-    /** @param list<Arg> $arguments */
-    public function add(string $list, array $arguments): void
+    /**
+     * @param list<Arg>   $arguments
+     * @param string|null $parent    the variable of a saved entity, whose insertion already has them
+     */
+    public function add(string $list, array $arguments, ?string $parent = null): void
     {
+        if (null !== $parent) {
+            foreach ($arguments as $argument) {
+                $this->added[$parent][] = $argument;
+            }
+
+            return;
+        }
         foreach ($arguments as $argument) {
             if (!array_any($this->arguments[$list] ?? [], static fn (Arg $known) => $known->unpack && $argument->unpack && $known->value instanceof Expr\Variable && $argument->value instanceof Expr\Variable && $known->value->name === $argument->value->name)) {
                 $this->arguments[$list][] = $argument;

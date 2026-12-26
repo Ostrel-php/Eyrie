@@ -204,6 +204,14 @@ return [
         'SELECT a FROM Article a WHERE a.reviewer = :writer',
         ['writer' => ['$writer']],
         '$db->from(Article::class)->where(fn(Article $a) => $a->reviewer === $writer)->toList()',
+        'getResult',
+        ['the parameter compared with "reviewer" is read as an entity: compare the identifier of the relation if it is one'],
+    ],
+    'single value that can be null' => [
+        'SELECT a.subtitle FROM Article a WHERE a.id = 1',
+        [],
+        '($db->from(Article::class)->where(fn(Article $a) => $a->id === 1)->select(fn(Article $a) => $a->subtitle)->take(1)->toList() ?: throw new \Doctrine\ORM\NoResultException())[0]',
+        'getSingleScalarResult',
     ],
     'identifier of an entity' => [
         'SELECT w FROM Writer w WHERE w.id = :writer',

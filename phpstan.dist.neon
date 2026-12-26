@@ -26,10 +26,13 @@ parameters:
     # Compared by its own test
     analyse:
       - tests/Bridge/Doctrine/Fixtures/project
+      - tests/Bridge/Doctrine/Fixtures/traps
   ignoreErrors:
     # The same calls on the application and on its conversion
     - identifiers: [method.nonObject, callable.nonCallable, argument.type]
-      path: tests/Bridge/Doctrine/PortTest.php
+      paths:
+        - tests/Bridge/Doctrine/PortTest.php
+        - tests/Bridge/Doctrine/PortTrapsTest.php
     # Closures that the tests expect to be refused
     - identifier: eyrie.untranslatable
       paths:

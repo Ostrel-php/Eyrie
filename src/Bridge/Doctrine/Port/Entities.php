@@ -13,6 +13,7 @@ namespace Eyrie\Bridge\Doctrine\Port;
 use Doctrine\ORM\Mapping\ToOneOwningSideMapping;
 use Eyrie\Bridge\Doctrine\Context;
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Identifier;
@@ -43,8 +44,10 @@ final readonly class Entities
                 foreach ($finder->findInstanceOf($method->stmts ?? [], Expr\PropertyFetch::class) as $read) {
                     $property = $read->var instanceof Expr\Variable && 'this' === $read->var->name && $read->name instanceof Identifier ? $read->name->toString() : null;
                     $parent = $read->getAttribute('parent');
-                    if (isset($columns[$property]) && $this->isNullRead($parent, $method)) {
-                        $plan->replaced[$read] = new BinaryOp\Coalesce(new Expr\PropertyFetch(new Expr\Variable('this'), (string) $property), $parent instanceof Expr\Cast\String_ ? new Node\Scalar\String_('') : new Expr\ConstFetch(new Name('null')));
+                    if (isset($columns[$property]) && self::isNullRead($read, $parent, $method)) {
+                        $plan->replaced[$read] = new BinaryOp\Coalesce(new Expr\PropertyFetch(new Expr\Variable('this'), (string) $property), $parent instanceof Expr\Cast\String_ || $parent instanceof BinaryOp\Concat ? new Node\Scalar\String_('') : new Expr\ConstFetch(new Name('null')));
+                    } elseif (isset($columns[$property]) && self::isNullChanged($read, $parent)) {
+                        $plan->failures[] = [Access::around($read, Stmt::class) ?? $method, "\"$property\" has no value on a new entity, and no longer null: check this code"];
                     }
                     $stmt = $parent instanceof Expr\Assign && $parent->var === $read ? $parent->getAttribute('parent') : null;
                     if (isset(($columns + $relations)[$property]) && $stmt instanceof Stmt\Expression && $parent->expr instanceof Expr\Variable && $this->project->types->isNullable($parent->expr)) {
@@ -58,16 +61,51 @@ final readonly class Entities
         return $plan;
     }
 
-    /** Whether the code expects null from a property. */
-    private function isNullRead(mixed $parent, Stmt\ClassMethod $method): bool
+    /** Whether null, read from a property, does not stop the code. */
+    private static function isNullRead(Expr\PropertyFetch $read, mixed $parent, Stmt\ClassMethod $method): bool
     {
-        $isNull = static fn (Expr $expr) => $expr instanceof Expr\ConstFetch && 'null' === $expr->name->toLowerString();
-
         return match (true) {
-            $parent instanceof Stmt\Return_ => $method->returnType instanceof Node\NullableType,
-            $parent instanceof BinaryOp\Identical, $parent instanceof BinaryOp\NotIdentical, $parent instanceof BinaryOp\Equal, $parent instanceof BinaryOp\NotEqual => $isNull($parent->left) || $isNull($parent->right),
-            default => $parent instanceof Expr\Cast\String_ || $parent instanceof Expr\BooleanNot,
+            $parent instanceof Stmt\Return_ => self::acceptsNull($method->returnType),
+            $parent instanceof Expr\MethodCall, $parent instanceof Expr\PropertyFetch => false, // of the property itself
+            $parent instanceof Expr\Assign => $parent->expr === $read,
+            $parent instanceof BinaryOp\Coalesce => $parent->right === $read,
+            $parent instanceof Expr\ArrayDimFetch => $parent->dim === $read,
+            $parent instanceof Arg => !self::isReference($parent),
+            $parent instanceof Expr\NullsafeMethodCall, $parent instanceof Expr\NullsafePropertyFetch, $parent instanceof BinaryOp, $parent instanceof Expr\BooleanNot, $parent instanceof Expr\Ternary, $parent instanceof Expr\Match_, $parent instanceof Expr\Cast,
+            $parent instanceof Expr\Instanceof_, $parent instanceof Expr\ArrowFunction, $parent instanceof Node\MatchArm, $parent instanceof Stmt\If_, $parent instanceof Stmt\ElseIf_, $parent instanceof Stmt\While_, $parent instanceof Stmt\Switch_ => true,
+            $parent instanceof Node\ArrayItem => !$parent->byRef,
+            default => false,
         };
+    }
+
+    /** Whether the code changes null into a value, or puts it in a text. */
+    private static function isNullChanged(Expr\PropertyFetch $read, mixed $parent): bool
+    {
+        return match (true) {
+            $parent instanceof Expr\AssignOp => !$parent instanceof Expr\AssignOp\Coalesce || $parent->expr === $read,
+            $parent instanceof Expr\ArrayDimFetch => $parent->var === $read,
+            default => $parent instanceof Expr\PreInc || $parent instanceof Expr\PostInc || $parent instanceof Expr\PreDec || $parent instanceof Expr\PostDec || $parent instanceof Node\Scalar\InterpolatedString,
+        };
+    }
+
+    private static function acceptsNull(?Node $type): bool
+    {
+        return match (true) {
+            null === $type, $type instanceof Node\NullableType => true,
+            $type instanceof Node\UnionType => array_any($type->types, self::acceptsNull(...)),
+            $type instanceof Identifier => \in_array($type->toLowerString(), ['null', 'mixed'], true),
+            default => false,
+        };
+    }
+
+    /** Whether a function of PHP receives an argument by reference, such as sort(). */
+    private static function isReference(Arg $arg): bool
+    {
+        $call = $arg->getAttribute('parent');
+        $name = $call instanceof Expr\FuncCall && $call->name instanceof Name ? $call->name->toString() : '';
+        $position = $call instanceof Expr\FuncCall ? array_search($arg, $call->args, true) : false;
+
+        return \function_exists($name) && \is_int($position) && true === (new \ReflectionFunction($name)->getParameters()[$position] ?? null)?->isPassedByReference();
     }
 
     /**
