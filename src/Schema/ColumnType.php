@@ -57,7 +57,8 @@ final class ColumnType
     /** `VARCHAR(50)` as the catalog writes it: `character varying(50)`. */
     public static function normalize(string $type): string
     {
-        $type = strtolower(trim((string) preg_replace(['/\s+/', '/\s*([(,])\s*/', '/\s+\)/'], [' ', '$1', ')'], $type)));
+        $type = trim((string) preg_replace(['/\s+/', '/\s*([(,])\s*/', '/\s+\)/'], [' ', '$1', ')'], $type));
+        $type = (string) preg_replace_callback("/'(?:[^']|'')*'|[^']+/", static fn (array $m) => "'" === $m[0][0] ? $m[0] : strtolower($m[0]), $type); // not the values of an ENUM
         if (1 !== preg_match('/^([a-z0-9_" ]+?)(\([^)]*\))?( with(?:out)? time zone)?((?:\[\])*)$/', $type, $m)) {
             return $type;
         }

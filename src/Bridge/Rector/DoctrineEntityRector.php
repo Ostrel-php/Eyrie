@@ -59,19 +59,19 @@ final class DoctrineEntityRector extends AbstractRector
 {
     private const string ORM = 'Doctrine\ORM\Mapping\\';
 
-    /** The arguments that have an equivalent, or that Eyrie finds by itself, by attribute. */
+    /** The arguments that have an equivalent, or that Eyrie finds by itself, by attribute. The comment is an option. */
     private const array CONVERTED = [
         'Entity' => [],
         'Embeddable' => [],
         'MappedSuperclass' => ['repositoryClass'],
-        'Table' => ['name'],
+        'Table' => ['name', 'comment'],
         'Index' => ['name', 'columns', 'fields', 'options'],
         'UniqueConstraint' => ['name', 'columns', 'fields', 'options'],
         'Id' => [],
         'Version' => [],
         'GeneratedValue' => ['strategy'],
         'SequenceGenerator' => ['sequenceName', 'allocationSize', 'initialValue'],
-        'Column' => ['name', 'type', 'length', 'precision', 'scale', 'unique', 'nullable', 'enumType', 'index', 'generated'],
+        'Column' => ['name', 'type', 'length', 'precision', 'scale', 'unique', 'nullable', 'enumType', 'index', 'generated', 'comment'],
         'Embedded' => ['class', 'columnPrefix'],
         'ManyToOne' => ['targetEntity', 'inversedBy'],
         'OneToOne' => ['targetEntity', 'mappedBy', 'inversedBy'],
@@ -79,7 +79,7 @@ final class DoctrineEntityRector extends AbstractRector
         'ManyToMany' => ['targetEntity', 'mappedBy', 'inversedBy', 'indexBy'],
         'OrderBy' => ['value'],
         'JoinTable' => ['name', 'joinColumns', 'inverseJoinColumns'],
-        'JoinColumn' => ['name', 'referencedColumnName', 'nullable', 'unique'],
+        'JoinColumn' => ['name', 'referencedColumnName', 'nullable', 'unique', 'comment'],
         'InverseJoinColumn' => ['name', 'referencedColumnName', 'nullable', 'unique'],
     ];
 
@@ -352,7 +352,7 @@ final class DoctrineEntityRector extends AbstractRector
         if ('ulid' === $this->value($arguments, 'type')) {
             $added[] = $this->attribute(ValueObject::class, ['to' => 'toRfc4122']);
         }
-        $options = array_filter(['name' => self::snake($name) === $column ? null : $column, 'type' => $sqlType, 'default' => $default], is_string(...));
+        $options = array_filter(['name' => self::snake($name) === $column ? null : $column, 'type' => $sqlType, 'default' => $default, 'comment' => $this->text($this->options($arguments), 'comment')], is_string(...));
         if ([] !== $options) {
             $added[] = $this->attribute(Column::class, $options);
         }
@@ -465,7 +465,9 @@ final class DoctrineEntityRector extends AbstractRector
         }
         $join = isset($orm['JoinColumn']) ? $this->arguments($orm['JoinColumn'][0]) : [];
         $column = $this->columnName($name, $orm);
-        $added = self::snake($name).'_id' === $column ? [] : [$this->attribute(ForeignKey::class, [$column])];
+        $comment = $this->text($this->options($join), 'comment');
+        $options = [...self::snake($name).'_id' === $column ? [] : [$column], ...null === $comment ? [] : ['comment' => $comment]];
+        $added = [] === $options ? [] : [$this->attribute(ForeignKey::class, $options)];
         if (!isset($orm['Id']) && (isset($orm['OneToOne']) || true === $this->value($join, 'unique'))) {
             $added[] = $this->attribute(Unique::class);
         }
@@ -690,7 +692,12 @@ final class DoctrineEntityRector extends AbstractRector
         if (null === $table) {
             return isset($orm['Embeddable']) ? [$this->attribute(ValueObject::class)] : [];
         }
-        $added = [$this->attribute(Entity::class, self::snake(self::short($class)) === $table ? [] : ['table' => $table])];
+        $comment = isset($orm['Table']) ? $this->value($this->options($this->arguments($orm['Table'][0])), 'comment') : null;
+        if (null !== $comment && !\is_string($comment)) {
+            $orm['Table'][0]->setAttribute('left', ['comment']);
+            $comment = null;
+        }
+        $added = [$this->attribute(Entity::class, [...self::snake(self::short($class)) === $table ? [] : ['table' => $table], ...null === $comment ? [] : ['comment' => $comment]])];
         foreach (['Index' => Index::class, 'UniqueConstraint' => Unique::class] as $type => $attribute) {
             foreach ($orm[$type] ?? [] as $index) {
                 $converted = $this->index($index, $attribute, $columns);
@@ -753,7 +760,7 @@ final class DoctrineEntityRector extends AbstractRector
                 $added = [];
                 $count = \count($attribute->args);
                 try {
-                    $this->reduce($attribute, array_values(array_diff($many ? [...$converted, 'onDelete'] : $converted, $left)));
+                    $this->reduce($attribute, array_values(array_diff($many ? [...array_diff($converted, ['comment']), 'onDelete'] : $converted, $left)));
                 } catch (\DomainException) {
                     $kept[] = $attribute;
                     continue;
@@ -781,12 +788,13 @@ final class DoctrineEntityRector extends AbstractRector
             array_push($converted, 'insertable', 'updatable'); // #[Generated]
         }
         $names = array_keys($arguments);
+        $options = ['default', 'fixed', 'unsigned', 'jsonb', ...array_intersect($converted, ['comment'])];
         $left = [];
         foreach ($attribute->args as $i => $arg) {
             $name = $names[$i];
             $nullable = 'nullable' === $name && $this->values->isTrue($arg->value) ? $arg : $nullable ?? null;
             if ('options' === $name && $arg->value instanceof Expr\Array_) {
-                $arg->value->items = array_values(array_filter($arg->value->items, fn (ArrayItem $item) => null === $item->key || !\in_array($this->values->getValue($item->key), ['default', 'fixed', 'unsigned', 'jsonb'], true)));
+                $arg->value->items = array_values(array_filter($arg->value->items, fn (ArrayItem $item) => null === $item->key || !\in_array($this->values->getValue($item->key), $options, true)));
             }
             $isDefault = \array_key_exists($name, self::DEFAULTS) && $this->values->getValue($arg->value) === self::DEFAULTS[$name];
             if (!$isDefault && !\in_array($name, $converted, true) && !($arg->value instanceof Expr\Array_ && [] === $arg->value->items)) {

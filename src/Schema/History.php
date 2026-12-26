@@ -22,13 +22,15 @@ final class History
 
     /** @var array<string, array{indexes: list<list<string>>, uniques: list<list<string>>, defaults: array<string, true>}> by table */
     private array $tables = [];
-    /** @var array<string, true> names of the indexes with options */
+    /** @var array<string, true> names of the indexes with options, and of the checks */
     private array $named = [];
 
     /** @param string $sql the generated migrations, in order */
     public function __construct(string $sql)
     {
         $statements = explode(";\n", (string) preg_replace('/^\s*--.*\n?/m', '', $sql."\n"));
+        preg_match_all('/^(?:\s*|ALTER TABLE '.self::NAME.' ADD )CONSTRAINT '.self::NAME.' CHECK \(/m', $sql, $checks);
+        $this->named = array_fill_keys($checks[2], true);
         foreach (array_map(trim(...), $statements) as $statement) {
             match (true) {
                 $this->matches('/^CREATE TABLE '.self::NAME.' \((.*)\)$/s', $statement, $m) => array_map(fn (string $line) => $this->column($m[1], $line), explode("\n", $m[2])),
@@ -48,6 +50,12 @@ final class History
     public function created(string $table, string $index, array $columns, bool $unique): bool
     {
         return isset($this->named[$index]) || \in_array($columns, $this->tables[$table][$unique ? 'uniques' : 'indexes'] ?? [], true);
+    }
+
+    /** Whether a migration created an index with options, or a check, of this name. */
+    public function named(string $name): bool
+    {
+        return isset($this->named[$name]);
     }
 
     public function gaveDefault(string $table, string $column): bool

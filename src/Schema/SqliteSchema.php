@@ -38,6 +38,9 @@ final readonly class SqliteSchema
     /** What a table can have, and that its columns do not tell. */
     private const string UNKNOWN = '/\b(CHECK|COLLATE|DEFERRABLE|ON\s+CONFLICT|WITHOUT\s+ROWID|VIRTUAL)\b/i';
 
+    /** A check that Eyrie wrote, on its own line: the end of its name is a hash. */
+    private const string CHECK = '/^\s*CONSTRAINT "(\w+_[0-9a-f]{8})" CHECK \(.*\),?$/m';
+
     public function __construct(private Database $db)
     {
     }
@@ -78,7 +81,9 @@ final readonly class SqliteSchema
             $lines[] = 'PRIMARY KEY ('.self::columns($table->primaryKey).')';
         }
 
-        return \sprintf("CREATE TABLE \"%s\" (\n    %s\n) STRICT;", $name, implode(",\n    ", [...$lines, ...$constraints]));
+        $checks = array_map(SchemaDiff::check(...), array_keys($table->checks), $table->checks);
+
+        return \sprintf("CREATE TABLE \"%s\" (\n    %s\n) STRICT;", $name, implode(",\n    ", [...$lines, ...$constraints, ...$checks]));
     }
 
     /** @return list<string> */
@@ -171,16 +176,22 @@ final readonly class SqliteSchema
                 $changed = [...$changed, ...array_keys($key['columns'])];
             }
         }
-        if ([] !== $changed) {
+        $dropped = array_values(array_filter(array_keys($actual->checksWithout($table)), $history->named(...)));
+        $checked = [] !== $dropped || [] !== $table->checksWithout($actual);
+        if ([] !== $table->checksWithout($actual)) {
+            $notes[] = \sprintf('-- Fails if a row of "%s" breaks a check.', $table->name);
+        }
+        if ([] !== $changed || $checked) {
             // Doctrine writes NOT DEFERRABLE, which changes nothing
-            $sql = (string) preg_replace(["/'(?:[^']|'')*'/", '/\bNOT\s+DEFERRABLE\b/i'], ["''", ''], $source['sql']);
+            $sql = (string) preg_replace([self::CHECK, "/'(?:[^']|'')*'/", '/\bNOT\s+DEFERRABLE\b/i'], ['', "''", ''], $source['sql']);
             if (1 === preg_match(self::UNKNOWN, $sql, $m)) {
                 $notes[] = \sprintf('-- The definition of "%s" has %s, which Eyrie does not write: add it below, or it is lost.', $table->name, strtoupper((string) preg_replace('/\s+/', ' ', $m[1])));
                 $loses = true;
             }
-            $rebuild = self::rebuild($source, $table, $history);
+            $rebuild = self::rebuild($source, $table, $history, $dropped);
+            $what = [...array_map(static fn (string $column) => "\"$column\"", array_unique($changed)), ...$checked ? ["the checks of \"{$table->name}\""] : []];
             $statements = [implode("\n", [
-                '-- SQLite changes '.implode(', ', array_map(static fn (string $column) => "\"$column\"", array_unique($changed))).' by creating the table again, with its rows.',
+                '-- SQLite changes '.implode(', ', $what).' by creating the table again, with its rows.',
                 ...$notes,
                 $loses ? '-- '.str_replace("\n", "\n-- ", $rebuild) : $rebuild,
             ])];
@@ -213,13 +224,16 @@ final readonly class SqliteSchema
      * The table is created under another name, receives the rows, and takes the place of the previous one. The columns,
      * constraints, indexes and triggers that the entity does not know are kept.
      *
-     * @param Source $source
+     * @param Source       $source
+     * @param list<string> $dropped names of the checks to leave out
      */
-    private static function rebuild(array $source, Table $table, History $history): string
+    private static function rebuild(array $source, Table $table, History $history, array $dropped): string
     {
         $actual = $source['table'];
         $new = new Table($table->name);
         $new->primaryKey = $table->primaryKey;
+        // one that no migration created is kept, as the columns are
+        $new->checks = array_diff_key($actual->checks, array_flip($dropped)) + $table->checksWithout($actual);
         $values = [];
         foreach ($actual->columns + $table->columns as $name => $current) {
             $column = $table->columns[$name] ?? null;
@@ -318,6 +332,8 @@ final readonly class SqliteSchema
         }
         ksort($primary);
         $table->primaryKey = array_values($primary);
+        preg_match_all('/^\s*CONSTRAINT "(\w+_[0-9a-f]{8})" CHECK \((.*)\),?$/m', $sql, $m);
+        $table->checks = array_combine($m[1], $m[2]);
         foreach ($this->rows('SELECT name, "unique", partial, origin FROM pragma_index_list(?)', $name) as [$index, $unique, $partial, $origin]) {
             $columns = array_column($this->rows('SELECT name FROM pragma_index_info(?) ORDER BY seqno', $index), 0);
             $custom = '1' === $partial || \in_array('', $columns, true); // an expression has no name

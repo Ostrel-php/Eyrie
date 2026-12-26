@@ -499,6 +499,7 @@ final class MigrationsTest extends TestCase
         yield ['timestamp(0) without time zone', 'timestamp(0) without time zone'];
         yield ['TIME', 'time without time zone'];
         yield ['int[]', 'integer[]'];
+        yield ["ENUM('New', 'sold')", "enum('New','sold')"];
         yield ['double  precision', 'double precision'];
         yield ['geometry(Point,4326)', 'geometry(point,4326)'];
     }

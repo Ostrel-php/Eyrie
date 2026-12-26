@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-$mapping = array_map(static fn (string $name) => "Eyrie\\Mapping\\$name", ['Entity', 'Column', 'PrimaryKey', 'Generated', 'NotMapped', 'Version', 'SoftDelete', 'Tenant', 'ForeignKey', 'ReferencedBy', 'LinkedBy', 'Index', 'Unique', 'ValueObject', 'Trigger', 'SqlFunction']);
+$mapping = array_map(static fn (string $name) => "Eyrie\\Mapping\\$name", ['Entity', 'Column', 'PrimaryKey', 'Generated', 'NotMapped', 'Version', 'SoftDelete', 'Tenant', 'ForeignKey', 'ReferencedBy', 'LinkedBy', 'Index', 'Unique', 'Check', 'ValueObject', 'Trigger', 'SqlFunction']);
 $exceptions = array_map(static fn (string $name) => "Eyrie\\Exception\\$name", ['EyrieException', 'LogicException', 'InvalidArgumentException', 'RuntimeException', 'UntranslatableExpression', 'MappingException', 'StaleEntityException', 'LockNotAvailableException', 'TransactionCancelledException', 'InvalidCursorException', 'MigrationException']);
 
 /** @var array<string, array{title: string, description: string, intro: string, classes: list<class-string>}> $pages */

@@ -111,7 +111,7 @@ public function check(bool $detectRemovedEntities = false): array
 ```
 
 What the database lacks for the entities to work, as SQL statements: empty when it matches. A column without a
-property is not reported, unlike in generate().
+property is not reported, nor a comment that is missing, unlike in generate().
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|

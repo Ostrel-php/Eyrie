@@ -12,7 +12,9 @@ namespace Eyrie\Schema;
 
 use Eyrie\Closure\Warmer;
 use Eyrie\Exception\MappingException;
+use Eyrie\Mapping\Check;
 use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\ForeignKey;
 use Eyrie\Mapping\Generated;
 use Eyrie\Mapping\Index;
 use Eyrie\Mapping\Metadata;
@@ -115,6 +117,8 @@ final class EntitySchema
         $class = new \ReflectionClass($meta->class);
         $table = new Table($meta->table);
         $table->primaryKey = array_values($meta->keyColumns());
+        $comment = $class->getAttributes(Entity::class)[0]->newInstance()->comment;
+        $table->comment = null === $comment ? null : Table::line($comment);
         foreach ($class->getProperties() as $property) {
             $name = $property->name;
             $relation = $meta->relations[$name] ?? null;
@@ -131,8 +135,9 @@ final class EntitySchema
             } elseif ('many-to-one' === ($relation['kind'] ?? null)) {
                 $target = Metadata::for($relation['target']);
                 $columns = $meta->columns($name);
+                $comment = ($property->getAttributes(ForeignKey::class)[0] ?? null)?->newInstance()->comment;
                 foreach ($columns as $path => $column) {
-                    self::add($table, self::reference($target, $path, $column, $relation['nullable']));
+                    self::add($table, self::reference($target, $path, $column, $relation['nullable'])->commented($comment));
                 }
                 $table->foreignKeys[] = ['table' => $target->table, 'columns' => array_combine($columns, $target->keyColumns()), 'cascade' => false];
             } else {
@@ -157,6 +162,9 @@ final class EntitySchema
                     $index->properties,
                 )), $unique, $index);
             }
+        }
+        foreach ([...$class->getAttributes(Check::class), ...array_merge(...array_map(static fn (\ReflectionProperty $property) => $property->getAttributes(Check::class), $class->getProperties()))] as $attribute) {
+            $table->addCheck($attribute->newInstance()->expression);
         }
         foreach ($class->getAttributes(Trigger::class) as $attribute) {
             $trigger = $attribute->newInstance();
@@ -206,24 +214,24 @@ final class EntitySchema
             return;
         }
         $kept = [] === array_filter([$shared->identity, $shared->default, $shared->generated]) ? $column : $shared;
-        $table->columns[$column->name] = new Column($kept->name, $kept->type, $shared->nullable && $column->nullable, $kept->default, $kept->identity, $kept->compatible, $kept->generated);
+        $table->columns[$column->name] = new Column($kept->name, $kept->type, $shared->nullable && $column->nullable, $kept->default, $kept->identity, $kept->compatible, $kept->generated, $kept->comment ?? $shared->comment ?? $column->comment);
     }
 
     /** @param string $path the one of a field */
     private static function column(Metadata $meta, string $path): Column
     {
-        ['column' => $name, 'type' => $phpType, 'nullable' => $nullable, 'sqlType' => $sqlType, 'default' => $default] = $meta->fields[$path];
+        ['column' => $name, 'type' => $phpType, 'nullable' => $nullable, 'sqlType' => $sqlType, 'default' => $default, 'comment' => $comment] = $meta->fields[$path];
         if (null !== $sqlType) {
             $type = ColumnType::normalize($sqlType);
             if ('array' === $phpType && str_ends_with($type, '[]')) {
                 throw new MappingException("{$meta->class}::\$$path: the arrays of PostgreSQL are not supported, use JSONB");
             }
 
-            return new Column($name, $type, $nullable, $default);
+            return new Column($name, $type, $nullable, $default)->commented($comment);
         }
         [$type, $compatible] = ColumnType::of($phpType) ?? throw new MappingException("{$meta->class}::\$$path needs the type of its column: #[Column(type: '...')]");
 
-        return new Column($name, $type, $nullable, $default, $meta->keys === [$path] && 'bigint' === $type && null === $default, $compatible);
+        return new Column($name, $type, $nullable, $default, $meta->keys === [$path] && 'bigint' === $type && null === $default, $compatible)->commented($comment);
     }
 
     /** A column holding a part of the primary key of an entity, given by its path in this key. */

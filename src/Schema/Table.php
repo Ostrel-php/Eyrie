@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Schema;
 
+use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Trigger;
 
 /** @internal */
@@ -33,6 +34,11 @@ final class Table
     public array $computed = [];
     /** @var array<string, Trigger> by name */
     public array $triggers = [];
+    /** @var array<string, string> expressions by name: the end of the name is a hash of the declared one, as for the custom indexes */
+    public array $checks = [];
+    /** @var array<string, string> the checks on a column that is never compared: they are left in the database */
+    private array $forgotten = [];
+    public ?string $comment = null;
     /** @var list<string> mapping choices to review, reported by eyrie:schema:check */
     public array $warnings = [];
 
@@ -56,13 +62,15 @@ final class Table
         return false;
     }
 
-    /** Removes a column, with its foreign key and the indexes using it. */
+    /** Removes a column, with its foreign key, the indexes and the checks using it. */
     public function forget(string $column): void
     {
         unset($this->columns[$column]);
         $this->foreignKeys = array_values(array_filter($this->foreignKeys, static fn (array $key) => !isset($key['columns'][$column])));
         $this->indexes = array_values(array_filter($this->indexes, static fn (array $index) => !\in_array($column, $index['columns'], true)));
         $this->customIndexes = array_filter($this->customIndexes, static fn (array $index) => !\in_array($column, $index['columns'], true));
+        $this->forgotten = $this->checksOn($column) + $this->forgotten;
+        $this->checks = array_diff_key($this->checks, $this->forgotten);
     }
 
     /** @param list<string> $columns */
@@ -92,5 +100,59 @@ final class Table
     public function hasCustomIndex(string $name): bool
     {
         return array_any(array_keys($this->existing), static fn (string $existing) => str_ends_with($existing, substr($name, -9)));
+    }
+
+    /** The databases rewrite the expression of a check: the end of its name is a hash of the declared one. */
+    public function addCheck(string $expression): void
+    {
+        $expression = self::line($expression);
+        if (str_contains(self::withoutTexts($expression), '--')) {
+            throw new MappingException("A check of the table \"{$this->name}\" has a comment, which would hide the end of its line: $expression");
+        }
+        $this->checks[self::label([$this->name, $expression]).'_'.substr(hash('sha256', 'CHECK '.$expression), 0, 8)] = $expression;
+    }
+
+    /**
+     * The checks that the other table has not, compared by the hash at the end of their name: the table may have been renamed.
+     *
+     * @return array<string, string>
+     */
+    public function checksWithout(self $other): array
+    {
+        return array_filter($this->checks, static fn (string $name) => null === $other->checkNamed($name), \ARRAY_FILTER_USE_KEY);
+    }
+
+    /** The name in this table of a check of another one, found by its hash: one on an ignored column too. */
+    public function checkNamed(string $name): ?string
+    {
+        return array_find(array_keys($this->checks + $this->forgotten), static fn (string $own) => self::hash($own) === self::hash($name));
+    }
+
+    /** @return array<string, string> the checks that name a column */
+    public function checksOn(string $column): array
+    {
+        return array_filter($this->checks + $this->forgotten, static fn (string $expression) => 1 === preg_match('/\b'.preg_quote($column, '/').'\b/i', self::withoutTexts($expression)));
+    }
+
+    /** An expression or a comment on one line: the generated migrations are read line by line. */
+    public static function line(string $text): string
+    {
+        return trim((string) preg_replace('/\s*[\r\n]\s*/', ' ', $text)); // \R would match a byte of some letters
+    }
+
+    private static function hash(string $name): string
+    {
+        return substr($name, -9);
+    }
+
+    private static function withoutTexts(string $expression): string
+    {
+        return (string) preg_replace("/'(?:[^']|'')*'/", "''", $expression);
+    }
+
+    /** @param list<string> $words */
+    private static function label(array $words): string
+    {
+        return rtrim(substr(trim((string) preg_replace('/\W+/', '_', strtolower(implode('_', $words))), '_'), 0, 54), '_');
     }
 }

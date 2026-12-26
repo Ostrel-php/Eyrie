@@ -18,8 +18,11 @@ namespace Eyrie\Mapping;
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class ForeignKey
 {
-    /** @param string|array<string, string>|null $column the name of the column, or of each one by property of the primary key: `['order' => 'order_id', 'product' => 'product_id']` */
-    public function __construct(public string|array|null $column = null)
+    /**
+     * @param string|array<string, string>|null $column  the name of the column, or of each one by property of the primary key: `['order' => 'order_id', 'product' => 'product_id']`
+     * @param string|null                       $comment a comment written on the column by the migrations, except on SQLite, which has none
+     */
+    public function __construct(public string|array|null $column = null, public ?string $comment = null)
     {
     }
 }

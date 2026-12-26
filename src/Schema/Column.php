@@ -26,16 +26,22 @@ final readonly class Column
         public bool $identity = false,
         public array $compatible = [],
         public ?string $generated = null,
+        public ?string $comment = null,
     ) {
     }
 
     public function withDefault(string $default): self
     {
-        return new self($this->name, $this->type, $this->nullable, $default, $this->identity, $this->compatible, $this->generated);
+        return new self($this->name, $this->type, $this->nullable, $default, $this->identity, $this->compatible, $this->generated, $this->comment);
+    }
+
+    public function commented(?string $comment): self
+    {
+        return new self($this->name, $this->type, $this->nullable, $this->default, $this->identity, $this->compatible, $this->generated, null === $comment ? null : Table::line($comment));
     }
 
     public function computedBy(?string $expression): self
     {
-        return new self($this->name, $this->type, $this->nullable, $this->default, $this->identity, $this->compatible, $expression);
+        return new self($this->name, $this->type, $this->nullable, $this->default, $this->identity, $this->compatible, $expression, $this->comment);
     }
 }

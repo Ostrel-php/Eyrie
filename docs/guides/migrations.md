@@ -64,6 +64,50 @@ Options cover the other indexes of PostgreSQL, in SQL. An index on an expression
 
 Eyrie recognizes these indexes by the end of their name, a hash of their definition: keep it when you rename one.
 
+### Check constraints
+
+`#[Check]` is a condition that the database checks on each row that it writes, in SQL. It is the last guard against raw SQL, another application, or a set-based `update()`, which run no validation:
+
+```php
+#[Entity(table: 'products')]
+#[Check('discount_price IS NULL OR discount_price < price')]
+final class Product
+{
+    public private(set) int $id;
+
+    #[Check('price >= 0')]
+    public int $price;
+
+    public ?int $discountPrice = null;
+}
+```
+
+- It is set on a property or on the class, any number of times. The place changes nothing.
+- The expression names the columns, not the properties. A row for which it is `null` is accepted.
+- A row that breaks it throws a `\PDOException`, whose message has the name of the constraint, made from the table and the expression: `products_price_0_1a2b3c4d`. Its end is a hash that Eyrie recognizes: keep it.
+- Adding a check fails when a row already breaks it: correct the rows first, in the same migration.
+- A check whose expression changes, or that is no longer declared, is dropped by the next migration. This loses no data, and the previous rule would refuse values that the entity accepts. The checks that you wrote by hand are left alone.
+
+### Comments
+
+`comment:` writes a comment on a column or a table, for the people and the tools that read the database without the code:
+
+```php
+#[Entity(table: 'products', comment: 'What the shop sells')]
+final class Product
+{
+    #[Column(comment: 'In cents, without tax')]
+    public int $price;
+
+    #[ForeignKey(comment: 'Who makes it')]
+    public Supplier $supplier;
+}
+```
+
+`eyrie:migrations:generate` writes the comments that are missing or different, and `eyrie:schema:check` does not report them: the entities work without them. A comment of the database without `comment:` is left as it is. SQLite has no comments, and ignores them.
+
+### The primary key
+
 The primary key is the `id` property, or the ones marked with `#[PrimaryKey]`. The database generates an `int` key; another type needs a `default`, or a value given by the application.
 
 ## Generating and running a migration

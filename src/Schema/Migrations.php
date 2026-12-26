@@ -192,7 +192,7 @@ final readonly class Migrations
 
     /**
      * What the database lacks for the entities to work, as SQL statements: empty when it matches. A column without a
-     * property is not reported, unlike in generate().
+     * property is not reported, nor a comment that is missing, unlike in generate().
      *
      * @param bool $detectRemovedEntities also reports every table without an entity
      *
@@ -205,7 +205,7 @@ final readonly class Migrations
         return $detectRemovedEntities ? [...$diff['required'], ...$diff['tables']] : $diff['required'];
     }
 
-    /** @return array{required: list<string>, leftovers: list<string>, tables: list<string>, code: list<string>} statements, then what has no definition any more, as comments */
+    /** @return array{required: list<string>, comments: list<string>, leftovers: list<string>, tables: list<string>, code: list<string>} statements, then what has no definition any more, as comments */
     private function compare(bool $everyTable): array
     {
         $expected = $this->expected();
@@ -225,7 +225,7 @@ final readonly class Migrations
                 throw new MigrationException("The functions of {$this->functions} need PostgreSQL: SQLite has no stored code");
             }
 
-            return ['code' => []] + $database->compare($expected, $names, $created, new History($migrations), fn (string $table, string $column) => self::matches($this->ignoredColumns, $table.'.'.$column));
+            return ['code' => [], 'comments' => []] + $database->compare($expected, $names, $created, new History($migrations), fn (string $table, string $column) => self::matches($this->ignoredColumns, $table.'.'.$column));
         }
         if ($database instanceof MysqlSchema) {
             $sql = str_replace('`', '"', $migrations);
@@ -263,6 +263,7 @@ final readonly class Migrations
 
         return [
             'required' => [...$diff->required(), ...$code['required']],
+            'comments' => $diff->comments(),
             'leftovers' => $diff->leftovers(),
             'tables' => $diff->removedTables(),
             'code' => $code['removed'],

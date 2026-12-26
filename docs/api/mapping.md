@@ -18,12 +18,13 @@ attribute Eyrie\Mapping\Entity
 ### Options
 
 ```php
-public function __construct(?string $table = null)
+public function __construct(?string $table = null, ?string $comment = null)
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$table` | `string\|null` | `null` | the table, by default the name of the class in snake case: `OrderLine` gives `order_line` |
+| `$comment` | `string\|null` | `null` | a comment written on the table by the migrations, except on SQLite, which has none |
 
 ## Column
 
@@ -39,7 +40,7 @@ used by the migrations, when the PHP type does not say enough: `#[Column(type: '
 ### Options
 
 ```php
-public function __construct(?string $name = null, ?string $type = null, ?string $default = null)
+public function __construct(?string $name = null, ?string $type = null, ?string $default = null, ?string $comment = null)
 ```
 
 | Parameter | Type | Default | Description |
@@ -47,6 +48,7 @@ public function __construct(?string $name = null, ?string $type = null, ?string 
 | `$name` | `string\|null` | `null` | the name of the column, by default the name of the property in snake case |
 | `$type` | `string\|null` | `null` | the type of the column in the database, such as `VARCHAR(100)` or `NUMERIC(10, 2)` |
 | `$default` | `string\|null` | `null` | an SQL expression, such as `now()` or `'0'`, used by the migrations |
+| `$comment` | `string\|null` | `null` | a comment written on the column by the migrations, except on SQLite, which has none |
 
 ## PrimaryKey
 
@@ -140,12 +142,13 @@ after the property and the column of the key.
 ### Options
 
 ```php
-public function __construct(array|string|null $column = null)
+public function __construct(array|string|null $column = null, ?string $comment = null)
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `$column` | `string\|array<string, string>\|null` | `null` | the name of the column, or of each one by property of the primary key: `['order' => 'order_id', 'product' => 'product_id']` |
+| `$comment` | `string\|null` | `null` | a comment written on the column by the migrations, except on SQLite, which has none |
 
 ## ReferencedBy
 
@@ -246,6 +249,28 @@ public function __construct(string ...$properties)
 | `...$properties` | `string` |  | the names of the properties, on an entity, then the options by name: `where` (an SQL condition: only the matching rows are indexed), `using` (the method, such as `gin`, on PostgreSQL) and `expression` (SQL to index instead of properties, such as `lower(email)`) |
 
 **Throws** `MappingException`: when an option is unknown, or both properties and an expression are given
+
+## Check
+
+```php
+attribute Eyrie\Mapping\Check
+```
+
+A condition that the database checks on each row that it writes, such as `#[Check('price >= 0')]`, on a property or on the
+class. The generated migrations create it, and drop it when it is no longer declared. Its name starts with the table and the
+expression, which the error of the database gives.
+
+**Applies to:** a class, a property, repeatable
+
+### Options
+
+```php
+public function __construct(string $expression)
+```
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$expression` | `string` |  | the SQL condition on the columns of the row. A row where it is null is accepted, as in SQL |
 
 ## ValueObject
 

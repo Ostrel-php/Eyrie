@@ -28,6 +28,8 @@ final class SchemaDiff
     private array $removed = [];
     /** @var list<string> the new tables and columns alone */
     private array $structure = [];
+    /** @var list<string> the entities work without them */
+    private array $comments = [];
 
     /**
      * @param array<string, Table> $actual   the tables of the entities, and the ones that may have lost theirs
@@ -60,6 +62,12 @@ final class SchemaDiff
     public function structure(): array
     {
         return $this->structure;
+    }
+
+    /** @return list<string> the comments on the tables and columns */
+    public function comments(): array
+    {
+        return $this->comments;
     }
 
     /** @return list<string> the columns without a property, as comments */
@@ -123,6 +131,10 @@ final class SchemaDiff
                 $this->deferred[] = self::addForeignKey($table, $key);
             }
         }
+        foreach ($table->checks as $name => $expression) {
+            $lines[] = self::check($name, $expression);
+        }
+        $this->comment($table, null);
         $this->statements[] = $this->structure[] = \sprintf("CREATE TABLE \"%s\" (\n    %s\n);", $table->name, implode(",\n    ", $lines));
         foreach ($table->indexes as $index) {
             if (!$index['unique']) {
@@ -134,6 +146,12 @@ final class SchemaDiff
 
     private function alter(Table $actual, Table $table): void
     {
+        // a check that refuses what the entity now accepts would stay in the way, and dropping it loses nothing: first, as it may read a column that changes
+        foreach (array_keys($actual->checksWithout($table)) as $name) {
+            if ($this->history->named($name)) {
+                $this->statements[] = \sprintf('ALTER TABLE "%s" DROP CONSTRAINT "%s";', $table->name, $name);
+            }
+        }
         $added = array_diff_key($table->columns, $actual->columns);
         foreach ($added as $column) {
             $statement = $this->structure[] = \sprintf('ALTER TABLE "%s" ADD COLUMN %s;', $table->name, $this->definition($table, $column));
@@ -143,7 +161,7 @@ final class SchemaDiff
             $this->statements[] = $statement;
         }
         foreach (array_intersect_key($table->columns, $actual->columns) as $name => $column) {
-            $this->change($table, $actual->columns[$name], $column);
+            $this->change($table, $actual, $column);
         }
         if ([] === $actual->primaryKey) {
             $this->statements[] = \sprintf('ALTER TABLE "%s" ADD PRIMARY KEY (%s);', $table->name, self::columns($table->primaryKey));
@@ -169,10 +187,42 @@ final class SchemaDiff
                 $this->statements[] = self::addForeignKey($table, $key);
             }
         }
+        foreach ($table->checksWithout($actual) as $name => $expression) {
+            $this->statements[] = \sprintf("-- Fails if a row of \"%s\" breaks it.\nALTER TABLE \"%1\$s\" ADD %s;", $table->name, self::check($name, $expression));
+        }
+        $this->comment($table, $actual);
         foreach (array_diff_key($actual->columns, $table->columns) as $column) {
             $this->leftover($table, $column, $added);
         }
         $this->undeclared($actual, $table);
+    }
+
+    public static function check(string $name, string $expression): string
+    {
+        return "CONSTRAINT \"$name\" CHECK ($expression)";
+    }
+
+    /** The comments that the database has not. One that is no longer declared is left: it may come from elsewhere. */
+    private function comment(Table $table, ?Table $actual): void
+    {
+        if (null !== $table->comment && $table->comment !== $actual?->comment) {
+            $this->comments[] = \sprintf('COMMENT ON TABLE "%s" IS %s;', $table->name, self::text($table->comment));
+        }
+        foreach ($table->columns as $column) {
+            if (null !== $column->comment && $column->comment !== ($actual?->columns[$column->name] ?? null)?->comment) {
+                $this->comments[] = self::commentOn($table, $column);
+            }
+        }
+    }
+
+    private static function commentOn(Table $table, Column $column): string
+    {
+        return \sprintf('COMMENT ON COLUMN "%s"."%s" IS %s;', $table->name, $column->name, self::text((string) $column->comment));
+    }
+
+    private static function text(string $text): string
+    {
+        return "'".str_replace("'", "''", $text)."'";
     }
 
     /** The indexes, unique constraints and default values that a generated migration created, and that no attribute declares any more. */
@@ -201,11 +251,12 @@ final class SchemaDiff
         }
     }
 
-    private function change(Table $table, Column $actual, Column $column): void
+    private function change(Table $table, Table $current, Column $column): void
     {
+        $actual = $current->columns[$column->name];
         $alter = \sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" ', $table->name, $column->name);
         if ($column->generated !== $actual->generated) {
-            $this->changeExpression($table, $actual, $column, $alter);
+            $this->changeExpression($table, $current, $column, $alter);
             if (null !== $column->generated) {
                 return;
             }
@@ -227,7 +278,7 @@ final class SchemaDiff
         }
     }
 
-    private function changeExpression(Table $table, Column $actual, Column $column, string $alter): void
+    private function changeExpression(Table $table, Table $current, Column $column, string $alter): void
     {
         if (null === $column->generated) {
             $this->statements[] = $alter.'DROP EXPRESSION;';
@@ -248,6 +299,16 @@ final class SchemaDiff
             if (\in_array($column->name, $index['columns'], true)) {
                 $statements[] = $index['sql'];
             }
+        }
+        foreach ($table->checksOn($column->name) as $name => $expression) {
+            if (null !== $existing = $current->checkNamed($name)) {
+                array_unshift($statements, \sprintf('ALTER TABLE "%s" DROP CONSTRAINT "%s";', $table->name, $existing));
+                $statements[] = \sprintf('ALTER TABLE "%s" ADD %s;', $table->name, self::check($name, $expression));
+            }
+        }
+        $actual = $current->columns[$column->name];
+        if (null !== $column->comment && $column->comment === $actual->comment) {
+            $statements[] = self::commentOn($table, $column);
         }
         $this->statements[] = null !== $actual->generated
             ? implode("\n", $statements) // computed again from the other columns: nothing is lost
