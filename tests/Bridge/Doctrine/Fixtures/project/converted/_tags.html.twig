@@ -1,0 +1,4 @@
+<ul>
+    {#- @doctrine {%- for tag in tags %}<li>{{ tag.name }} ({{ tag.articles.count() }})</li>{% endfor -%} -#}
+    {%- for tag in tags %}<li>{{ tag.name }} ({{ tag.articles|length }})</li>{% endfor -%}
+</ul>

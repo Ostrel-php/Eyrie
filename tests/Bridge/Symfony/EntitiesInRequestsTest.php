@@ -98,6 +98,12 @@ final class EntitiesInRequestsTest extends TestCase
         yield 'tenant of another request' => ['/members/3?shop=2', 'second@example.com'];
     }
 
+    public function testAControllerReceivesTheRelationsThatItAsksFor(): void
+    {
+        $this->database->execute("UPDATE bridge_badges SET token = '018f2c5e-0000-7000-8000-000000000001' WHERE label = 'first'", []);
+        self::assertSame('ada@example.com', $this->get('/badges/018f2c5e-0000-7000-8000-000000000001/owner')->getContent());
+    }
+
     #[DataProvider('found')]
     public function testAControllerReceivesTheEntityOfTheRoute(string $url, string $content): void
     {

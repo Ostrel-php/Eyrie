@@ -1,0 +1,18 @@
+{% extends 'layout.html.twig' %}
+{% import 'macros.html.twig' as html %}
+
+{% block title %}{{ articles|length }} articles{% endblock %}
+
+{% block body %}
+    {% for article in articles %}
+        {% set writer = article.author %}
+        <h2>{{ article.title }}</h2>
+        {{ html.writer(writer) }}
+        {# @doctrine {% if not article.tags.empty %} #}
+        {% if not article.tags is empty %}
+            {{ include('_tags.html.twig', {tags: article.tags}, with_context: false) }}
+        {% endif %}
+        {# @doctrine <p>{{ article.comments.count }} comments{% if article.comments.count > 1 %}, by {{ article.comments|filter(c => c.writer)|map(c => c.writer.name)|sort|join(', ') }}{% endif %}</p> #}
+        <p>{{ article.comments|length }} comments{% if article.comments|length > 1 %}, by {{ article.comments|filter(c => c.writer)|map(c => c.writer.name)|sort|join(', ') }}{% endif %}</p>
+    {% endfor %}
+{% endblock %}

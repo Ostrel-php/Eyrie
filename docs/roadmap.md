@@ -259,7 +259,7 @@ The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 - [x] The queries: `createQueryBuilder()` and `createQuery()` converted to closures
 - [x] The repositories, with a trait for `find()`, `findBy()` and `findOneBy()`, and the injected entity managers
 - [x] The analysis of the project, and the conversion of `flush()`
-- [ ] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
+- [x] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
 - [x] The collections, converted to arrays
 - [ ] The report, the command and the guide
 

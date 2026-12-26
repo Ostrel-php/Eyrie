@@ -12,6 +12,7 @@ namespace Eyrie\Bridge\Doctrine\Port;
 
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Stmt;
 
 /**
  * What a flush() writes.
@@ -27,6 +28,10 @@ final class Write
     public ?string $tracker = null;
     /** @var list<array{Expr, class-string, string, string|null}> the entity, its class, its many-to-many property and the variable of its previous value */
     public array $links = [];
+    /** @var list<Stmt> the calls of link() and unlink() for the collections that a getter gives */
+    public array $linked = [];
+    /** @var array<string, array<string, class-string>> the class by many-to-many property, by list of entities */
+    public array $lists = [];
     /** @var array<string, true> the lists to empty once they are written */
     public array $reset = [];
     /** @var array<string, list<Expr>> the entities inserted with a saved one, by its variable */
@@ -52,6 +57,6 @@ final class Write
 
     public function isEmpty(): bool
     {
-        return [] === $this->arguments && !$this->isTracked && [] === $this->links;
+        return [] === $this->arguments && !$this->isTracked && [] === $this->links && [] === $this->linked;
     }
 }

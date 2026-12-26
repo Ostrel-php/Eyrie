@@ -16,6 +16,7 @@ use Eyrie\Bridge\Doctrine\Context;
 use Eyrie\Bridge\Doctrine\NotConvertible;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
@@ -51,7 +52,9 @@ final class Writes
     private array $variables = [];
     /** @var array<string, true> the entities that are inserted or updated as a whole, by path */
     private array $saved = [];
-    /** @var array<string, true>|null what the project adds to the collections, by entity and property */
+    /** @var array<int, true> the statements that change only the links */
+    private array $linked = [];
+    /** @var array<string, bool>|null what the project adds to the relations, by entity and property: whether it is always new */
     private ?array $added = null;
     /** @var array<string, array<int, true>> the parameters that the callers change before a flush() of the method */
     private array $changedBefore = [];
@@ -166,6 +169,8 @@ final class Writes
                 $this->given($call, $act, $flushes, $writes);
             }
         }
+        $this->linked = [];
+        $this->changedLinks($flushes, $writes);
         $this->cascades($flushes, $writes);
         $this->track($flushes, $writes);
 
@@ -285,10 +290,15 @@ final class Writes
 
             return;
         }
-        if ([] !== $links) {
-            throw new NotConvertible('a many-to-many collection of an entity inserted in a loop: see link()');
+        $class = $this->flow->classOf($paths[0]);
+        // the links of the entities are written after them: they have a list of their own
+        $name = [] === $links || null === $class ? $list : $list.new \ReflectionClass($class)->getShortName().'s';
+        $this->replace($stmt, $this->collected($list, $stmt, $entity, $extra, $after, $writes, $name));
+        foreach ([] === $links ? [] : $after as $flush) {
+            foreach ($links as [, $class, $property]) {
+                $writes[$flush]->lists[$name][$property] = $class;
+            }
         }
-        $this->replace($stmt, $this->collected($list, $stmt, $entity, $extra, $after, $writes));
     }
 
     /**
@@ -300,20 +310,27 @@ final class Writes
      *
      * @return list<Stmt>
      */
-    private function collected(string $list, Stmt $stmt, Expr $entity, array $extra, array $after, \SplObjectStorage $writes): array
+    private function collected(string $list, Stmt $stmt, Expr $entity, array $extra, array $after, \SplObjectStorage $writes, ?string $name = null): array
     {
-        $variable = $this->variable($list);
+        $variable = $this->variable($name ?? $list);
         $this->startBefore($variable, new Expr\Array_([], ['kind' => Expr\Array_::KIND_SHORT]), Place::of($stmt), ...array_map(static fn (Event $flush) => Place::of($flush->stmt), $after));
         $added = [new Stmt\Expression(new Expr\Assign(new Expr\ArrayDimFetch(new Expr\Variable($variable)), $entity))];
+        if ([] !== $extra && null !== $name && $name !== $list) {
+            // the entities of another class are not in the list whose links are written
+            $other = $this->variable($list);
+            $this->startBefore($other, new Expr\Array_([], ['kind' => Expr\Array_::KIND_SHORT]), Place::of($stmt), ...array_map(static fn (Event $flush) => Place::of($flush->stmt), $after));
+        }
         foreach ($extra as $expr) {
             $added[] = $expr->hasAttribute(self::UNPACK)
-                ? new Stmt\Expression(new Expr\FuncCall(new Name('array_push'), [new Arg(new Expr\Variable($variable)), new Arg(Context::copy($expr), unpack: true)]))
-                : new Stmt\Expression(new Expr\Assign(new Expr\ArrayDimFetch(new Expr\Variable($variable)), Context::copy($expr)));
+                ? new Stmt\Expression(new Expr\FuncCall(new Name('array_push'), [new Arg(new Expr\Variable($other ?? $variable)), new Arg(Context::copy($expr), unpack: true)]))
+                : new Stmt\Expression(new Expr\Assign(new Expr\ArrayDimFetch(new Expr\Variable($other ?? $variable)), Context::copy($expr)));
         }
         foreach ($after as $flush) {
-            $writes[$flush]->add($list, [new Arg(new Expr\Variable($variable), unpack: true)]);
+            foreach (isset($other) ? [$variable, $other] : [$variable] as $written) {
+                $writes[$flush]->add($list, [new Arg(new Expr\Variable($written), unpack: true)]);
+            }
             if ($flush !== array_last($after) || null !== Place::of($flush->stmt)->loop()) {
-                $writes[$flush]->reset[$variable] = true;
+                $writes[$flush]->reset += array_fill_keys(isset($other) ? [$variable, $other] : [$variable], true);
             }
         }
 
@@ -470,13 +487,38 @@ final class Writes
                 throw new NotConvertible("the entities of \"$name\" are written too: put the entity in a variable");
             }
             $expr = new Expr\PropertyFetch(Context::copy($entity), $name);
-            if ($mapping->isToMany()) {
+            if (Act::Persist === $act && !array_all($paths, fn (Path $path) => $this->isAddedNew($path, $name))) {
+                $expr = $this->unsaved($mapping->isToMany() ? $expr : new Expr\Array_([new ArrayItem($expr)], ['kind' => Expr\Array_::KIND_SHORT]), $mapping->targetEntity);
+                $expr->setAttribute(self::UNPACK, true);
+            } elseif ($mapping->isToMany()) {
                 $expr->setAttribute(self::UNPACK, true);
             }
             $related[] = $expr;
         }
 
         return $related;
+    }
+
+    /**
+     * The entities of a list that are not in the database: the ones without a primary key.
+     *
+     * @param class-string $class
+     */
+    private function unsaved(Expr $list, string $class): Expr
+    {
+        $metadata = $this->project->doctrine->getClassMetadata($class);
+        if (!$metadata->usesIdGenerator()) {
+            throw new NotConvertible('the related entities are inserted too, when they are new: call insert() for them');
+        }
+        $name = lcfirst($metadata->getReflectionClass()->getShortName());
+        $isNew = new Expr\BooleanNot(new Expr\Isset_([new Expr\PropertyFetch(new Expr\Variable($name), $metadata->getSingleIdentifierFieldName())]));
+
+        return new Expr\FuncCall(new Name('array_filter'), [new Arg($list), new Arg(new Expr\ArrowFunction(['static' => true, 'params' => [new Param(new Expr\Variable($name), type: new Name\FullyQualified($class))], 'expr' => $isNew]))]);
+    }
+
+    private function isAddedNew(Path $path, string $property): bool
+    {
+        return array_all($this->flow->origins($path), fn (Path $origin) => ($this->added[$origin->key().':'.$property] ?? true) && !isset($this->added[$origin->key().':'.Path::ANY]));
     }
 
     /** Whether the project puts new entities in a relation of an entity. */
@@ -490,9 +532,10 @@ final class Writes
                         continue; // an empty collection
                     }
                     $fields = Path::ANY === $event->property ? $this->project->fields($this->project->methods[$method]) : [];
+                    $isNew = Path::ANY !== $event->property && true === $this->isNew([...$event->value->paths ?? [], ...$event->value->items ?? []]);
                     foreach (null === $event->path ? [] : $this->flow->origins($event->path) as $origin) {
                         foreach ([] === $fields ? [$event->property] : $fields as $name) {
-                            $this->added[$origin->key().':'.$name] = true;
+                            $this->added[$origin->key().':'.$name] = $isNew && ($this->added[$origin->key().':'.$name] ?? true);
                         }
                     }
                 }
@@ -533,6 +576,36 @@ final class Writes
     }
 
     /**
+     * `$post->getTags()->clear()`: the getter gives a copy of the array, and only the links are written.
+     *
+     * @param list<Event>                     $flushes
+     * @param \SplObjectStorage<Event, Write> $writes
+     */
+    private function changedLinks(array $flushes, \SplObjectStorage $writes): void
+    {
+        foreach ($this->summary->of(Act::Add, Act::Take, Act::Write) as $event) {
+            $call = $event->expr;
+            $class = null === $event->path ? null : $this->flow->classOf($event->path);
+            $isGetter = $call instanceof Expr\MethodCall && $call->name instanceof Identifier && $call->var instanceof Expr\MethodCall && $event->stmt instanceof Stmt\Expression && $event->stmt->expr === $call;
+            if (!$isGetter || null === $event->path || null === $class || null !== $event->via || !\in_array($event->property, $this->manyToMany($class), true)) {
+                continue;
+            }
+            $after = $this->after($event->stmt, $flushes);
+            $method = ['add' => 'link', 'removeelement' => 'unlink', 'clear' => 'unlink'][$call->name->toLowerString()] ?? null;
+            if (null === $method || 1 !== \count($after) || null === Place::of($after[0]->stmt)->in(Place::of($event->stmt)->block())) {
+                continue;
+            }
+            [$entity] = $this->code($event->path);
+            $target = ($call->args[0] ?? null) instanceof Arg ? $call->args[0]->value : null;
+            $target = null === $target ? new Arg(new Expr\PropertyFetch(Context::copy($entity), $event->property), unpack: true) : new Arg(Context::copy($target));
+            $writes[$after[0]]->linked[] = self::called($this->databaseOf($after[0]), $method, [new Arg($entity), new Arg($this->relationOf($class, $event->property)), $target]);
+            $writes[$after[0]]->notes['"'.$event->property.'" of the entity still has its previous value'] = true;
+            $this->linked[spl_object_id($event->stmt)] = true;
+            $this->replace($event->stmt, []);
+        }
+    }
+
+    /**
      * The new entities added to a collection of a loaded one, and the ones removed from it, with `cascade` and `orphanRemoval`.
      *
      * @param list<Event>                     $flushes
@@ -541,6 +614,11 @@ final class Writes
     private function cascades(array $flushes, \SplObjectStorage $writes): void
     {
         $persisted = array_map(static fn (Event $event) => $event->path?->key(), $this->summary->of(Act::Persist, Act::Remove));
+        foreach ($this->summary->of(Act::Write) as $event) {
+            if (Path::ANY === $event->property && null !== $event->path && !$this->isStillNew($event->path, $event->stmt, $flushes)) {
+                $this->submittedEntities($event, $event->path, $flushes, $writes);
+            }
+        }
         foreach ($this->summary->of(Act::Add, Act::Take) as $event) {
             $class = null === $event->path ? null : $this->flow->classOf($event->path);
             if (null === $event->path || null === $class || null === $event->value || $this->isStillNew($event->path, $event->stmt, $flushes)) {
@@ -567,6 +645,32 @@ final class Writes
                     $writes[$after[0]]->add($list, [new Arg($entity)]);
                 } else {
                     array_map(fn (Stmt $added) => $this->before($event->stmt, $added), $this->collected($list, $event->stmt, $entity, [], $after, $writes));
+                }
+            }
+        }
+    }
+
+    /**
+     * The new entities that a form puts in the relations of a loaded one.
+     *
+     * @param list<Event>                     $flushes
+     * @param \SplObjectStorage<Event, Write> $writes
+     */
+    private function submittedEntities(Event $event, Path $path, array $flushes, \SplObjectStorage $writes): void
+    {
+        $class = $this->flow->classOf($path);
+        $after = $this->after($event->stmt, $flushes);
+        if (null === $class || [] === $after) {
+            return;
+        }
+        $metadata = $this->project->doctrine->getClassMetadata($class);
+        foreach ($this->submitted($event, array_values($metadata->getAssociationNames())) as $relation) {
+            $mapping = $metadata->getAssociationMapping($relation);
+            if ($mapping->isCascadePersist() && $mapping->isToMany()) {
+                $list = $this->unsaved(new Expr\PropertyFetch($this->code($path)[0], $relation), $mapping->targetEntity);
+                $writes[$after[0]]->add('inserted', [new Arg($list, unpack: true)]);
+                if ($mapping->orphanRemoval) {
+                    $writes[$after[0]]->notes["the entities that the form removes from \"$relation\" are not deleted: delete() them"] = true;
                 }
             }
         }
@@ -611,7 +715,7 @@ final class Writes
         foreach ($this->summary->of(Act::Write, Act::Add, Act::Take) as $event) {
             $path = $event->path;
             $class = null === $path ? null : $this->flow->classOf($path);
-            if (null === $path || null === $class || \in_array($path->key(), $removed, true) || isset($this->saved[$path->key()]) || Origin::This === $path->root->origin || $this->isStillNew($path, $event->stmt, $flushes)) {
+            if (null === $path || null === $class || \in_array($path->key(), $removed, true) || isset($this->saved[$path->key()]) || Origin::This === $path->root->origin || isset($this->linked[spl_object_id($event->stmt)]) || $this->isStillNew($path, $event->stmt, $flushes)) {
                 continue;
             }
             $metadata = $this->project->doctrine->getClassMetadata($class);
@@ -927,9 +1031,15 @@ final class Writes
         if ([] !== $write->args('updated')) {
             $stmts[] = self::called($database, 'update', $write->args('updated'));
         }
+        foreach ($write->lists as $name => $relations) {
+            $entity = new Expr\Variable(isset($this->variables['entity']) ? 'insertedEntity' : 'entity');
+            $links = array_merge(...array_map(fn (string $class, string $property) => $this->linking($database, $entity, $class, $property, null), $relations, array_keys($relations)));
+            $stmts[] = new Stmt\Foreach_(new Expr\Variable($this->variable($name)), $entity, ['stmts' => $links]);
+        }
         foreach ($write->links as [$entity, $class, $property, $previous]) {
             array_push($stmts, ...$this->linking($database, $entity, $class, $property, $previous));
         }
+        array_push($stmts, ...$write->linked);
         if ([] !== $write->args('deleted')) {
             $stmts[] = self::called($database, 'delete', $write->args('deleted'));
         }
@@ -949,8 +1059,7 @@ final class Writes
      */
     private function linking(Expr $database, Expr $entity, string $class, string $property, ?string $previous): array
     {
-        $name = strtolower(new \ReflectionClass($class)->getShortName()[0]);
-        $relation = static fn () => new Expr\ArrowFunction(['params' => [new Param(new Expr\Variable($name), type: new Name\FullyQualified($class))], 'expr' => new Expr\PropertyFetch(new Expr\Variable($name), $property)]);
+        $relation = fn () => $this->relationOf($class, $property);
         $stmts = [];
         if (null !== $previous) {
             $stmts[] = self::called($database, 'unlink', [new Arg(Context::copy($entity)), new Arg($relation()), new Arg(new Expr\Variable($previous), unpack: true)]);
@@ -958,6 +1067,14 @@ final class Writes
         $stmts[] = self::called($database, 'link', [new Arg(Context::copy($entity)), new Arg($relation()), new Arg(new Expr\PropertyFetch(Context::copy($entity), $property), unpack: true)]);
 
         return $stmts;
+    }
+
+    /** @param class-string $class */
+    private function relationOf(string $class, string $property): Expr
+    {
+        $name = strtolower(new \ReflectionClass($class)->getShortName()[0]);
+
+        return new Expr\ArrowFunction(['params' => [new Param(new Expr\Variable($name), type: new Name\FullyQualified($class))], 'expr' => new Expr\PropertyFetch(new Expr\Variable($name), $property)]);
     }
 
     private function isInTransaction(Stmt $stmt): bool
@@ -978,7 +1095,8 @@ final class Writes
         $uses = [];
         foreach ($this->finder->findInstanceOf($stmts, Expr\Variable::class) as $variable) {
             $arrow = array_any($this->finder->findInstanceOf($stmts, Expr\ArrowFunction::class), static fn (Expr\ArrowFunction $function) => array_any($function->params, static fn (Param $param) => $param->var instanceof Expr\Variable && $param->var->name === $variable->name));
-            if (\is_string($variable->name) && 'this' !== $variable->name && !$arrow) {
+            $isLoop = array_any($stmts, static fn (Stmt $stmt) => $stmt instanceof Stmt\Foreach_ && $stmt->valueVar instanceof Expr\Variable && $stmt->valueVar->name === $variable->name);
+            if (\is_string($variable->name) && 'this' !== $variable->name && !$arrow && !$isLoop) {
                 $uses[$variable->name] = new Node\ClosureUse(new Expr\Variable($variable->name));
             }
         }

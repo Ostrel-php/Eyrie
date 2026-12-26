@@ -59,7 +59,11 @@ final readonly class EntityValueResolver implements ValueResolverInterface
         }
         // a value of another type than the one of its property matches nothing
         $db = ($this->database)();
-        $entity = \in_array(null, $values, true) ? null : Entities::find($db, $db->from($class), $values)[0] ?? null;
+        $query = $db->from($class);
+        foreach ($options->include ?? [] as $path) {
+            $query = $query->includePath($path);
+        }
+        $entity = \in_array(null, $values, true) ? null : Entities::find($db, $query, $values)[0] ?? null;
         if (null === $entity && !$argument->isNullable()) {
             throw new NotFoundHttpException($options->message ?? "$class not found.");
         }

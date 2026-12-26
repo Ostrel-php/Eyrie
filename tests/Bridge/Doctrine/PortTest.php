@@ -10,6 +10,9 @@ declare(strict_types=1);
 
 namespace Eyrie\Tests\Bridge\Doctrine;
 
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Eyrie\Bridge\Doctrine\LazyLoadRecorder;
 use Eyrie\Bridge\Doctrine\Port\Analysis;
 use Eyrie\Bridge\Doctrine\Port\Project;
 use Eyrie\Bridge\Doctrine\Port\Source;
@@ -17,6 +20,8 @@ use Eyrie\Tests\Bridge\Doctrine\Fixtures\Doctrine;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Eyrie;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Status;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Twig\Environment;
+use Twig\Loader\FilesystemLoader;
 
 /** Converts an application, then runs both on the same tables. */
 final class PortTest extends DoctrineTestCase
@@ -34,13 +39,22 @@ final class PortTest extends DoctrineTestCase
     public function testTheApplicationIsConverted(): void
     {
         $files = [__DIR__.'/Fixtures/doctrine.php', self::PROJECT.'/doctrine.php'];
-        $project = new Project(array_map(Source::read(...), $files), Analysis::types($files, \dirname(__DIR__, 3)));
+        $project = new Project(array_map(Source::read(...), $files), Analysis::types($files, \dirname(__DIR__, 3)), templates: [self::PROJECT.'/templates']);
         $project->convert();
         $converted = str_replace('Fixtures\Doctrine', 'Fixtures\Eyrie', $project->sources[self::PROJECT.'/doctrine.php']->print());
         if (false !== getenv('UPDATE_PORT')) {
             file_put_contents(self::PROJECT.'/eyrie.php', $converted);
         }
         self::assertStringEqualsFile(self::PROJECT.'/eyrie.php', $converted);
+        $templates = $project->templates?->converted() ?? [];
+        self::assertSame([], $project->templates?->errors);
+        self::assertSame(['_tags.html.twig', 'articles.html.twig'], array_map(basename(...), array_keys($templates)));
+        foreach ($templates as $path => $template) {
+            if (false !== getenv('UPDATE_PORT')) {
+                file_put_contents(self::PROJECT.'/converted/'.basename($path), $template);
+            }
+            self::assertStringEqualsFile(self::PROJECT.'/converted/'.basename($path), $template);
+        }
     }
 
     /** @param \Closure(Doctrine\ArticleRepository|Eyrie\ArticleRepository, Doctrine\Blog|Eyrie\Blog, callable(int): object): mixed $call */
@@ -158,6 +172,80 @@ final class PortTest extends DoctrineTestCase
             'em' => self::$doctrine, 'db' => self::$database, default => new Eyrie\ArticleRepository(self::$database),
         }, $editor->getConstructor()?->getParameters() ?? []));
         self::assertSame($found, $converted->summary(1));
+    }
+
+    public function testTheTemplatesReceiveTheirRelations(): void
+    {
+        self::$doctrine->clear();
+        $twig = static fn (string ...$directories) => new Environment(new FilesystemLoader(array_map(static fn (string $directory) => self::PROJECT.'/'.$directory, $directories)), ['strict_variables' => true]);
+        $doctrine = new Doctrine\Pages(self::$doctrine, $twig('templates'));
+        $eyrie = new Eyrie\Pages(self::$database, $twig('converted', 'templates'));
+        $page = $doctrine->articles();
+        self::assertStringContainsString('3 comments, by Bob, Cid', $page);
+        self::assertSame(self::text($page), self::text($eyrie->articles()));
+
+        $writers = [self::$doctrine->find(Doctrine\Writer::class, 1), self::$database->from(Eyrie\Writer::class)->where(static fn (Eyrie\Writer $w) => 1 === $w->id)->include(static fn (Eyrie\Writer $w) => $w->articles)->first()];
+        self::assertNotNull($writers[0]);
+        self::assertNotNull($writers[1]);
+        foreach ([1 => [true, true, true], 3 => [false, false, false]] as $id => $expected) {
+            self::assertSame($expected, $doctrine->compare($id, $writers[0]));
+            self::assertSame($expected, $eyrie->compare($id, $writers[1]));
+        }
+    }
+
+    /** What the code hides from the analysis is seen while it runs. */
+    public function testTheLazyLoadsAreRecorded(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'eyrie-lazy-loads');
+        try {
+            $configuration = self::$doctrine->getConfiguration();
+            $configuration->setMiddlewares([new LazyLoadRecorder($file)]);
+            $manager = new EntityManager(DriverManager::getConnection(['driverClass' => PdoDriver::class, 'driverOptions' => [self::$database->pdo]], $configuration), $configuration);
+            $configuration->setMiddlewares([]);
+            $twig = new Environment(new FilesystemLoader(self::PROJECT.'/templates'));
+            new Doctrine\Pages($manager, $twig)->hidden(1, 'comments', 'writer');
+            new Doctrine\Pages($manager, $twig)->articles();
+            $manager->clear();
+            $writer = $manager->find(Doctrine\Writer::class, 1);
+            self::assertNotNull($writer);
+            self::assertCount(2, $writer->articles);
+
+            $records = array_map(static fn (string $line) => json_decode($line, true), file($file, \FILE_IGNORE_NEW_LINES) ?: []);
+            self::assertContains(['Article', ['comments']], self::paths($records));
+            self::assertContains(['Article', ['comments', 'writer']], self::paths($records));
+            self::assertContains('articles.html.twig', array_column(array_column($records, 'read'), 0));
+
+            $files = [__DIR__.'/Fixtures/doctrine.php', self::PROJECT.'/doctrine.php'];
+            $project = new Project(array_map(Source::read(...), $files), Analysis::types($files, \dirname(__DIR__, 3)), templates: [self::PROJECT.'/templates'], recorded: $file);
+            $project->convert();
+            $code = $project->sources[self::PROJECT.'/doctrine.php']->print();
+            self::assertMatchesRegularExpression('/function hidden.*?->include\(\s+fn\(Article \$a\) => \$a->comments,\s+fn\(Comment \$c\) => \$c->writer,.*?\n    }/s', $code);
+            self::assertSame(['"articles" of Writer, read by '.__FILE__.':'.(new \ReflectionMethod($this, __FUNCTION__)->getStartLine() + 14)], $project->includes->unattached);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    /**
+     * @param array<mixed> $records
+     *
+     * @return list<array{string, mixed}>
+     */
+    private static function paths(array $records): array
+    {
+        $paths = [];
+        foreach ($records as $record) {
+            self::assertIsArray($record);
+            self::assertIsString($record['class']);
+            $paths[] = [substr((string) strrchr($record['class'], '\\'), 1), $record['path']];
+        }
+
+        return $paths;
+    }
+
+    private static function text(string $page): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', $page));
     }
 
     /**

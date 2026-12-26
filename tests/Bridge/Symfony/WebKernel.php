@@ -87,6 +87,7 @@ final class WebKernel extends Kernel
         $routes->add('seat', '/accounts/{account}/seats/{number}')->controller([EntityController::class, 'seat']);
         $routes->add('composite', '/seats/{id}')->controller([EntityController::class, 'composite']);
         $routes->add('badge', '/badges/{token}')->controller([EntityController::class, 'badge']);
+        $routes->add('owner', '/badges/{token}/owner')->controller([EntityController::class, 'owner']);
         $routes->add('source', '/sources/{id}')->controller([EntityController::class, 'source']);
         $routes->add('disabled', '/disabled/{id}')->controller([EntityController::class, 'disabled']);
         $routes->add('application', '/shops/{id}')->controller([EntityController::class, 'shop']);

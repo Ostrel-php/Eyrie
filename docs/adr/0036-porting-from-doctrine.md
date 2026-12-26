@@ -177,17 +177,22 @@ For each `flush()`, the analysis looks for the entities that can reach it with a
 
 For each query, the analysis follows its result through the variables, the returned values, the arguments and the templates, and collects the relations that are read: `author.name`, `comments`, `comments.user`. Each becomes an `include()` of the query.
 
+- **Controllers:** the entity that Symfony gives to an action is loaded with `#[MapEntity(include: [...])]`. A [voter][voter] reads the relations of the entity that it decides on: `#[IsGranted]`, `denyAccessUnlessGranted()` and `is_granted()` are followed.
 - **Twig:** the variables of `render()`, `renderView()` and `#[Template]` give the types of a template. Its `extends`, `include`, `embed`, macros and loops are followed. `article.author` is resolved as Twig does it: the property, `getAuthor()`, `isAuthor()` or `hasAuthor()`.
 - **A template name in a variable** and a filter of the application that receives an entity cannot be followed: to check.
 - **Serialization:** the `#[Groups]` of the context of the `Serializer` give the relations that it reads. Without groups, to check.
 - **A query with several callers** receives the relations of all of them. The report gives the reason of each `include()`, so that a query can be divided.
 - **A relation read without an end,** such as `parent.parent` in a loop, has no `include()`. To check: see [`fromSql()`](0033-entities-from-raw-sql.md) for a tree.
 
-**A recording completes the analysis.** Before the conversion, a middleware of DBAL can be enabled while the tests of the application run, or while it is used. It writes each lazy load and the line that caused it. The analysis adds the ones that it did not find, and the report lists the ones that it could not attach to a query. The SQL and its parameters are not recorded.
+**A recording completes the analysis.** Before the conversion, a middleware of DBAL, `LazyLoadRecorder`, can be enabled while the tests of the application run, or while it is used. It writes each lazy load, the line that caused it, and the line that loaded the entity. The analysis adds the ones that it did not find, and the report lists the ones that it could not attach to a query. The SQL and its parameters are not recorded.
 
 ### Collections
 
 Doctrine gives a `Collection`, and Eyrie an array. In PHP, `count()`, `contains()`, `map()`, `filter()`, `toArray()`, `isEmpty()`, `first()`, `add()` and `removeElement()` are converted to the functions and operators of arrays. A method that returned a `Collection` returns an array. In Twig, `a.comments.count` becomes `a.comments|length`, with the original in a `{# @doctrine #}` comment; loops and filters do not change.
+
+### Comparisons
+
+Doctrine gives the same object for the same row, and each query of Eyrie its own. `$post->getAuthor() === $user` becomes `$post->getAuthor()?->id === $user->id`, and `contains()` and `removeElement()` compare the primary keys too. In a template, such a comparison is to change by hand.
 
 ### Not in this version
 
@@ -224,4 +229,5 @@ Each step can be used without the next ones.
 [demo]: https://github.com/symfony/demo
 [middleware]: https://www.doctrine-project.org/projects/doctrine-dbal/en/current/reference/architecture.html#middlewares
 [php-parser]: https://github.com/nikic/PHP-Parser/blob/master/doc/component/Pretty_printing.markdown#formatting-preserving-pretty-printing
+[voter]: https://symfony.com/doc/current/security/voters.html
 [twig]: https://twig.symfony.com/doc/3.x/internals.html

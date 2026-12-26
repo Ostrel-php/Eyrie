@@ -401,6 +401,9 @@ final class Access
                     return $this->ofClass(self::around($param, Stmt\ClassLike::class) ?? throw new NotConvertible('a constructor outside of a class'), $param);
                 }
                 if ($this->isDoctrine($variable)) {
+                    if (self::isImposed($function)) {
+                        return $this->ofClass(self::around($function, Stmt\ClassLike::class) ?? throw new NotConvertible('a method outside of a class'), null);
+                    }
                     $this->checkSignature($function);
                     $this->holders[$param] ??= $this->freeVariable($function);
                     $this->found = $param;
@@ -468,9 +471,6 @@ final class Access
     {
         if (!$function instanceof Stmt\ClassMethod || '__construct' === $function->name->toString()) {
             return;
-        }
-        if (self::isImposed($function)) {
-            throw new NotConvertible('the entity manager is the argument of '.$function->name->toString().'(), whose signature is the one of a parent');
         }
         if (!self::isAction($function) && [] === $this->project->calls($function)) {
             throw new NotConvertible('the entity manager is the argument of '.$function->name->toString().'(), whose calls are not found');

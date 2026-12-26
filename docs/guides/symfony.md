@@ -151,7 +151,7 @@ public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'sl
 - The comment above is read by its own primary key: nothing checks that it belongs to the post. Compare them in the controller when it matters.
 - An entity whose primary key has several columns needs a `mapping:`. A relation, such as `shop` above, is given by the primary key of its entity.
 - A resolver of your own for an entity comes first when the route only has an `id`: it has a priority of 0 by default, and this one -10. When the route names the argument, as `{post}` or `{slug:post}`, or with `#[MapEntity]`, Eyrie comes first, at 110.
-- The relations are not loaded. Query the entity in the controller when it needs [`include()`](relations.md#loading-relations).
+- The relations are not loaded, except the ones of `include:`, such as `#[MapEntity(include: ['author', 'comments.author'])]`. Query the entity in the controller when a closure of [`include()`](relations.md#loading-relations) is needed, to load a part of a collection.
 - `#[MapEntity(disabled: true)]` leaves the argument to the other resolvers. A class that is not an entity of Eyrie is always left to them, such as an entity still mapped by Doctrine.
 
 ## Unique values

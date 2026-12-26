@@ -67,6 +67,11 @@ final class EntityController
         return new Response($badge->label);
     }
 
+    public function owner(#[MapEntity(mapping: ['token' => 'token'], include: ['owner'])] Badge $badge): Response
+    {
+        return new Response($badge->owner->email);
+    }
+
     public function source(#[MapQueryParameter] ?Account $account = null): Response
     {
         return new Response($account->email ?? 'no filter');

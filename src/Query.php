@@ -380,16 +380,16 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * include() of a relation whose name is known at run time.
+     * include() of a relation, or of a path such as `comments.author`, whose name is known at run time.
      *
      * @internal
      *
      * @return self<E, R>
      */
-    public function includePath(string $property): self
+    public function includePath(string $path): self
     {
         $q = clone $this;
-        $q->includes[] = [$property];
+        $q->includes[] = explode('.', $path);
 
         return $q;
     }
