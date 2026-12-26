@@ -1,7 +1,7 @@
 # ADR 0025: Document mapper for MongoDB
 
-- **Status:** Proposed
-- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Date:** 2026-12-16, revised on 2026-12-27
 - **Version:** 1.3.0
 
 ## Context
@@ -11,6 +11,13 @@
 In PHP, a query of MongoDB is an array of operators, or a builder that takes the names of the fields as strings. In .NET, the official driver translates LINQ.
 
 A prototype of 130 lines translates the tree of a closure to MongoDB. 56 conditions were compared with `array_filter()` on 600 documents, as the tests of the ORM do: null and missing fields, embedded objects, lists, nested `array_any()`, computations, dates. **55 give the result of PHP, without any change in the parser nor in the tree.** The other one is `mb_strtolower()` ([below](#texts)). The results are the same on MongoDB 8.0 and 9.0, its two last major versions, with PHP 8.4, 8.5 and 8.6. The durations below are the ones of MongoDB 9.0, on 300,000 orders.
+
+### What the revision adds
+
+The first proposal was written before 1.0. The ORM has since received filters, tenants, soft delete, ordered and indexed collections, groups of several values, raw SQL and the integrations of Symfony and Laravel: each one is decided [below](#what-follows-the-orm). Two features were kept for a later version, and new trials bring them into this one:
+
+- **[Changing a list without loading it](#lists-changed-on-the-server).** Two processes each added 500 elements to the same list. Loading the document, changing the list and saving it kept 667 to 681 elements of 1,000, without an error. With a change made by the server, all of them are there.
+- **[Querying the elements of the lists](#the-elements-of-a-list).** Finding the 161 lines of a product in 300,000 orders takes 1 ms, against about 700 when the orders are loaded and read in PHP.
 
 ## Decision
 
@@ -89,6 +96,29 @@ A condition such as `array_any($o->lines, fn(Line $l) => $l->sku === 'S7' && $l-
 
 Texts are compared exactly, accents and case included, which is the default of MongoDB. `$toLower` only knows ASCII: it is the translation of `strtolower()`, which does the same in PHP. `mb_strtolower()` is translated when it is compared with a value or searched (`===`, `str_contains()`, `str_starts_with()`, `str_ends_with()`), with a regular expression that ignores the case, accents included. Elsewhere it is refused.
 
+### The elements of a list
+
+`elements()` starts a query on the elements of a list, which has the operators of the others. The closures that follow can take the document as a second argument:
+
+```php
+$best = $store->from(Order::class)
+    ->where(fn(Order $o) => $o->createdAt >= $since)
+    ->elements(fn(Order $o) => $o->lines)
+    ->groupBy(
+        fn(Line $l) => $l->sku,
+        fn(string $sku, array $lines) => ['sku' => $sku, 'sold' => array_sum(array_column($lines, 'quantity'))],
+    )
+    ->orderByDescending(fn(array $r) => $r['sold'])
+    ->take(10)
+    ->toList();
+```
+
+1. A condition on the elements is sent twice: before the list is unwound, where an index finds the documents, and after, where it chooses the elements. The lines of a product take 1 ms instead of 328 to 343.
+2. An aggregate of every line reads the whole collection: about 405 ms for the best sellers of 300,000 orders. Sending only the fields that are read does not help (about 470 ms).
+3. The elements are values: they have no `track()`, `update()` nor `delete()`.
+
+In the other closures, a list can be computed: `count($o->lines)`, `count(array_filter($o->lines, fn(Line $l) => ...))` and `array_sum(array_map(fn(Line $l) => $l->price * $l->quantity, $o->lines))`. The parser refuses the last two today: they are only accepted for a document. The 20 largest orders by such a sum take 490 ms, as nothing can be indexed: store the total when it is sorted often.
+
 ### References
 
 1. `include(fn(Order $o) => $o->customer)` runs a second query, with all the keys: 3.3 ms for 1,000 orders, against 6.1 with `$lookup`. `#[ReferencedBy]` and lists of references are loaded in the same way. There is no lazy loading.
@@ -114,6 +144,33 @@ Only the keys of `$french` are read, then sent. For 300 customers and their 2,92
 
 **Transactions need a replica set**, even of one server: `mongod --replSet rs0`. MongoDB Atlas always has one. Without it, `transaction()` and the `insert()` of several documents throw, and tell how to start the server.
 
+### Lists changed on the server
+
+```php
+$articles->update(fn(Article $a) => ['tags' => [...$a->tags, $tag]]);
+$articles->update(fn(Article $a) => ['tags' => array_values(array_filter($a->tags, fn(string $t) => $t !== $old))]);
+```
+
+1. Both are written with `$concatArrays` and `$filter`, and not with `$push` and `$pull`: these fail on a field that holds null, and read a value received from a form as an operator. 300 changes of a list take about 140 ms instead of 95.
+2. `array_filter()` without `array_values()` is refused: PHP would leave holes in the keys, and MongoDB would not.
+3. `track()` and `save()` write the whole list when it changed, as they write any other field. The guide tells to use `update()` for a list that several requests change, or `#[Version]`, which refuses the second one.
+
+### What follows the ORM
+
+| ORM | Documents |
+|---|---|
+| `#[Tenant]`, `#[SoftDelete]`, `filtered()` | the same attributes and methods. The condition is added to the queries, `include()`, `update()` and `delete()`: without a join, there is no other place |
+| `orderBy:` and `indexBy:` on `#[ReferencedBy]` | the same |
+| `groupBy()` on several values | the same. A null and a missing field are one group, which MongoDB alone splits in two |
+| `fromSql()` | `fromPipeline(Order::class, [...])`: the stages of an aggregation, for what has no closure. Every operator applies to its documents |
+| `upsert()`, `insertMissing()` | the same, on the key or on a `#[Unique]` index, which MongoDB needs to refuse two insertions at once |
+| `page()`, `Results`, `FindsEntities` | the same |
+| Symfony: `#[MapEntity]`, `#[UniqueEntity]`, user provider | the same attributes, which read whether the class is a document |
+| Laravel: user provider, `Unique` and `Exists` | the same |
+| `#[Check]`, `comment:`, `#[Trigger]`, `forUpdate()`, `link()`, `call()` | refused: MongoDB has no equivalent, or not one with the same meaning |
+
+`upsert()`, `fromPipeline()` and the integrations have not been tried: the step that adds each one starts with a trial.
+
 ### Indexes
 
 There are no tables to create, and no migrations. `eyrie:indexes:check` lists the indexes that are missing, different or not declared, for CI. `eyrie:indexes:create` creates the missing ones. An index is never removed nor replaced by Eyrie: the command prints what to run.
@@ -122,7 +179,7 @@ There are no tables to create, and no migrations. `eyrie:indexes:check` lists th
 
 `new DocumentStore($manager, database: 'shop', cacheDir: ...)`, or `eyrie.documents: '%env(MONGODB_URL)%'` in Symfony and its equivalent in Laravel. The extension keeps its connections from one HTTP request to the next, and opens them again when the server restarts: both were checked, and nothing has to be written for them. The version of the server and its replica set are known from the connection, without a round trip.
 
-MongoDB before 8.0 is refused. The databases that imitate MongoDB, such as Amazon DocumentDB or FerretDB, are not tested.
+MongoDB before 8.0 is refused: 8.0 is supported until October 2029, and 9.0 until October 2031 ([lifecycle][lifecycle]). The databases that imitate MongoDB, such as Amazon DocumentDB or FerretDB, are not tested.
 
 ### What changes in the existing code
 
@@ -134,12 +191,21 @@ Everything below is `@internal`: the public API of the ORM does not change.
 
 ### Not in this version
 
-In the next one, as both need new syntax in the closures:
+If an application needs them: joins (`$lookup`), pagination and filters of Ostrel, `Decimal128`, validation of the documents by the server, expiring, text, vector and geographic indexes, change streams, encrypted fields, and the conversion of an application that uses the ODM of Doctrine.
 
-- Change a list without loading it: `update(fn(Article $a) => ['tags' => [...$a->tags, 'new']])`.
-- Query the elements of the lists, such as the best sellers among the lines of the orders: 410 ms on 300,000 orders. The ORM has a table for them, the ODM has no other way than loading the orders.
+## Steps
 
-Later, if an application needs them: pagination and filters of Ostrel, `Decimal128`, validation of the documents by the server, expiring, text and geographic indexes, change streams, a Rector rule for the documents of Doctrine. `forUpdate()`, `link()` and `call()` have no equivalent.
+Each one is a commit with its tests, on a branch merged once complete:
+
+1. **The compiler:** an interface instead of the `Dialect`, without any change of the generated SQL. The speed of the ORM is measured before and after.
+2. **Mapping, connection and conditions:** the attributes, the hydrator, `where()`, `orderBy()`, `take()`, `skip()`, the aggregates.
+3. **Writes:** `insert()`, `update()`, `delete()`, `track()`, versions, transactions, `upsert()`, the lists changed on the server.
+4. **References:** `include()`, `#[ReferencedBy]`, conditions on a key.
+5. **Projections, groups and `elements()`.**
+6. **Tenants, soft delete, filters and `fromPipeline()`.**
+7. **Indexes and tools:** the two commands, the cache warm-up, the PHPStan rule.
+8. **Symfony and Laravel.**
+9. **Documentation:** the guide, the translations, and the comparison with the ODM of Doctrine on the shop of the benchmark.
 
 ## Consequences
 
@@ -148,3 +214,6 @@ Later, if an application needs them: pagination and filters of Ostrel, `Decimal1
 - An application without MongoDB gets no dependency and no service. The speed of the ORM is measured before and after, as for MySQL.
 - `Eyrie\Document` has its own query, persister and hydrator, as theirs are written around SQL. The parser, the tree, the cache, the converters and the attributes are shared.
 - A class is either an entity or a document. Its value objects can be used by both.
+- The parser accepts new expressions on lists. A closure of the ORM that uses them is still refused, with a message that names the ODM.
+
+[lifecycle]: https://www.mongodb.com/legal/support-policy/lifecycles

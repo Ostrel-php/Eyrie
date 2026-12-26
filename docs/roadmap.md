@@ -266,6 +266,16 @@ The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 
 ## Version 1.3.0: document mapper
 
-- [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))
+A document mapper (ODM) for MongoDB, experimental, see [ADR 0025](adr/0025-document-mapper.md):
+
+- [ ] The compiler of the closures, independent of SQL
+- [ ] Mapping, connection and conditions
+- [ ] Writes, transactions, and lists changed on the server
+- [ ] References with `include()`
+- [ ] Projections, groups and the elements of the lists
+- [ ] Tenants, soft delete, filters and `fromPipeline()`
+- [ ] Indexes, cache warm-up and PHPStan rule
+- [ ] Symfony and Laravel
+- [ ] Guide, translations and benchmark
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates
