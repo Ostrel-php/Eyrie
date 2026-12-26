@@ -15,6 +15,7 @@ use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
 use PhpParser\Node\Param;
 use PhpParser\Node\Stmt;
 
@@ -30,6 +31,8 @@ final class Includes
     public \SplObjectStorage $queries;
     /** @var \SplObjectStorage<Param, array<string, list<string>>> the same for the entities that Symfony gives to an action */
     public \SplObjectStorage $arguments;
+    /** @var list<string> the recorded lazy loads whose query was not found */
+    public array $unattached = [];
     /** What nothing can load. */
     public Plan $plan;
 
@@ -54,12 +57,95 @@ final class Includes
                     continue;
                 }
                 foreach ($this->relations($flow, $event, $method) as $relation) {
-                    foreach ($flow->origins($event->path, false) as $origin) {
+                    // the object of another method: the code that created it knows its entity
+                    $isGiven = array_any($flow->origins($event->path, false), static fn (Path $origin) => Origin::Parameter === $origin->root->origin && $method !== $origin->root->function);
+                    foreach ($flow->origins($event->path, $isGiven) as $origin) {
                         $this->need($origin, [...array_values(array_diff($origin->steps, [Path::ITEM])), $relation], $event, isset($called[$origin->root->function]));
                     }
                 }
             }
         }
+    }
+
+    /** Adds the relations that LazyLoadRecorder saw. */
+    public function recorded(string $file): void
+    {
+        foreach (array_unique(file($file, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) ?: []) as $line) {
+            /** @var array{class: class-string, path: non-empty-list<string>, loaded: array{string, int}|null, read: array{string, int}|null, in: list<string>} $record */
+            $record = json_decode($line, true, flags: \JSON_THROW_ON_ERROR);
+            if ($this->isAttached($record['class'], $record['path'], $record['loaded'], $record['in'])) {
+                continue;
+            }
+            $relation = '"'.implode('.', $record['path']).'" of '.substr((string) strrchr('\\'.$record['class'], '\\'), 1);
+            $stmt = null === $record['read'] ? null : $this->project->statementAt(...$record['read']);
+            if (null !== $stmt) {
+                $this->plan->failures[] = [$stmt, "$relation is read here: include() it in the query that loads the entity"];
+            } else {
+                $this->unattached[] = $relation.(null === $record['read'] ? '' : ', read by '.implode(':', $record['read']));
+            }
+        }
+        $this->unattached = array_values(array_unique($this->unattached));
+    }
+
+    /**
+     * @param class-string            $class
+     * @param non-empty-list<string>  $path
+     * @param array{string, int}|null $loaded
+     * @param list<string>            $methods
+     */
+    private function isAttached(string $class, array $path, ?array $loaded, array $methods): bool
+    {
+        $load = null === $loaded ? null : $this->project->loadAt(...$loaded);
+        if (null !== $load) {
+            [$expr, $entity] = $load;
+            $start = $this->between($entity, $class);
+            if (null === $start) {
+                return false;
+            }
+            $path = [...$start, ...$path];
+            $this->queries[$expr] = [implode('.', $path) => $path] + ($this->queries[$expr] ?? []);
+
+            return true;
+        }
+        foreach ($methods as $name) {
+            $method = $this->project->methods[strtolower($name)] ?? null;
+            $param = $method instanceof Stmt\ClassMethod && Access::isAction($method) ? array_find($method->params, static fn (Param $param) => $param->type instanceof Name && Source::name($param->type) === $class) : null;
+            if (null !== $param) {
+                $this->arguments[$param] = [implode('.', $path) => $path] + ($this->arguments[$param] ?? []);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The only shortest path between two entities, when a query loads both.
+     *
+     * @param class-string $from
+     * @param class-string $to
+     *
+     * @return list<string>|null
+     */
+    private function between(string $from, string $to): ?array
+    {
+        $paths = [[$from, []]];
+        for ($length = 0; $length < 3; ++$length) {
+            $found = array_values(array_filter($paths, static fn (array $path) => is_a($path[0], $to, true) || is_a($to, $path[0], true)));
+            if ([] !== $found) {
+                return 1 === \count($found) ? $found[0][1] : null;
+            }
+            $next = [];
+            foreach ($paths as [$class, $path]) {
+                foreach ($this->project->doctrine->getClassMetadata($class)->associationMappings as $name => $mapping) {
+                    $next[] = [$mapping->targetEntity, [...$path, $name]];
+                }
+            }
+            $paths = $next;
+        }
+
+        return null;
     }
 
     /**
@@ -89,7 +175,16 @@ final class Includes
     private function need(Path $origin, array $relations, Event $event, bool $isCalled): void
     {
         $root = $origin->root;
+        if (Origin::Created === $root->origin) {
+            return;
+        }
+        if (null !== $event->via && str_starts_with($event->via, 'the serializer')) {
+            $this->plan->failures[] = [$event->stmt, "the relations are read by $event->via: include() the ones to serialize"];
+
+            return;
+        }
         $key = implode('.', $relations);
+        $where = null !== $event->via && (str_ends_with($event->via, '.twig') || str_starts_with($event->via, 'the ')) ? 'by '.$event->via : 'here';
         if (Origin::Loaded === $root->origin && null !== $root->expr) {
             $isReference = $root->expr instanceof Expr\MethodCall && $root->expr->name instanceof Identifier && 'getreference' === strtolower($root->expr->name->toString());
             if ($isReference) {
@@ -101,7 +196,7 @@ final class Includes
             return;
         }
         if (Origin::Unknown === $root->origin) {
-            $this->plan->failures[] = [$event->stmt, "\"$key\" is read here: include() it in the query that loads the entity"];
+            $this->plan->failures[] = [$event->stmt, "\"$key\" is read $where: include() it in the query that loads the entity"];
 
             return;
         }
@@ -111,10 +206,10 @@ final class Includes
         $method = $this->project->methods[$root->function];
         $param = array_values($method->params)[$root->position ?? 0];
         $isGiven = array_any($param->attrGroups, static fn ($group) => array_any($group->attrs, static fn ($attribute) => 'CurrentUser' === $attribute->name->getLast()));
-        if ($method instanceof Stmt\ClassMethod && Access::isAction($method) && !$isGiven && null !== $root->class && [] === array_intersect($origin->steps, [Path::ITEM])) {
+        if ($method instanceof Stmt\ClassMethod && Access::isAction($method) && !$isGiven && null !== $root->class) {
             $this->arguments[$param] = [$key => $relations] + ($this->arguments[$param] ?? []);
         } elseif (null !== $root->class) {
-            $this->plan->failures[] = [$event->stmt, "\"$key\" is read here: include() it in the query that loads the entity"];
+            $this->plan->failures[] = [$event->stmt, "\"$key\" is read $where: include() it in the query that loads the entity"];
         }
     }
 

@@ -37,16 +37,23 @@ final class Collections
 
     private NodeFinder $finder;
     private Plan $plan;
+    private readonly Comparisons $comparisons;
 
-    public function __construct(private readonly Project $project)
+    /** @param list<Plan> $plans what is already converted */
+    public function __construct(private readonly Project $project, private readonly array $plans)
     {
         $this->finder = new NodeFinder();
+        $this->comparisons = new Comparisons($project);
     }
 
     public function plan(Source $source): Plan
     {
         $this->plan = new Plan();
         foreach ($this->finder->findInstanceOf($source->stmts, Expr::class) as $expr) {
+            $stmt = Access::around($expr, Stmt::class);
+            if (null !== $stmt && array_any($this->plans, static fn (Plan $plan) => [] === ($plan->replaced[$stmt] ?? null))) {
+                continue;
+            }
             try {
                 $this->convert($expr);
             } catch (NotConvertible $e) {
@@ -98,7 +105,7 @@ final class Collections
             'count' === $name => self::call('count', $list),
             'getiterator' === $name => new Expr\New_(new Name\FullyQualified(\ArrayIterator::class), [new Arg($list)]),
             null === $first => null,
-            'contains' === $name => self::call('in_array', $first, $list, new Expr\ConstFetch(new Name('true'))),
+            'contains' === $name => $this->comparisons->contains($list, $first) ?? self::call('in_array', $first, $list, new Expr\ConstFetch(new Name('true'))),
             'indexof' === $name => self::call('array_search', $first, $list, new Expr\ConstFetch(new Name('true'))),
             'containskey' === $name => self::call('array_key_exists', $first, $list),
             'get' === $name => new Expr\BinaryOp\Coalesce(new Expr\ArrayDimFetch($list, $first), new Expr\ConstFetch(new Name('null'))),
@@ -191,6 +198,10 @@ final class Collections
         if (!$isSimple) {
             throw new NotConvertible('the collections are arrays now: put the element to remove in a variable');
         }
+        $others = $this->comparisons->others(Context::copy($element));
+        if (null !== $others) {
+            return self::call('array_values', self::call('array_filter', Context::copy($list), $others));
+        }
         $classes = $this->project->types->classes($element);
         $type = 1 === \count($classes) && class_exists($classes[0]) ? new Name\FullyQualified($classes[0]) : null;
         $item = new Expr\ArrowFunction(['static' => !$element instanceof Expr\PropertyFetch, 'params' => [new Param(new Expr\Variable('item'), type: $type)], 'expr' => new Expr\BinaryOp\NotIdentical(new Expr\Variable('item'), Context::copy($element))]);
@@ -211,7 +222,7 @@ final class Collections
         if (!$stmt instanceof Stmt\If_ || $stmt->cond !== $condition || [] !== $stmt->elseifs || null !== $stmt->else || [] === $stmt->stmts || !($call instanceof Expr\MethodCall)) {
             throw new NotConvertible('the collections are arrays now: remove the element in a statement of its own');
         }
-        $this->plan->replaced[$call] = self::call('in_array', $element, $call->var, new Expr\ConstFetch(new Name('true')));
+        $this->plan->replaced[$call] = $this->comparisons->contains($call->var, $element) ?? self::call('in_array', $element, $call->var, new Expr\ConstFetch(new Name('true')));
         $this->changed($stmt);
         if ($isNot) {
             $this->plan->after[$stmt] = $removal;

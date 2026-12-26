@@ -20,6 +20,7 @@ use PhpParser\NodeVisitor\CloningVisitor;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
+use PhpParser\PhpVersion;
 use PhpParser\Token;
 
 /**
@@ -121,7 +122,7 @@ final class Source
         /** @var array<Stmt> $original */
         $original = $this->original;
 
-        $code = new Printer(['shortArraySyntax' => true])->printFormatPreserving($this->stmts, $original, $this->tokens);
+        $code = new Printer(['shortArraySyntax' => true, 'phpVersion' => PhpVersion::getNewestSupported()])->printFormatPreserving($this->stmts, $original, $this->tokens);
 
         // the printer puts no empty line around the members that it adds
         return (string) preg_replace(['/(^[ \t]*\*\/\n)[ \t]+\n/m', '/^([ \t]*)\*\/\n\1\/\* '.self::ORIGINAL.'\n/m', '/^ +use FindsEntities;\n(?=\S| +\S)/m', '/^ +private const string ENTITY = .*;\n(?= +\S)/m'], ['$1', '', "$0\n", "$0\n"], $code);
@@ -276,8 +277,8 @@ final class Source
             if (!$stmt instanceof Stmt\Use_ || Stmt\Use_::TYPE_NORMAL !== $stmt->type) {
                 continue;
             }
-            $kept = array_values(array_filter($stmt->uses, static fn (Node\UseItem $use) => !str_starts_with($use->name->toString(), 'Doctrine\\')
-                || isset($used[strtolower($use->getAlias()->toString())]) || 1 === preg_match('/\b'.preg_quote($use->getAlias()->toString(), '/').'\b/', $documented)));
+            $kept = array_values(array_filter($stmt->uses, static fn (Node\UseItem $use) => !(str_starts_with($use->name->toString(), 'Doctrine\\') || str_starts_with($use->name->toString(), 'Symfony\\Bridge\\Doctrine\\'))
+                || isset($used[strtolower($use->getAlias()->toString())]) || !str_starts_with($use->name->toString(), 'Symfony\\') && 1 === preg_match('/\b'.preg_quote($use->getAlias()->toString(), '/').'\b/', $documented)));
             if ([] === $kept) {
                 unset($stmts[$i]);
             } elseif (\count($kept) !== \count($stmt->uses)) {

@@ -21,6 +21,4 @@ enum Act
     case Persist;
     case Remove;
     case Flush;
-    /** The entities given to a template. */
-    case Render;
 }

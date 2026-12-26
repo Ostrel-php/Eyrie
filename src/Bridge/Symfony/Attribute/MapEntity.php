@@ -26,12 +26,14 @@ final class MapEntity extends ValueResolver
      *                                        `['slug' => 'slug']`
      * @param string|null           $message  the message of the 404 when no entity is found, shown in development
      * @param bool                  $disabled leaves the argument to the other resolvers
+     * @param list<string>          $include  the relations to load with the entity: `['author', 'comments.author']`
      */
     public function __construct(
         public readonly ?string $id = null,
         public readonly array $mapping = [],
         public readonly ?string $message = null,
         bool $disabled = false,
+        public readonly array $include = [],
     ) {
         parent::__construct(EntityValueResolver::class, $disabled);
     }

@@ -28,6 +28,8 @@ final class Root
     public array $sources = [];
     /** @var list<Path> the same for its elements */
     public array $items = [];
+    /** @var array<string, Value> what the code gave to its properties, when it created it */
+    public array $assigned = [];
 
     /**
      * @param class-string|null $class    the entity, null when it is not known

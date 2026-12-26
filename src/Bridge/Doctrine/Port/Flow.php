@@ -19,6 +19,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
+use PhpParser\NodeFinder;
 
 /**
  * Follows the entities through the functions of the project: where they come from, which relations are read, what changes
@@ -50,9 +51,11 @@ final class Flow
 
     public function run(): void
     {
+        $this->project->templates?->follow($this);
         foreach (array_keys($this->project->methods) as $method) {
             $this->summary($method);
         }
+        $this->project->templates?->components();
     }
 
     public function summary(string $method): Summary
@@ -74,7 +77,17 @@ final class Flow
                 $variables[$param->var->name] = $this->parameter($param, $i);
             }
         }
+        foreach ($function->attrGroups as $group) {
+            foreach ($group->attrs as $attribute) {
+                $subject = 'IsGranted' === $attribute->name->getLast() ? array_find($attribute->args, static fn (Arg $arg, int $i) => 'subject' === ($arg->name?->toString() ?? (1 === $i ? 'subject' : ''))) : null;
+                if ($subject?->value instanceof Scalar\String_ && isset($variables[$subject->value->value])) {
+                    $this->statement = $function;
+                    $this->granted($subject->value, $variables[$subject->value->value]);
+                }
+            }
+        }
         $this->block($function->stmts ?? [], $variables);
+        $this->rendered($function);
         $summary = $this->summary;
         if (null !== $outer) {
             [$this->summary, $this->function] = $outer;
@@ -168,6 +181,11 @@ final class Flow
             $isItem = Path::ITEM === ($path->steps[0] ?? null);
             foreach ($isItem ? $root->items : $root->sources as $source) {
                 $next = $source->with($isItem ? \array_slice($path->steps, 1) : $path->steps);
+                array_push($found, ...null === $next ? [] : $this->origins($next, $withCallers, $depth + 1));
+            }
+        } elseif (Origin::Created === $root->origin && isset($root->assigned[$path->steps[0] ?? ''])) {
+            foreach ($root->assigned[$path->steps[0]]->paths as $given) {
+                $next = $given->with(\array_slice($path->steps, 1));
                 array_push($found, ...null === $next ? [] : $this->origins($next, $withCallers, $depth + 1));
             }
         } elseif (Origin::Parameter === $root->origin && $withCallers) {
@@ -479,6 +497,11 @@ final class Flow
 
     private function add(Act $act, Expr $expr, ?Path $path = null, ?string $property = null, ?Value $value = null, ?string $via = null, ?int $flag = null): void
     {
+        if (Act::Write === $act && null !== $path && null !== $property && null !== $value && [] === $path->steps) {
+            foreach (Origin::Variable === $path->root->origin ? array_column(array_filter($path->root->sources, static fn (Path $source) => [] === $source->steps), 'root') : [$path->root] as $root) {
+                $root->assigned[$property] = isset($root->assigned[$property]) ? Value::union($root->assigned[$property], $value) : $value;
+            }
+        }
         $this->summary->add(new Event($act, $this->statement, $expr, $path, $property, $value, $via, $flag));
     }
 
@@ -496,11 +519,36 @@ final class Flow
             return $variables['this->'.$property];
         }
 
-        return $this->relation($object, $property, $fetch, $this->entities($object, $fetch->var));
+        $paths = $this->entities($object, $fetch->var);
+        if ([] === $paths && $fetch->var instanceof Expr\Variable && 'this' === $fetch->var->name) {
+            return $this->ofObject($fetch, $property);
+        }
+
+        return $this->relation($property, $fetch, $paths);
+    }
+
+    /** What the constructor of an object that is not an entity received: `$this->comment` of an event. */
+    private function ofObject(Expr $fetch, string $property): Value
+    {
+        $class = Access::around($fetch, Stmt\ClassLike::class);
+        $constructor = $class?->getMethod('__construct');
+        $name = $property;
+        foreach (new NodeFinder()->findInstanceOf($constructor->stmts ?? [], Expr\Assign::class) as $assign) {
+            if ($assign->var instanceof Expr\PropertyFetch && $assign->var->name instanceof Identifier && $property === $assign->var->name->toString() && $assign->expr instanceof Expr\Variable && \is_string($assign->expr->name)) {
+                $name = $assign->expr->name;
+            }
+        }
+        foreach (array_values($constructor->params ?? []) as $i => $param) {
+            if ($param->var instanceof Expr\Variable && $name === $param->var->name && null !== $entity = $this->entityOf($param->var, $param->type)) {
+                return new Value([new Path(new Root(Origin::Parameter, $entity, strtolower(Access::nameOf($class).'::__construct'), $i))]);
+            }
+        }
+
+        return new Value();
     }
 
     /** @param list<Path> $paths */
-    private function relation(Value $object, string $property, Expr $expr, array $paths): Value
+    private function relation(string $property, Expr $expr, array $paths, ?string $via = null): Value
     {
         $found = $items = [];
         foreach ($paths as $path) {
@@ -509,7 +557,7 @@ final class Flow
             if (null === $metadata || !$metadata->hasAssociation($property)) {
                 continue;
             }
-            $this->add(Act::Read, $expr, $path, $property);
+            $this->add(Act::Read, $expr, $path, $property, via: $via);
             $next = $path->with($property);
             if ($metadata->isCollectionValuedAssociation($property)) {
                 $items[] = $next?->with(Path::ITEM);
@@ -667,7 +715,7 @@ final class Flow
      *
      * @param list<Value> $arguments
      */
-    private function apply(string $method, Expr $call, Value $object, array $arguments): Value
+    private function apply(string $method, Expr $call, Value $object, array $arguments, ?string $template = null): Value
     {
         $summary = $this->summary($method);
         $flush = null;
@@ -682,7 +730,7 @@ final class Flow
             }
             foreach (null === $event->path ? [] : $this->seen([$event->path], $method, $object, $arguments, $created) as $path) {
                 if ($path->root !== $event->path?->root) {
-                    $this->add($event->act, $call, $path, $event->property, null === $event->value ? null : $this->seenValue($event->value, $method, $object, $arguments, $created), $method);
+                    $this->add($event->act, $call, $path, $event->property, null === $event->value ? null : $this->seenValue($event->value, $method, $object, $arguments, $created), $template ?? $method);
                 }
             }
         }
@@ -945,11 +993,204 @@ final class Flow
         if (null !== $changed) {
             return $changed;
         }
-        if (\in_array($name, ['render', 'renderview', 'renderblock', 'renderblockview', 'renderform', 'display', 'context'], true)) {
-            $this->add(Act::Render, $call, value: Value::union(...$given, ...[new Value()]));
+        if (\in_array($name, ['render', 'renderview', 'renderblock', 'renderblockview', 'renderform', 'display', 'context', 'stream'], true)) {
+            $this->render($call, Value::union(new Value(), ...$given)->keys);
+        } elseif (\in_array($name, ['isgranted', 'denyaccessunlessgranted'], true)) {
+            $this->granted($call, $given[1] ?? new Value());
+        } elseif (\in_array($name, ['json', 'serialize', 'normalize'], true)) {
+            $this->serialized($call, $given);
         }
 
         return $this->unknown($call);
+    }
+
+    /**
+     * @param array<string, Value> $context
+     */
+    private function render(Expr\MethodCall|Expr\NullsafeMethodCall $call, array $context): void
+    {
+        $names = null;
+        foreach ($call->args as $arg) {
+            $names ??= $arg instanceof Arg ? $this->template($arg->value) : null;
+        }
+        if (null === $names) {
+            // the template is given by another call, such as htmlTemplate() of an email
+            $texts = new NodeFinder()->findInstanceOf($this->project->methods[$this->function]->stmts ?? [], Scalar\String_::class);
+            $names = array_values(array_filter(array_column($texts, 'value'), static fn (string $text) => str_ends_with($text, '.twig')));
+        }
+        $this->within($call, fn () => $this->project->templates?->render($names, $context));
+    }
+
+    /** @return list<string>|null the names of the templates that an expression gives, with a star for what the code decides */
+    private function template(Expr $expr): ?array
+    {
+        if ($expr instanceof Expr\Ternary || $expr instanceof Expr\Match_) {
+            $choices = $expr instanceof Expr\Ternary ? [$expr->if ?? $expr->cond, $expr->else] : array_map(static fn (Node\MatchArm $arm) => $arm->body, array_values($expr->arms));
+
+            return array_merge(...array_map(fn (Expr $choice) => $this->template($choice) ?? [], $choices)) ?: null;
+        }
+        $parts = match (true) {
+            $expr instanceof Expr\BinaryOp\Concat => [...$this->template($expr->left) ?? ['*'], ...$this->template($expr->right) ?? ['*']],
+            $expr instanceof Scalar\InterpolatedString => array_map(static fn (Node $part) => $part instanceof Node\InterpolatedStringPart ? $part->value : '*', $expr->parts),
+            $expr instanceof Scalar\String_ => [$expr->value],
+            default => [$this->project->types->text($expr) ?? '*'],
+        };
+        $name = implode('', $parts);
+        $isPart = $expr->getAttribute('parent') instanceof Expr\BinaryOp\Concat;
+
+        return $isPart || str_ends_with($name, '.twig') ? [$name] : null;
+    }
+
+    /** Reads the voters that decide on an entity. */
+    public function granted(?Expr $call, Value $subject): void
+    {
+        $call ??= $this->renderer ?? throw new \LogicException('A template is rendered by some code');
+        if ([] === $subject->paths) {
+            return;
+        }
+        $class = $this->classOf($subject->paths[0]);
+        foreach ($this->project->classes as $name => $voter) {
+            $method = $name.'::voteonattribute';
+            if (!isset($this->project->methods[$method])) {
+                continue;
+            }
+            $entities = array_filter(array_map(static fn (Expr\Instanceof_ $test) => $test->class instanceof Name ? Source::name($test->class) : '', new NodeFinder()->findInstanceOf([$voter], Expr\Instanceof_::class)), $this->project->isEntity(...));
+            if (null === $class || [] === $entities || array_any($entities, static fn (string $entity) => is_a($class, $entity, true))) {
+                $this->apply($method, $call, new Value(), [new Value(), $subject, new Value(), new Value()]);
+            }
+        }
+    }
+
+    /** The template of an action that returns its variables: `#[Template('blog/index.html.twig')]`. */
+    private function rendered(Stmt\ClassMethod|Stmt\Function_ $function): void
+    {
+        foreach (array_merge(...array_map(static fn (Node\AttributeGroup $group) => $group->attrs, $function->attrGroups)) as $attribute) {
+            $name = 'Template' === $attribute->name->getLast() && isset($attribute->args[0]) ? $this->template($attribute->args[0]->value) : null;
+            $stmt = array_last($function->stmts ?? []);
+            if (null !== $name && null !== $stmt) {
+                $this->statement = $stmt;
+                $this->within($attribute->args[0]->value, fn () => $this->project->templates?->render($name, $this->summary->returned->keys));
+            }
+        }
+    }
+
+    /** The code that renders the template being read. */
+    private ?Expr $renderer = null;
+
+    private function within(Expr $renderer, \Closure $read): void
+    {
+        [$outer, $this->renderer] = [$this->renderer, $renderer];
+        $read();
+        $this->renderer = $outer;
+    }
+
+    /** Reads what no method of the project renders. */
+    public function from(string $name, Stmt $stmt, \Closure $read): void
+    {
+        [$this->summary, $this->function, $this->statement] = [$this->summaries['template of '.$name] = new Summary(), 'template of '.$name, $stmt];
+        $this->within(new Expr\Variable('this'), $read);
+    }
+
+    /** `article.author` in a template: the method that Twig calls, or the property. */
+    public function attribute(Value $object, string $name, string $template): Value
+    {
+        $expr = $this->renderer ?? throw new \LogicException('A template is rendered by some code');
+        $found = [new Value()];
+        foreach ($object->paths as $path) {
+            $class = $this->classOf($path);
+            if (null === $class) {
+                continue;
+            }
+            $method = array_find([$name, 'get'.$name, 'is'.$name, 'has'.$name], static fn (string $method) => method_exists($class, $method));
+            $key = null === $method ? null : $this->project->access->declared($class, $method);
+            if (null !== $key) {
+                $found[] = $this->apply($key, $expr, new Value([$path]), array_fill(0, \count($this->project->methods[$key]->params), new Value()), $template);
+            } else {
+                $found[] = $this->relation($name, $expr, [$path], $template);
+            }
+        }
+
+        return Value::union(...$found);
+    }
+
+    /** `this.posts` in the template of a component. */
+    public function attributeOf(string $class, string $name, string $template): Value
+    {
+        $expr = $this->renderer ?? throw new \LogicException('A template is rendered by some code');
+        foreach ([$name, 'get'.$name, 'is'.$name, 'has'.$name] as $method) {
+            if (null !== $key = $this->project->access->declared($class, $method)) {
+                return $this->apply($key, $expr, new Value(), array_fill(0, \count($this->project->methods[$key]->params), new Value()), $template);
+            }
+        }
+
+        return new Value();
+    }
+
+    /**
+     * `render(controller('App\Controller\BlogController::form', {post: post}))` in a template.
+     *
+     * @param array<string, Value> $arguments by name
+     */
+    public function invoke(string $controller, array $arguments): void
+    {
+        $key = $this->project->access->declared(...explode('::', ltrim($controller, '\\'), 2));
+        if (null !== $key && null !== $this->renderer) {
+            $given = array_map(static fn (Node\Param $param) => $param->var instanceof Expr\Variable && \is_string($param->var->name) ? $arguments[$param->var->name] ?? new Value() : new Value(), array_values($this->project->methods[$key]->params));
+            $this->apply($key, $this->renderer, new Value(), $given);
+        }
+    }
+
+    /**
+     * The relations that the serializer reads.
+     *
+     * @param list<Value> $given
+     */
+    private function serialized(Expr $call, array $given): void
+    {
+        $groups = [];
+        foreach (new NodeFinder()->findInstanceOf([$call], Node\ArrayItem::class) as $item) {
+            if (null !== $item->key && 'groups' === $this->project->types->text($item->key)) {
+                foreach ($item->value instanceof Expr\Array_ ? array_column($item->value->items, 'value') : [$item->value] as $group) {
+                    $groups[] = (string) $this->project->types->text($group);
+                }
+            }
+        }
+        $value = $given[0] ?? new Value();
+        $values = [...array_values($value->keys), $value];
+        foreach ($values as $one) {
+            foreach ([...$one->paths, ...$one->items] as $path) {
+                $this->grouped($path, $groups, $call);
+            }
+        }
+    }
+
+    /** @param list<string> $groups */
+    private function grouped(Path $path, array $groups, Expr $call, int $depth = 0): void
+    {
+        $class = $this->classOf($path);
+        foreach (null === $class || 4 < $depth ? [] : $this->project->doctrine->getClassMetadata($class)->getAssociationNames() as $relation) {
+            if (null === $class) {
+                continue;
+            }
+            $members = [new \ReflectionProperty($class, $relation), ...array_map(static fn (string $name) => new \ReflectionMethod($class, $name), array_filter(['get'.$relation, $relation], static fn (string $name) => method_exists($class, $name)))];
+            $of = [];
+            foreach ($members as $member) {
+                foreach ($member->getAttributes() as $attribute) {
+                    if (str_starts_with($attribute->getName(), 'Symfony\Component\Serializer\\') && str_ends_with($attribute->getName(), '\Groups')) {
+                        $names = array_values($attribute->getArguments())[0] ?? [];
+                        array_push($of, ...array_filter(\is_array($names) ? $names : [$names], is_string(...)));
+                    }
+                }
+            }
+            if ([] === $groups && 0 === $depth) {
+                $this->add(Act::Read, $call, $path, $relation, via: 'the serializer, which reads every relation without groups');
+            } elseif ([] !== array_intersect([...$groups, ...\in_array('*', $groups, true) ? $of : []], $of)) {
+                $value = $this->relation($relation, $call, [$path]);
+                foreach ([] === $value->items ? $value->paths : $value->items as $next) {
+                    $this->grouped($next, $groups, $call, $depth + 1);
+                }
+            }
+        }
     }
 
     private function isForm(Expr $expr): bool

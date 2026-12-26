@@ -20,6 +20,7 @@ use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\Tools\Pagination\Paginator;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Line;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Status;
+use Twig\Environment;
 
 /**
  * The articles.
@@ -521,5 +522,44 @@ final class Editor
         $first = $rated->first() ?: null;
 
         return [...$names, (string) $rated->count(), $first?->body ?? '', $article->author->name];
+    }
+}
+
+/** Shows the articles. */
+final class Pages
+{
+    public function __construct(private readonly EntityManagerInterface $em, private readonly Environment $twig)
+    {
+    }
+
+    public function articles(): string
+    {
+        $articles = $this->em->createQueryBuilder()->select('a')->from(Article::class, 'a')->orderBy('a.id')->getQuery()->getResult();
+        $featured = $this->em->find(Article::class, 1);
+
+        return $this->twig->render('articles.html.twig', ['articles' => $articles, 'featured' => $featured]);
+    }
+
+    /** @return list<string> */
+    public function hidden(int $id, string $collection, string $relation): array
+    {
+        $article = $this->em->find(Article::class, $id);
+        $names = [];
+        foreach ($article->$collection ?? [] as $item) {
+            $names[] = $item->$relation->name ?? 'nobody';
+        }
+
+        return $names;
+    }
+
+    /** @return list<bool> */
+    public function compare(int $id, Writer $writer): array
+    {
+        $article = $this->em->find(Article::class, $id);
+        if (null === $article) {
+            return [];
+        }
+
+        return [$article->author === $writer, $article->reviewer !== $writer, $writer->articles->contains($article)];
     }
 }

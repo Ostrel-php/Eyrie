@@ -21,6 +21,7 @@ use Eyrie\FindsEntities;
 use Eyrie\Results;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Line;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Status;
+use Twig\Environment;
 
 /**
  * The articles.
@@ -630,7 +631,7 @@ final class Editor
                 /* @doctrine
                 $article->comments->removeElement($comment);
                 */
-                $article->comments = array_values(array_filter($article->comments, static fn(Comment $item) => $item !== $comment));
+                $article->comments = array_values(array_filter($article->comments, static fn(Comment $item) => !($item === $comment || isset($item->id, $comment->id) && $item->id === $comment->id)));
             }
         }
         /* @doctrine
@@ -886,5 +887,80 @@ final class Editor
         return [...$names, (string) $rated->count(), $first?->body ?? '', $article->author->name];
         */
         return [...$names, (string) count($rated), $first?->body ?? '', $article->author->name];
+    }
+}
+
+/** Shows the articles. */
+final class Pages
+{
+    public function __construct(private readonly Database $db, private readonly Environment $twig)
+    {
+    }
+
+    public function articles(): string
+    {
+        /* @doctrine
+        $articles = $this->em->createQueryBuilder()->select('a')->from(Article::class, 'a')->orderBy('a.id')->getQuery()->getResult();
+        */
+        $articles = $this->db->from(Article::class)
+            ->orderBy(fn(Article $a) => $a->id)
+            ->include(fn(Article $a) => $a->author)
+            ->include(
+                fn(Article $a) => $a->comments,
+                fn(Comment $c) => $c->writer,
+            )
+            ->include(
+                fn(Article $a) => $a->tags,
+                fn(Tag $t) => $t->articles,
+            )
+            ->toList();
+        /* @doctrine
+        $featured = $this->em->find(Article::class, 1);
+        */
+        $featured = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === 1)
+            ->include(fn(Article $a) => $a->reviewer)
+            ->first();
+
+        return $this->twig->render('articles.html.twig', ['articles' => $articles, 'featured' => $featured]);
+    }
+
+    /** @return list<string> */
+    public function hidden(int $id, string $collection, string $relation): array
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first();
+        $names = [];
+        foreach ($article->$collection ?? [] as $item) {
+            $names[] = $item->$relation->name ?? 'nobody';
+        }
+
+        return $names;
+    }
+
+    /** @return list<bool> */
+    public function compare(int $id, Writer $writer): array
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->author)
+            ->include(fn(Article $a) => $a->reviewer)
+            ->first();
+        if (null === $article) {
+            return [];
+        }
+
+        /* @doctrine
+        return [$article->author === $writer, $article->reviewer !== $writer, $writer->articles->contains($article)];
+        */
+        // TODO eyrie: "articles" is read here: include() it in the query that loads the entity
+        return [$article->author->id === $writer->id, $article->reviewer?->id !== $writer->id, array_any($writer->articles, static fn(Article $item) => $item === $article || isset($item->id, $article->id) && $item->id === $article->id)];
     }
 }
