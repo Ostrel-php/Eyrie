@@ -495,6 +495,31 @@ return [
         [],
         '$db->from(Article::class)->groupBy(fn(Article $a) => $a->publishedAt, fn(?\\DateTimeImmutable $publishedAt, array $rows) => [\'publishedAt\' => $publishedAt, \'n\' => count($rows)])->toList()',
     ],
+    'groups by several values' => [
+        'SELECT a.status, a.featured, COUNT(a.id) AS n FROM Article a GROUP BY a.status, a.featured ORDER BY n DESC, a.status, a.featured',
+        [],
+        '$db->from(Article::class)->groupBy(fn(Article $a) => [\'status\' => $a->status, \'featured\' => $a->featured], fn(array $key, array $rows) => [\'status\' => $key[\'status\'], \'featured\' => $key[\'featured\'], \'n\' => count($rows)])->orderByDescending(fn(array $row) => $row[\'n\'])->orderBy(fn(array $row) => $row[\'status\'])->orderBy(fn(array $row) => $row[\'featured\'])->toList()',
+    ],
+    'groups by several names' => [
+        "SELECT w.name AS writer, r.name AS reviewer, SUM(a.views) AS total FROM Article a JOIN a.author w LEFT JOIN a.reviewer r WHERE w.name <> 'Bob' GROUP BY w.name, r.name HAVING SUM(a.views) > 5 ORDER BY w.name",
+        [],
+        '$db->from(Article::class)->where(fn(Article $a) => $a->author->name !== \'Bob\')->groupBy(fn(Article $a) => [\'writer\' => $a->author->name, \'reviewer\' => $a->reviewer?->name], fn(array $key, array $rows) => [\'writer\' => $key[\'writer\'], \'reviewer\' => $key[\'reviewer\'], \'total\' => array_sum(array_column($rows, \'views\'))])->where(fn(array $row) => $row[\'total\'] > 5)->orderBy(fn(array $row) => $row[\'writer\'])->toList()',
+    ],
+    'groups by an identifier' => [
+        'SELECT w.id, w.name, SUM(a.views) AS total FROM Writer w JOIN w.articles a GROUP BY w.id, w.name ORDER BY w.id',
+        [],
+        '$db->from(Article::class)->groupBy(fn(Article $a) => [\'id\' => $a->author->id, \'name\' => $a->author->name], fn(array $key, array $rows) => [\'id\' => $key[\'id\'], \'name\' => $key[\'name\'], \'total\' => array_sum(array_column($rows, \'views\'))])->orderBy(fn(array $row) => $row[\'id\'])->toList()',
+    ],
+    'groups by an entity' => [
+        'SELECT w.name, MAX(a.views) AS best FROM Article a JOIN a.author w GROUP BY w ORDER BY best DESC, w.name',
+        [],
+        '$db->from(Article::class)->groupBy(fn(Article $a) => [\'id\' => $a->author->id, \'name\' => $a->author->name], fn(array $key, array $rows) => [\'name\' => $key[\'name\'], \'best\' => max(array_column($rows, \'views\'))])->orderByDescending(fn(array $row) => $row[\'best\'])->orderBy(fn(array $row) => $row[\'name\'])->toList()',
+    ],
+    'groups by several values, as objects' => [
+        'SELECT NEW Line(w.name, COUNT(a.id)) FROM Article a JOIN a.author w GROUP BY w.id, w.name',
+        [],
+        '$db->from(Article::class)->groupBy(fn(Article $a) => [\'id\' => $a->author->id, \'name\' => $a->author->name], fn(array $key, array $rows) => new Line($key[\'name\'], count($rows)))->toList()',
+    ],
     'groups' => [
         'SELECT a.status, COUNT(a.id) AS n, SUM(a.views) AS total, MAX(a.views) AS best FROM Article a GROUP BY a.status ORDER BY a.status',
         [],
