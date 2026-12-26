@@ -183,7 +183,7 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | Symfony | **Yes**: Bundle, Flex recipe, profiler panel, cache warm-up, entities in controllers, `UniqueEntity`, user provider | **Yes**: DoctrineBundle, DoctrineMigrationsBundle |
 | Laravel | **Yes**: Service provider, Octane-safe, user provider, `Unique` and `Exists` rules | **Extension**: laravel-doctrine/orm, third party |
 | PHPStan | **Yes**: Extension using the real translator | **Extension**: phpstan/phpstan-doctrine |
-| Migrating between them | **Yes**: Rector rule converts Doctrine entities; works on Doctrine's tables | **Not checked** |
+| Migrating between them | **Yes**: `eyrie-port` converts the entities, the queries, the repositories and `flush()`; works on Doctrine's tables | **Not checked** |
 | One interface for every exception | **Yes**: `EyrieException` | **Not checked** |
 | API stability | **Yes**: 1.x: semantic versioning since 1.0, deprecations before removals | **Yes**: 3.x, semantic versioning |
 | License | **Yes**: MPL-2.0 | **Yes**: MIT |

@@ -102,6 +102,6 @@ return RectorConfig::configure()
 
 What PHP computes before the query, such as `substr($search, 0, 3)`, does not change. PHPStan reports the closures that have no equivalent.
 
-Another rule converts the entities of Doctrine: see [Coming from Doctrine](doctrine.md).
+Another rule converts the entities of Doctrine, and `eyrie-port` the whole application: see [Coming from Doctrine](doctrine.md).
 
 [installer]: https://github.com/phpstan/extension-installer

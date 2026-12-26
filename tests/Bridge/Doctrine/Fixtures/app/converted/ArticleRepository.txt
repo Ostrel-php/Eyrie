@@ -1,0 +1,37 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Ported;
+
+use Eyrie\Database;
+use Ported\Entity\Article;
+
+class ArticleRepository
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+    /** @return list<Article> */
+    public function titled(string $title): array
+    {
+        /* @doctrine
+        return $this->createQueryBuilder('a')
+            ->where('a.title = :title')
+            ->setParameter('title', $title)
+            ->orderBy('a.id', 'DESC')
+            ->getQuery()
+            ->getResult();
+        */
+        return $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->title === $title)
+            ->orderByDescending(fn(Article $a) => $a->id)
+            ->toList();
+    }
+}

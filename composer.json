@@ -38,7 +38,7 @@
         "ext-pdo_sqlite": "To use SQLite 3.40 or later",
         "symfony/console": "For the commands of vendor/bin/eyrie, without Symfony or Laravel"
     },
-    "bin": ["bin/eyrie"],
+    "bin": ["bin/eyrie", "bin/eyrie-port"],
     "autoload": { "psr-4": { "Eyrie\\": "src/" } },
     "autoload-dev": { "psr-4": { "Eyrie\\Tests\\": "tests/", "App\\": "app/" } },
     "extra": {

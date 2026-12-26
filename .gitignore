@@ -30,6 +30,7 @@
 !bin/console
 !bin/symfony_requirements
 !/bin/eyrie
+!/bin/eyrie-port
 /vendor/
 
 # Assets and user uploads

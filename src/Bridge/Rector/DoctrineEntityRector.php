@@ -775,6 +775,12 @@ final class DoctrineEntityRector extends AbstractRector
                 $groups[] = $group;
             }
         }
+        $first = $node->attrGroups[0] ?? null;
+        if (null !== $first && [] !== $groups && [] === array_uintersect($groups, $node->attrGroups, static fn (AttributeGroup $a, AttributeGroup $b) => spl_object_id($a) <=> spl_object_id($b))) {
+            // php-parser prints the whole class again when no group stays, without its empty lines
+            $first->attrs = $groups[0]->attrs;
+            $groups[0] = $first;
+        }
         $node->attrGroups = $groups;
 
         return $changed;

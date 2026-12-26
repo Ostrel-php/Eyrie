@@ -15,6 +15,7 @@ use Doctrine\Persistence\ObjectRepository;
 use Eyrie\Database;
 use Eyrie\FindsEntities;
 use Eyrie\Results;
+use PhpParser\Comment;
 use PhpParser\Comment\Doc;
 use PhpParser\Modifiers;
 use PhpParser\Node;
@@ -199,6 +200,7 @@ final readonly class Injections
             return;
         }
         $class->extends = null;
+        $this->forgetParent($class);
         $class->implements = array_values(array_filter($class->implements, static fn (Name $interface) => !is_a(Source::name($interface), ObjectRepository::class, true) && !str_starts_with(Source::name($interface), 'Doctrine\\')));
         $constructor = $class->getMethod('__construct');
         if (null !== $constructor) {
@@ -219,6 +221,20 @@ final readonly class Injections
             array_unshift($class->stmts, $uses, $constant);
         }
         self::undocument($class);
+    }
+
+    /** Removes the types that the documentation of a repository gives to its parent. */
+    private function forgetParent(Stmt\Class_ $class): void
+    {
+        $doc = $class->getDocComment();
+        $lines = null === $doc ? [] : explode("\n", $doc->getText());
+        $tag = '/@(?:phpstan-|psalm-|template-)?(?:extends|implements)\s+\\\\?(?:\w+\\\\)*(?:Service)?(?:Entity|Object)\w*Repository\w*\s*<.*>/';
+        $kept = 1 === \count($lines) ? (string) preg_replace($tag, '', $lines[0]) : implode("\n", array_filter($lines, static fn (string $line) => 1 !== preg_match($tag, $line)));
+        if (null === $doc || $kept === $doc->getText()) {
+            return;
+        }
+        $comments = array_filter($class->getComments(), static fn (Comment $comment) => $comment !== $doc);
+        $class->setAttribute('comments', 1 === preg_match('/\w/', $kept) ? [...$comments, new Doc($kept)] : array_values($comments));
     }
 
     /** Whether a repository still uses what its parent gives. */

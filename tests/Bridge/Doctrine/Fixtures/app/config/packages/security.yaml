@@ -1,0 +1,4 @@
+security:
+    providers:
+        users:
+            entity: { class: Ported\Entity\Writer, property: name }

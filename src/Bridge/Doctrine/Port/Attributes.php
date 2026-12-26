@@ -83,6 +83,27 @@ final readonly class Attributes
         }
     }
 
+    /** Forgets the repositories that nothing of Doctrine creates any more. */
+    public function repositories(Source $source): void
+    {
+        foreach (new NodeFinder()->findInstanceOf($source->stmts, Stmt\Class_::class) as $class) {
+            foreach (array_merge(...array_map(static fn (Node\AttributeGroup $group) => $group->attrs, $class->attrGroups)) as $attribute) {
+                if ('Doctrine\ORM\Mapping\Entity' !== Source::name($attribute->name)) {
+                    continue;
+                }
+                $kept = array_values(array_filter($attribute->args, function (Arg $arg): bool {
+                    $repository = 'repositoryClass' === ($arg->name?->toString() ?? 'repositoryClass') ? $this->project->classes[strtolower(Access::className($arg->value) ?? '')] ?? null : null;
+
+                    return !$repository instanceof Stmt\Class_ || null !== $repository->extends;
+                }));
+                if (\count($kept) !== \count($attribute->args)) {
+                    $attribute->args = $kept;
+                    $source->isChanged = true;
+                }
+            }
+        }
+    }
+
     private function include(Source $source, Param $param): void
     {
         $paths = isset($this->project->includes->arguments[$param]) ? array_keys(Includes::longest($this->project->includes->arguments[$param])) : [];

@@ -1,0 +1,75 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Ported\Entity;
+
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Column;
+
+#[Entity]
+class Article
+{
+    public private(set) int $id;
+
+    #[Column(type: 'VARCHAR(200)')]
+    public private(set) string $title;
+
+    public private(set) ?string $summary = null;
+
+    public private(set) Writer $writer;
+
+    public function getId(): ?int
+    {
+        return $this->id ?? null;
+    }
+
+    public function getTitle(): ?string
+    {
+        return $this->title ?? null;
+    }
+
+    public function setTitle(?string $title): void
+    {
+        if (null === $title) {
+            unset($this->title);
+        } else {
+            $this->title = $title;
+        }
+    }
+
+    public function isNamed(): bool
+    {
+        return null !== ($this->title ?? null);
+    }
+
+    public function getSummary(): ?string
+    {
+        return $this->summary;
+    }
+
+    public function getWriter(): ?Writer
+    {
+        return $this->writer;
+    }
+
+    public function setWriter(?Writer $writer): void
+    {
+        if (null === $writer) {
+            unset($this->writer);
+        } else {
+            $this->writer = $writer;
+        }
+    }
+
+    public function __toString(): string
+    {
+        return (string) ($this->title ?? '');
+    }
+}

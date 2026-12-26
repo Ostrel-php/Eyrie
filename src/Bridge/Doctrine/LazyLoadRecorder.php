@@ -43,7 +43,11 @@ final class LazyLoadRecorder implements Middleware
     /** @var array<string, true> the lines already written */
     private array $written = [];
 
-    /** @param string $file where the lazy loads are added, one on each line */
+    /**
+     * Creates the middleware, to register in the configuration of DBAL.
+     *
+     * @param string $file where the lazy loads are added, one on each line
+     */
     public function __construct(private readonly string $file)
     {
         $this->origins = new \WeakMap();
@@ -51,6 +55,11 @@ final class LazyLoadRecorder implements Middleware
         $this->managers = new \WeakMap();
     }
 
+    /**
+     * Listens to the statements of a connection: called by DBAL.
+     *
+     * @param Driver $driver the driver of the connection
+     */
     public function wrap(Driver $driver): Driver
     {
         return new class($driver, $this->queried(...)) extends AbstractDriverMiddleware {
@@ -161,6 +170,10 @@ final class LazyLoadRecorder implements Middleware
      */
     private function lazy(array $trace): ?array
     {
+        // the user of the session is loaded by its identifier, though an entity may already refer to it
+        if (array_any($trace, static fn (array $frame) => 'Symfony\Bridge\Doctrine\Security\User\EntityUserProvider' === ($frame['class'] ?? null))) {
+            return null;
+        }
         foreach ($trace as $frame) {
             $object = $frame['object'] ?? null;
             if ($object instanceof PersistentCollection) {

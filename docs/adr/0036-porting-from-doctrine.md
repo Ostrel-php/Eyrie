@@ -73,7 +73,7 @@ Each query, `flush()`, repository and injection is one of:
 2. **Converted, to check:** a comment `// TODO eyrie: ...` says what may differ.
 3. **Left as it was:** the same comment gives the reason.
 
-The report counts them, and lists the last two.
+The report counts the first ones, and lists the last two, with the classes of Doctrine that are still imported and the configuration to change.
 
 ### The original code stays in a comment
 
@@ -194,6 +194,10 @@ Doctrine gives a `Collection`, and Eyrie an array. In PHP, `count()`, `contains(
 
 Doctrine gives the same object for the same row, and each query of Eyrie its own. `$post->getAuthor() === $user` becomes `$post->getAuthor()?->id === $user->id`, and `contains()` and `removeElement()` compare the primary keys too. In a template, such a comparison is to change by hand.
 
+### Exceptions
+
+`OptimisticLockException` becomes `StaleEntityException` in a `catch`. The exceptions of DBAL are only listed: Eyrie lets the `\PDOException` through, and catching it instead would catch more errors.
+
 ### Not in this version
 
 - Mappings in XML or YAML, and inheritance.
@@ -210,6 +214,15 @@ Each step can be used without the next ones.
 3. The analysis of the project, then `flush()`.
 4. Lazy loading in PHP, then in Twig, then the recording.
 5. The collections, the report and the guide.
+
+## What was found
+
+Both applications of the next section were converted, on December 26, 2026. The numbers are in [the guide](../guides/doctrine.md#what-to-expect). Running them showed what the comparison of the code did not:
+
+- A getter of a new entity returned `null`, and threw an `Error` on the uninitialized property.
+- The tests of an application use its repositories too: `autoload-dev` is converted.
+- PHPStan gives no type to the result of a query without `phpstan-doctrine`: the analysis gives the one that it followed, or the collections of this entity were not converted.
+- A `catch` of `OptimisticLockException` caught nothing any more.
 
 ## How it is tested
 
