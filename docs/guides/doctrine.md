@@ -20,7 +20,7 @@ vendor/bin/eyrie-port convert   # changes the files
 vendor/bin/eyrie-port report    # lists what is left to do, by file and line
 ```
 
-The commands read the directories of `autoload` and `autoload-dev` in `composer.json`, the templates of `templates/`, and the database of `DATABASE_URL`. To give others: `vendor/bin/eyrie-port convert src lib --templates=views --database=mysql`. `convert` refuses to run when changes are not committed, so that `git diff` only shows the conversion.
+The commands read the directories of `autoload` and `autoload-dev` in `composer.json`, the templates of `templates/`, and the database of `DATABASE_URL`. To give others: `vendor/bin/eyrie-port convert src lib --templates=views --database=mysql`. `convert` refuses to run when changes are not committed, or when Git does not know one of the files to convert, so that `git diff` shows the conversion, and nothing else. The `vendor/`, `var/` and `node_modules/` directories of the project are not read.
 
 `phpstan/phpstan-doctrine` and `phpstan/phpstan-symfony` are used when they are installed: they know more types, such as the ones of `$container->get()`.
 
@@ -54,7 +54,8 @@ return $this->db->from(Article::class)
 ```
 
 - **`@doctrine`** marks each original: compare, then remove the comment. The entities have none, `git diff` shows them.
-- **`TODO eyrie:`** marks what may differ, or what was left as it was, with the reason. A `flush()` that is not understood is never removed.
+- **`TODO eyrie:`** marks what may differ, or what was left as it was, with the reason. A `flush()` that is not understood is left; one for which no change was found is removed, with this comment.
+- **Several entity managers:** the code that names one, such as `getManager('archive')`, is left. A manager injected by the name of its argument, such as `$archiveEntityManager`, looks like the default one: check that it receives the right `Database`.
 - **`eyrie-port report`** lists these comments, the classes of Doctrine that are still imported, and the configuration to change.
 
 Then run your coding standard, PHPStan with [the rules of Eyrie](code-tools.md), and your tests.
@@ -126,7 +127,7 @@ Keep `doctrine/orm` installed while it runs, and convert the entities that refer
 
 - **Columns:** they keep their names and their types. A column without an explicit `name` gets the name that Doctrine gives it with its `underscore` [naming strategy][naming], which the Symfony recipe of Doctrine sets: `createdAt` is stored in `created_at`, and the class `BlogPost` in the table `blog_post`. Eyrie names columns and tables in snake case by default too, so these names need no attribute. A `name` given to `ORM\Column` or `ORM\Table` is kept.
 - **Visibility:** a closure reads the properties, so `private` becomes `public private(set)`. Only the class can still write them.
-- **Null:** the type follows the column. A required property that started at `null` is now uninitialized until it has a value. `eyrie-port` changes the getters that still return `null` for a new entity: `return $this->title ?? null;`.
+- **Null:** the type follows the column. A required property that started at `null` is now uninitialized until it has a value. `eyrie-port` changes the code of the entity that still expects `null` before that, such as the getters: `return $this->title ?? null;`.
 - **Collections:** they become arrays, also in the constructor. `#[ORM\OrderBy]` and `indexBy` become the [`orderBy:` and `indexBy:`](relations.md#ordered-and-indexed-collections) arguments of the relation.
 - **Other properties:** Eyrie maps every property. The ones that Doctrine ignored have `#[NotMapped]`.
 

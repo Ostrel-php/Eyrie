@@ -51,7 +51,7 @@ final readonly class Attributes
         foreach ($finder->findInstanceOf($source->stmts, Stmt\ClassMethod::class) as $method) {
             foreach ($method->params as $param) {
                 $this->convert($source, $param->attrGroups, $method);
-                $this->include($source, $param);
+                $this->include($source, $param, $method);
             }
         }
     }
@@ -67,8 +67,10 @@ final readonly class Attributes
             $args = $lost = [];
             foreach ($attribute->args as $i => $arg) {
                 $key = $arg->name?->toString() ?? self::POSITIONS[$name][$i] ?? '';
-                if (\in_array($key, $known, true)) {
-                    $args[] = 'fields' === $key ? new Arg($arg->value instanceof Node\Scalar\String_ ? self::list([$arg->value]) : $arg->value) : new Arg($arg->value, name: new Node\Identifier($key));
+                if ('fields' === $key && \in_array($key, $known, true)) {
+                    array_unshift($args, new Arg($arg->value instanceof Node\Scalar\String_ ? self::list([$arg->value]) : $arg->value));
+                } elseif (\in_array($key, $known, true)) {
+                    $args[] = new Arg($arg->value, name: new Node\Identifier($key));
                 } elseif (!\in_array($key, ['class', 'evictCache'], true)) {
                     $lost[] = $key;
                 }
@@ -104,7 +106,7 @@ final readonly class Attributes
         }
     }
 
-    private function include(Source $source, Param $param): void
+    private function include(Source $source, Param $param, Stmt $method): void
     {
         $paths = isset($this->project->includes->arguments[$param]) ? array_keys(Includes::longest($this->project->includes->arguments[$param])) : [];
         if ([] === $paths) {
@@ -116,6 +118,11 @@ final readonly class Attributes
             foreach ($group->attrs as $attribute) {
                 if (MapEntity::class === $attribute->name->toString()) {
                     $attribute->args[] = $include;
+
+                    return;
+                }
+                if ('Symfony\Bridge\Doctrine\Attribute\MapEntity' === Source::name($attribute->name)) {
+                    Source::keep($method, null, 'the relations of the entity are read, and #[MapEntity] of Eyrie loads them with include: '.implode(', ', $paths));
 
                     return;
                 }

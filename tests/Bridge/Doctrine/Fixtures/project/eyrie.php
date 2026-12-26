@@ -961,6 +961,6 @@ final class Pages
         return [$article->author === $writer, $article->reviewer !== $writer, $writer->articles->contains($article)];
         */
         // TODO eyrie: "articles" is read here: include() it in the query that loads the entity
-        return [$article->author->id === $writer->id, $article->reviewer?->id !== $writer->id, array_any($writer->articles, static fn(Article $item) => $item === $article || isset($item->id, $article->id) && $item->id === $article->id)];
+        return [$article->author->id === ($writer->id ?? null), !($article->reviewer === $writer || isset($article->reviewer->id, $writer->id) && $article->reviewer->id === $writer->id), array_any($writer->articles, static fn(Article $item) => $item === $article || isset($item->id, $article->id) && $item->id === $article->id)];
     }
 }

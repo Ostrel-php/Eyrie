@@ -31,6 +31,9 @@ final readonly class Finders
     /** The method of a query by the finder that it does the work of. */
     public const array METHODS = ['find' => 'getOneOrNullResult', 'findall' => 'getResult', 'findby' => 'getResult', 'findoneby' => 'getOneOrNullResult', 'count' => 'getSingleScalarResult'];
 
+    /** The names of their arguments, in order. */
+    private const array ARGUMENTS = ['find' => ['id', 'lockMode', 'lockVersion'], 'findall' => [], 'findby' => ['criteria', 'orderBy', 'limit', 'offset'], 'findoneby' => ['criteria', 'orderBy'], 'count' => ['criteria']];
+
     public function __construct(private Project $project, private Texts $texts)
     {
     }
@@ -44,14 +47,21 @@ final readonly class Finders
     {
         $method = $call->name instanceof Identifier ? $call->name->toString() : '';
         $name = strtolower($method);
+        $isManager = 'find' === $name && $this->project->access->isManager($call->var);
         $args = [];
-        foreach ($call->args as $arg) {
-            if (!$arg instanceof Arg || $arg->unpack || null !== $arg->name) {
+        foreach ($call->args as $i => $arg) {
+            $position = $arg instanceof Arg && null !== $arg->name ? array_search($arg->name->toString(), $isManager ? ['className', ...self::ARGUMENTS['find']] : self::ARGUMENTS[$name] ?? [], true) : $i;
+            if (!$arg instanceof Arg || $arg->unpack || !\is_int($position)) {
                 return null;
             }
-            $args[] = $arg->value;
+            $args[$position] = $arg->value;
         }
-        if ('find' === $name && $this->project->access->isManager($call->var)) {
+        for ($i = max([-1, ...array_keys($args)]); 0 <= $i; --$i) {
+            $args[$i] ??= new Expr\ConstFetch(new Name('null'));
+        }
+        ksort($args);
+        $args = array_values($args);
+        if ($isManager) {
             return [isset($args[0]) ? Access::className($args[0]) : null, $name, \array_slice($args, 1)];
         }
         if (!$this->project->access->isRepository($call->var)) {

@@ -12,6 +12,7 @@ namespace Eyrie\Bridge\Doctrine\Port;
 
 use Doctrine\Common\Collections\ReadableCollection;
 use Doctrine\ORM\Mapping\MappingAttribute;
+use Doctrine\ORM\Mapping\ToManyAssociationMapping;
 use Eyrie\Bridge\Doctrine\Context;
 use Eyrie\Bridge\Doctrine\NotConvertible;
 use PhpParser\Comment\Doc;
@@ -38,12 +39,14 @@ final class Collections
     private NodeFinder $finder;
     private Plan $plan;
     private readonly Comparisons $comparisons;
+    /** @var array<string, true>|null the properties and the variables whose elements have keys that the code chooses */
+    private ?array $keyed = null;
 
     /** @param list<Plan> $plans what is already converted */
-    public function __construct(private readonly Project $project, private readonly array $plans)
+    public function __construct(private readonly Project $project, private readonly array $plans, Flow $flow)
     {
         $this->finder = new NodeFinder();
-        $this->comparisons = new Comparisons($project);
+        $this->comparisons = new Comparisons($project, $flow);
     }
 
     public function plan(Source $source): Plan
@@ -117,11 +120,23 @@ final class Collections
         };
     }
 
-    /** Whether the elements have the keys of a list: a relation, or what a getter gives. */
+    /** Whether the elements have the keys of a list: a relation, or the getter of one. */
     private function isStored(Expr $list): bool
     {
-        return !$list instanceof Expr\MethodCall || !$this->isCollection($list->var)
-            || ($list->name instanceof Identifier && 'map' === strtolower($list->name->toString()) && $this->isStored($list->var));
+        if ($list instanceof Expr\PropertyFetch && $list->name instanceof Identifier) {
+            $class = $list->var instanceof Expr\Variable && 'this' === $list->var->name ? (string) Access::nameOf(Access::around($list, Stmt\ClassLike::class)) : $this->project->types->classes($list->var)[0] ?? '';
+
+            return class_exists($class) && $this->project->isEntity($class) && $this->project->doctrine->getClassMetadata($class)->hasAssociation($list->name->toString()) && !$this->isKeyed($list);
+        }
+        if (!$list instanceof Expr\MethodCall || !$list->name instanceof Identifier) {
+            return false;
+        }
+        if ($this->isCollection($list->var)) {
+            return 'map' === $list->name->toLowerString() && $this->isStored($list->var);
+        }
+        $getter = $this->project->methods[$this->project->access->method($list) ?? '']->stmts ?? [];
+
+        return 1 === \count($getter) && $getter[0] instanceof Stmt\Return_ && $getter[0]->expr instanceof Expr\PropertyFetch && $this->isStored($getter[0]->expr);
     }
 
     /** isEmpty(), first() and last(), whose code depends on what is around: `$comments->first() ?: null`. */
@@ -187,7 +202,7 @@ final class Collections
             'clear' === $name => [new Stmt\Expression(new Expr\Assign($list, self::array()))],
             'add' === $name && null !== $argument => [new Stmt\Expression(new Expr\Assign(new Expr\ArrayDimFetch($list), $argument))],
             'set' === $name && null !== $argument && null !== $value => [new Stmt\Expression(new Expr\Assign(new Expr\ArrayDimFetch($list, $argument), $value))],
-            'remove' === $name && null !== $argument => [new Stmt\Unset_([new Expr\ArrayDimFetch($list, $argument)]), new Stmt\Expression(new Expr\Assign(Context::copy($list), self::call('array_values', Context::copy($list))))],
+            'remove' === $name && null !== $argument => [new Stmt\Unset_([new Expr\ArrayDimFetch($list, $argument)])],
             default => throw new NotConvertible('the collections are arrays now'),
         });
     }
@@ -200,13 +215,52 @@ final class Collections
         }
         $others = $this->comparisons->others(Context::copy($element));
         if (null !== $others) {
-            return self::call('array_values', self::call('array_filter', Context::copy($list), $others));
+            return $this->listed($list, self::call('array_filter', Context::copy($list), $others));
         }
         $classes = $this->project->types->classes($element);
         $type = 1 === \count($classes) && class_exists($classes[0]) ? new Name\FullyQualified($classes[0]) : null;
         $item = new Expr\ArrowFunction(['static' => !$element instanceof Expr\PropertyFetch, 'params' => [new Param(new Expr\Variable('item'), type: $type)], 'expr' => new Expr\BinaryOp\NotIdentical(new Expr\Variable('item'), Context::copy($element))]);
 
-        return self::call('array_values', self::call('array_filter', Context::copy($list), $item));
+        return $this->listed($list, self::call('array_filter', Context::copy($list), $item));
+    }
+
+    /** What is left of a list, with the keys of a list unless the code uses its own. */
+    private function listed(Expr $list, Expr $left): Expr
+    {
+        return $this->isKeyed($list) ? $left : self::call('array_values', $left);
+    }
+
+    /** Whether remove(), set() or `indexBy` give keys to a property or to a variable. */
+    private function isKeyed(Expr $list): bool
+    {
+        if (null === $this->keyed) {
+            $this->keyed = [];
+            foreach ($this->project->sources as $source) {
+                foreach ($this->finder->findInstanceOf($source->stmts, Expr\MethodCall::class) as $call) {
+                    if ($call->name instanceof Identifier && \in_array($call->name->toLowerString(), ['remove', 'set'], true) && $this->isCollection($call->var)) {
+                        $this->keyed[self::name($call->var)] = true;
+                    }
+                }
+            }
+            foreach ($this->project->entities() as $entity) {
+                foreach ($this->project->doctrine->getClassMetadata($entity)->associationMappings as $name => $mapping) {
+                    if ($mapping instanceof ToManyAssociationMapping && $mapping->isIndexed()) {
+                        $this->keyed["->$name"] = true;
+                    }
+                }
+            }
+        }
+
+        return isset($this->keyed[self::name($list)]);
+    }
+
+    private static function name(Expr $list): string
+    {
+        return match (true) {
+            $list instanceof Expr\Variable && \is_string($list->name) => '$'.$list->name,
+            ($list instanceof Expr\PropertyFetch || $list instanceof Expr\NullsafePropertyFetch) && $list->name instanceof Identifier => '->'.$list->name->toString(),
+            default => '',
+        };
     }
 
     /**

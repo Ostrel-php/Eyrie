@@ -99,6 +99,32 @@ abstract class DoctrineTestCase extends TestCase
         }
     }
 
+    /**
+     * The tables, where the generated keys are counted from the last row of the fixtures.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    protected static function rowsNow(): array
+    {
+        $tables = [];
+        foreach (['port_articles' => ['id' => 5], 'port_comments' => ['id' => 6, 'article_id' => 5], 'port_article_tags' => ['article_id' => 5]] as $table => $keys) {
+            $statement = self::$database->pdo->query("SELECT * FROM $table");
+            /** @var list<array<string, mixed>> $rows */
+            $rows = false === $statement ? [] : $statement->fetchAll(\PDO::FETCH_ASSOC);
+            foreach ($rows as $i => $row) {
+                foreach ($keys as $key => $last) {
+                    $rows[$i][$key] = $row[$key] > $last ? 'new' : round((float) (is_numeric($row[$key]) ? $row[$key] : 0));
+                }
+            }
+            // the column of the fixtures keeps a time zone for Eyrie only
+            $rows = array_map(static fn (array $row) => array_map(static fn (mixed $value) => \is_string($value) && 1 === preg_match('/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)/', $value, $m) ? $m[1].' '.$m[2] : $value, $row), $rows);
+            usort($rows, static fn (array $a, array $b) => json_encode($a) <=> json_encode($b));
+            $tables[$table] = $rows;
+        }
+
+        return $tables;
+    }
+
     /** The values that both ORMs give, in the same form. */
     protected static function normalize(mixed $value, mixed $model, bool $isSorted): mixed
     {

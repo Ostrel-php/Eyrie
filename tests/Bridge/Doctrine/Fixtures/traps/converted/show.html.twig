@@ -1,0 +1,7 @@
+<h1>{{ article.title }}, by {{ article.author.name }}</h1>
+{# @doctrine {{ article.comments().count }} comments #}
+{{ article.comments()|length }} comments
+{# @doctrine {% if article.comments().isEmpty() %}None{% endif %} #}
+{% if article.comments() is empty %}None{% endif %}
+{# TODO eyrie: the collections are arrays now, without count() #}
+{{ article['tags'].count }} tags

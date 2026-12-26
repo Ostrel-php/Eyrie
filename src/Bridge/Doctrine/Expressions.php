@@ -493,6 +493,9 @@ final class Expressions
         $parameter = $right instanceof AST\InputParameter ? $this->context->parameter($right->name) : null;
         if (null !== $parameter && $left instanceof AST\PathExpression && null !== $left->field && ParameterType::Scalar !== $parameter->type) {
             // a relation is compared with an entity
+            if (ParameterType::Unknown === $parameter->type) {
+                $this->context->note('the parameter compared with "'.$left->field.'" is read as an entity: compare the identifier of the relation if it is one');
+            }
             [$a, $b] = [$this->value($left), $this->value($right)];
         } else {
             [$a, $b] = [$this->key($left), null === $parameter || ParameterType::Scalar === $parameter->type ? $this->key($right) : $this->keyOf($this->value($right), $this->entity($left), $parameter)];

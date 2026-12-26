@@ -50,7 +50,7 @@ final class Writes
     private string $method = '';
     /** @var array<string, true> the variables of the function */
     private array $variables = [];
-    /** @var array<string, true> the entities that are inserted or updated as a whole, by path */
+    /** @var array<string, Event> the flush() that inserts or updates an entity as a whole, by path */
     private array $saved = [];
     /** @var array<int, true> the statements that change only the links */
     private array $linked = [];
@@ -178,7 +178,12 @@ final class Writes
             $this->write($flush, $writes[$flush], \count($flushes));
         }
         foreach ([...$calls['clear'] ?? [], ...$calls['detach'] ?? []] as $call) {
-            $this->replace($this->statement($call), []);
+            $stmt = $this->statement($call);
+            if ($stmt instanceof Stmt\Expression && $stmt->expr === $call) {
+                $this->replace($stmt, []);
+            } else {
+                $this->plan->failures[] = [$stmt, 'Eyrie keeps no entity: there is nothing to '.($call->name instanceof Identifier ? $call->name->toLowerString() : 'clear')];
+            }
         }
         foreach ($calls['getreference'] ?? [] as $call) {
             $this->plan->replaced[$call] = new Expr\MethodCall($this->database($call), 'reference', $call->args);
@@ -255,7 +260,7 @@ final class Writes
         if ([] === $after || $this->isSometimes($after)) {
             // written by the flush() of another method, or by none
             $database = $this->database($call);
-            $new = Act::Remove === $act ? [self::call($database, 'delete', [$entity, ...$extra])] : $this->saved($database, $entity, $extra, $isNew, $paths);
+            $new = Act::Remove === $act ? [self::call($database, 'delete', [$entity, ...$extra])] : $this->saved($database, $entity, $extra, [], $isNew, $paths);
             $this->replace($stmt, $new, [] === $after ? 'written here, and no longer by the flush() of another method' : 'written here, whatever the parameter that asked for a flush()');
 
             return;
@@ -280,9 +285,9 @@ final class Writes
             if ('saved' === $list && $entity instanceof Expr\Variable && \is_string($entity->name)) {
                 $write->related[$entity->name] = $extra;
                 $extra = [];
-                array_walk($paths, fn (Path $path) => $this->saved[$path->key()] = true);
+                array_walk($paths, fn (Path $path) => $this->saved[$path->key()] = $after[0]);
             }
-            $write->add($list, array_map(static fn (Expr $expr) => new Arg(Context::copy($expr), unpack: $expr->hasAttribute(self::UNPACK)), [$entity, ...$extra]));
+            $write->add($list, array_map(static fn (Expr $expr) => new Arg(Context::copy($expr), unpack: $expr->hasAttribute(self::UNPACK)), [$entity, ...'updated' === $list ? [] : $extra]));
             array_push($write->links, ...$links);
             if ('saved' === $list || 'updated' === $list) {
                 $write->notes[$this->whole($paths)] = true;
@@ -310,7 +315,7 @@ final class Writes
      *
      * @return list<Stmt>
      */
-    private function collected(string $list, Stmt $stmt, Expr $entity, array $extra, array $after, \SplObjectStorage $writes, ?string $name = null): array
+    private function collected(string $list, Stmt $stmt, Expr $entity, array $extra, array $after, \SplObjectStorage $writes, ?string $name = null, ?string $parent = null): array
     {
         $variable = $this->variable($name ?? $list);
         $this->startBefore($variable, new Expr\Array_([], ['kind' => Expr\Array_::KIND_SHORT]), Place::of($stmt), ...array_map(static fn (Event $flush) => Place::of($flush->stmt), $after));
@@ -327,7 +332,7 @@ final class Writes
         }
         foreach ($after as $flush) {
             foreach (isset($other) ? [$variable, $other] : [$variable] as $written) {
-                $writes[$flush]->add($list, [new Arg(new Expr\Variable($written), unpack: true)]);
+                $writes[$flush]->add($list, [new Arg(new Expr\Variable($written), unpack: true)], $parent);
             }
             if ($flush !== array_last($after) || null !== Place::of($flush->stmt)->loop()) {
                 $writes[$flush]->reset += array_fill_keys(isset($other) ? [$variable, $other] : [$variable], true);
@@ -362,18 +367,20 @@ final class Writes
     /**
      * The statements that insert an entity, or update it when it is not a new one.
      *
-     * @param list<Expr> $extra
+     * @param list<Expr> $extra what is inserted with a new entity
+     * @param list<Arg>  $added what is inserted when the entity exists
      * @param list<Path> $paths
      *
      * @return list<Stmt>
      */
-    private function saved(Expr $database, Expr $entity, array $extra, ?bool $isNew, array $paths): array
+    private function saved(Expr $database, Expr $entity, array $extra, array $added, ?bool $isNew, array $paths): array
     {
         if (null !== $isNew) {
-            return [self::call($database, $isNew ? 'insert' : 'update', [$entity, ...$extra])];
+            return [$isNew ? self::call($database, 'insert', [$entity, ...$extra]) : self::call($database, 'update', [$entity])];
         }
+        $known = [self::call($database, 'update', [$entity]), ...[] === $added ? [] : [self::called($database, 'insert', $added)]];
 
-        return [new Stmt\If_($this->hasKey($entity, $paths), ['stmts' => [self::call($database, 'update', [$entity])], 'else' => new Stmt\Else_([self::call(Context::copy($database), 'insert', [$entity, ...$extra])])])];
+        return [new Stmt\If_($this->hasKey($entity, $paths), ['stmts' => $known, 'else' => new Stmt\Else_([self::call(Context::copy($database), 'insert', [$entity, ...$extra])])])];
     }
 
     /**
@@ -641,13 +648,34 @@ final class Writes
                     throw new NotConvertible(Act::Add === $event->act ? "insert() the entities added to \"$event->property\"" : "delete() the entities removed from \"$event->property\"");
                 }
                 $list = Act::Add === $event->act ? 'inserted' : 'deleted';
+                $parent = Act::Add === $event->act ? $this->savedParent($event->path, $after, $writes) : null;
                 if (1 === \count($after) && null !== Place::of($after[0]->stmt)->in(Place::of($event->stmt)->block())) {
-                    $writes[$after[0]]->add($list, [new Arg($entity)]);
+                    $writes[$after[0]]->add($list, [new Arg($entity)], $parent);
                 } else {
-                    array_map(fn (Stmt $added) => $this->before($event->stmt, $added), $this->collected($list, $event->stmt, $entity, [], $after, $writes));
+                    array_map(fn (Stmt $added) => $this->before($event->stmt, $added), $this->collected($list, $event->stmt, $entity, [], $after, $writes, parent: $parent));
                 }
             }
         }
+    }
+
+    /**
+     * The variable of the entity that receives a new one, when the same flush() writes it whether it is new or not.
+     *
+     * @param list<Event>                     $after
+     * @param \SplObjectStorage<Event, Write> $writes
+     */
+    private function savedParent(Path $path, array $after, \SplObjectStorage $writes): ?string
+    {
+        if (null !== $this->isNew([$path])) {
+            return null;
+        }
+        $name = [] === $path->steps ? $path->root->variable : null;
+        $isSaved = null !== $name && array_all($after, static fn (Event $flush) => isset($writes[$flush]->related[$name]));
+        if (!$isSaved && array_any($this->summary->of(Act::Persist), static fn (Event $persist) => $persist->path?->key() === $path->key())) {
+            throw new NotConvertible('the entity is new or not: insert() it with the ones added to it, or insert() only these');
+        }
+
+        return $isSaved ? $name : null;
     }
 
     /**
@@ -668,9 +696,11 @@ final class Writes
             $mapping = $metadata->getAssociationMapping($relation);
             if ($mapping->isCascadePersist() && $mapping->isToMany()) {
                 $list = $this->unsaved(new Expr\PropertyFetch($this->code($path)[0], $relation), $mapping->targetEntity);
-                $writes[$after[0]]->add('inserted', [new Arg($list, unpack: true)]);
-                if ($mapping->orphanRemoval) {
-                    $writes[$after[0]]->notes["the entities that the form removes from \"$relation\" are not deleted: delete() them"] = true;
+                foreach ($after as $flush) {
+                    $writes[$flush]->add('inserted', [new Arg(Context::copy($list), unpack: true)], $this->savedParent($path, $after, $writes));
+                    if ($mapping->orphanRemoval) {
+                        $writes[$flush]->notes["the entities that the form removes from \"$relation\" are not deleted: delete() them"] = true;
+                    }
                 }
             }
         }
@@ -711,18 +741,17 @@ final class Writes
     {
         /** @var array<string, array{path: Path, stmts: list<Stmt>, flushes: list<Event>, links: array<string, bool>, isColumn: bool}> $tracked */
         $tracked = [];
-        $removed = array_map(static fn (Event $event) => $event->path?->key(), $this->summary->of(Act::Remove));
         foreach ($this->summary->of(Act::Write, Act::Add, Act::Take) as $event) {
             $path = $event->path;
             $class = null === $path ? null : $this->flow->classOf($path);
-            if (null === $path || null === $class || \in_array($path->key(), $removed, true) || isset($this->saved[$path->key()]) || Origin::This === $path->root->origin || isset($this->linked[spl_object_id($event->stmt)]) || $this->isStillNew($path, $event->stmt, $flushes)) {
+            if (null === $path || null === $class || $this->isRemoved($path, $event->stmt) || Origin::This === $path->root->origin || isset($this->linked[spl_object_id($event->stmt)]) || $this->isStillNew($path, $event->stmt, $flushes)) {
                 continue;
             }
             $metadata = $this->project->doctrine->getClassMetadata($class);
             $links = $this->linked($metadata, $event);
             $isColumn = Path::ANY === $event->property || $metadata->hasField((string) $event->property) || isset($metadata->embeddedClasses[$event->property ?? ''])
                 || ($metadata->hasAssociation((string) $event->property) && $metadata->getAssociationMapping((string) $event->property)->isToOneOwningSide());
-            $after = array_values(array_filter($this->after($event->stmt, $flushes), fn (Event $flush) => !$this->isWrittenBy($flush, $path)));
+            $after = array_values(array_filter($this->after($event->stmt, $flushes), fn (Event $flush) => $flush !== ($this->saved[$path->key()] ?? null) && !$this->isWrittenBy($flush, $path)));
             if (([] === $links && !$isColumn) || [] === $after) {
                 continue;
             }
@@ -745,6 +774,12 @@ final class Writes
                 $this->relink($one, (string) $property, $isReplaced, $writes);
             }
         }
+    }
+
+    /** Whether an entity is always removed when a statement changes it. */
+    private function isRemoved(Path $path, Stmt $stmt): bool
+    {
+        return array_any($this->summary->of(Act::Remove), static fn (Event $remove) => $remove->path?->key() === $path->key() && null !== Place::of($stmt)->in(Place::of($remove->stmt)->block()));
     }
 
     /**
@@ -800,9 +835,13 @@ final class Writes
         foreach (array_keys($this->changedBefore[$this->method] ?? []) as $i) {
             $variable = $params[$i]->var;
             if (!isset($persisted[$i]) && [] !== $own && $variable instanceof Expr\Variable) {
-                $write = $writes[$own[0]];
-                $write->add('updated', [new Arg(new Expr\Variable($variable->name))]);
-                $write->notes['update() writes every column: track() the entity before the code that changes it to write only its changes'] = true;
+                foreach ($own as $flush) {
+                    $writes[$flush]->add('updated', [new Arg(new Expr\Variable($variable->name))]);
+                    $writes[$flush]->notes['update() writes every column: track() the entity before the code that changes it to write only its changes'] = true;
+                    if (Place::of($flush->stmt)->block() === $this->project->methods[$this->method]) {
+                        break; // the next ones have nothing left to write
+                    }
+                }
             }
         }
     }
@@ -977,13 +1016,16 @@ final class Writes
     {
         $isTransaction = $this->isTransaction($flush);
         if ($write->isEmpty()) {
+            if ($isTransaction && !array_any($this->summary->of(Act::Flush), fn (Event $other) => $other !== $flush && $this->isInside($other->stmt, $flush->expr))) {
+                $this->plan->changes[] = [[$flush->stmt], ['no change was found for the flush() at the end of this transaction: check that nothing changes the entities']];
+            }
             if (null !== $flush->via || $isTransaction) {
                 return;
             }
             if ($this->isSometimes([$flush]) || 1 < $count || [] !== $this->plan->changes) {
                 $parent = $flush->stmt->getAttribute('parent');
                 $isWhole = $parent instanceof Stmt\If_ && [$flush->stmt] === $parent->stmts && [] === $parent->elseifs && null === $parent->else && $parent->cond instanceof Expr\Variable;
-                $this->replace($isWhole ? $parent : $flush->stmt, []);
+                $this->replace($isWhole ? $parent : $flush->stmt, [], ...$this->isSometimes([$flush]) || $this->isElsewhere($flush) ? [] : ['this flush() is removed, because no change was found for it: check that nothing else changes the entities']);
 
                 return;
             }
@@ -1008,6 +1050,12 @@ final class Writes
         $this->replace($flush->stmt, $stmts, ...array_keys($write->notes));
     }
 
+    /** Whether a flush() writes what another method gave to persist() or to remove(), and now writes itself. */
+    private function isElsewhere(Event $flush): bool
+    {
+        return array_any($this->summary->of(Act::Persist, Act::Remove), fn (Event $event) => null !== $event->via && \in_array($flush, $this->after($event->stmt, [$flush]), true));
+    }
+
     /** @return list<Stmt> */
     private function statements(Event $flush, Write $write, bool $isTransaction): array
     {
@@ -1019,7 +1067,7 @@ final class Writes
                 if ($argument->unpack || [] === $paths) {
                     throw new NotConvertible('persist() receives new entities and loaded ones: call insert() or update()');
                 }
-                array_push($stmts, ...$this->saved($database, $argument->value, $argument->value instanceof Expr\Variable && \is_string($argument->value->name) ? $write->related[$argument->value->name] ?? [] : [], null, $paths));
+                array_push($stmts, ...$this->saved($database, $argument->value, $argument->value instanceof Expr\Variable && \is_string($argument->value->name) ? $write->related[$argument->value->name] ?? [] : [], $argument->value instanceof Expr\Variable && \is_string($argument->value->name) ? $write->added[$argument->value->name] ?? [] : [], null, $paths));
             }
         }
         if ([] !== $write->args('inserted')) {
@@ -1043,7 +1091,7 @@ final class Writes
         if ([] !== $write->args('deleted')) {
             $stmts[] = self::called($database, 'delete', $write->args('deleted'));
         }
-        $isAlone = $isTransaction || 1 === \count($stmts) || null !== $flush->via || $this->isInTransaction($flush->stmt);
+        $isAlone = $isTransaction || (1 === \count($stmts) && [] === $write->added) || null !== $flush->via || $this->isInTransaction($flush->stmt);
         $stmts = $isAlone ? $stmts : [$this->transaction($database, $stmts)];
         foreach (array_keys($write->reset) as $variable) {
             $stmts[] = new Stmt\Expression(new Expr\Assign(new Expr\Variable($variable), new Expr\Array_([], ['kind' => Expr\Array_::KIND_SHORT])));
@@ -1113,13 +1161,27 @@ final class Writes
     {
         $closure = $flush->expr instanceof Expr\MethodCall && ($flush->expr->args[0] ?? null) instanceof Arg ? $flush->expr->args[0]->value : null;
         $last = $closure instanceof Expr\Closure ? array_last($closure->stmts) : null;
-        if (null === $last) {
+        if (!$closure instanceof Expr\Closure || null === $last) {
             throw new NotConvertible('the changes of a transaction without statements');
         }
+        $this->checkReturns($closure, $last);
         if ($last instanceof Stmt\Return_) {
             array_walk($stmts, fn (Stmt $stmt) => $this->before($last, $stmt));
         } else {
             $this->plan->after[$last] = $stmts;
+        }
+    }
+
+    /** Refuses the transactions that end before their last statement, once something has changed. */
+    private function checkReturns(Expr\Closure $closure, Stmt $last): void
+    {
+        $changes = array_filter(array_map(static fn (Event $event) => $event->stmt, $this->summary->of(Act::Write, Act::Add, Act::Take, Act::Persist, Act::Remove)), fn (Stmt $stmt) => $this->isInside($stmt, $closure));
+        foreach ($this->finder->findInstanceOf($closure->stmts, Stmt\Return_::class) as $return) {
+            $isOwn = Access::around($return, Node\FunctionLike::class) === $closure;
+            $loop = Place::of($return)->loop();
+            if ($isOwn && array_any($changes, fn (Stmt $stmt) => $stmt === $return || ($return !== $last && ($stmt->getStartFilePos() < $return->getStartFilePos() || (null !== $loop && $this->isInside($stmt, $loop)))))) {
+                throw new NotConvertible('the transaction returns before the end of its changes: write them before each return');
+            }
         }
     }
 

@@ -437,11 +437,21 @@ final class Queries
     private function found(Expr\MethodCall $call, array &$variables): bool
     {
         $found = new Finders($this->project, $this->texts)->read($call);
+        $class = $this->project->access->ownRepository($call->var);
         if (null === $found) {
+            if ($call->name instanceof Identifier && isset(Finders::METHODS[$call->name->toLowerString()]) && $this->project->access->isRepository($call->var)) {
+                if (null === $class) {
+                    $this->plan->failures[] = [$this->statement, "the arguments of {$call->name->toString()}() are not in the call"];
+                } else {
+                    $this->project->finders[strtolower($class)] = true; // the trait accepts the same arguments
+                }
+            }
+
             return false;
         }
         [$entity, $finder, $args] = $found;
-        if (null !== $class = $this->project->access->ownRepository($call->var)) {
+        $isLocked = 'find' === $finder && isset($args[1]) && null === $this->project->access->method($call);
+        if (null !== $class && !$isLocked) {
             $this->project->finders[strtolower($class)] = true;
             if (null !== $entity && 'count' !== $finder) {
                 $this->plan->loads[$call] = [$entity, 'findall' === $finder || 'findby' === $finder];

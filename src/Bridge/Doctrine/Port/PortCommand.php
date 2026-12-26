@@ -75,7 +75,6 @@ final class PortCommand extends Command
         $isConvert = 'convert' === $this->mode;
         if ($isConvert) {
             is_file($this->root.'/vendor/bin/rector') || throw new \RuntimeException('Rector converts the entities: run "composer require --dev rector/rector"');
-            $this->checkGit();
         }
         $isPostgres = $this->isPostgres(\is_string($input->getOption('database')) ? $input->getOption('database') : null);
         $recorded = \is_string($input->getOption('recorded')) ? $this->absolute($input->getOption('recorded')) : '';
@@ -83,7 +82,10 @@ final class PortCommand extends Command
             $io->note('Twig is not installed: the templates are not read');
         }
 
-        $files = self::files($paths, 'php');
+        $files = $this->files($paths, 'php');
+        if ($isConvert) {
+            $this->checkGit([...$files, ...$this->files($templates, 'twig')]);
+        }
         $io->writeln(\sprintf('Reading %d files...', \count($files)));
         $project = new Project(array_map(static fn (string $file) => Source::read($file), $files), Analysis::types($paths, $this->root), $isPostgres, $templates, is_file($recorded) ? $recorded : null);
         $project->convert();
@@ -143,7 +145,8 @@ final class PortCommand extends Command
         0 === $code || throw new \RuntimeException("Rector did not convert the entities, and the rest of the application is converted:\n".implode("\n", \array_slice($lines, -20)));
     }
 
-    private function checkGit(): void
+    /** @param list<string> $files the ones to convert */
+    private function checkGit(array $files): void
     {
         [$code, $lines] = $this->shell(['git', 'status', '--porcelain', '--untracked-files=no']);
         if (0 !== $code) {
@@ -151,6 +154,12 @@ final class PortCommand extends Command
         }
         if ([] !== $lines) {
             throw new \RuntimeException("Some changes are not committed: commit them first, so that \"git diff\" only shows the conversion\n".implode("\n", \array_slice($lines, 0, 10)));
+        }
+        // the ignored files too: Git keeps nothing of them
+        [, $lines] = $this->shell(['git', '-c', 'core.quotePath=false', 'ls-files', '--others']);
+        $unknown = array_intersect(array_map(fn (string $line) => $this->root.'/'.$line, $lines), $files);
+        if ([] !== $unknown) {
+            throw new \RuntimeException("Git does not know some of the files to convert, and they would be lost: commit them first, or give other paths\n".implode("\n", \array_slice($unknown, 0, 10)));
         }
     }
 
@@ -190,7 +199,7 @@ final class PortCommand extends Command
     private function report(array $paths, array $templates): Report
     {
         $report = new Report();
-        foreach ([...self::files($paths, 'php'), ...self::files($templates, 'twig')] as $path) {
+        foreach ([...$this->files($paths, 'php'), ...$this->files($templates, 'twig')] as $path) {
             $report->add($path, (string) file_get_contents($path));
         }
         $report->configuration($this->root);
@@ -242,6 +251,8 @@ final class PortCommand extends Command
 
     private function absolute(string $path): string
     {
+        $path = (string) preg_replace('#^(\.(/+|$))+#', '', $path);
+
         return rtrim(str_starts_with($path, '/') || 1 === preg_match('/^[A-Za-z]:/', $path) ? $path : $this->root.'/'.$path, '/');
     }
 
@@ -256,11 +267,13 @@ final class PortCommand extends Command
      *
      * @return list<string>
      */
-    private static function files(array $paths, string $extension): array
+    private function files(array $paths, string $extension): array
     {
         $files = [];
+        // what the project does not write itself, when its code is at its root
+        $isOwn = fn (\SplFileInfo $file) => !\in_array($file->getPathname(), [$this->root.'/vendor', $this->root.'/var', $this->root.'/node_modules'], true);
         foreach ($paths as $path) {
-            foreach (is_dir($path) ? new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)) : [new \SplFileInfo($path)] as $file) {
+            foreach (is_dir($path) ? new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS), $isOwn)) : [new \SplFileInfo($path)] as $file) {
                 if ($file instanceof \SplFileInfo && $extension === $file->getExtension()) {
                     $files[] = $file->getPathname();
                 }

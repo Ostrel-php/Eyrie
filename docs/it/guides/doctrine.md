@@ -1,7 +1,7 @@
 ---
 title: Venire da Doctrine
 description: "Convertire un'applicazione da Doctrine a Eyrie: le entità, le query, i repository, flush() e i caricamenti lazy, sulle stesse tabelle."
-source_blob: e61a2c8e5e5f
+source_blob: f774ed4eb560
 ---
 
 Per confrontare i due ORM prima di scegliere, leggi [Eyrie vs Doctrine](eyrie-vs-doctrine.md).
@@ -21,7 +21,7 @@ vendor/bin/eyrie-port convert   # changes the files
 vendor/bin/eyrie-port report    # lists what is left to do, by file and line
 ```
 
-I comandi leggono le directory di `autoload` e `autoload-dev` in `composer.json`, i template di `templates/`, e il database di `DATABASE_URL`. Per indicarne altri: `vendor/bin/eyrie-port convert src lib --templates=views --database=mysql`. `convert` si rifiuta di partire quando ci sono modifiche senza commit, in modo che `git diff` mostri solo la conversione.
+I comandi leggono le directory di `autoload` e `autoload-dev` in `composer.json`, i template di `templates/`, e il database di `DATABASE_URL`. Per indicarne altri: `vendor/bin/eyrie-port convert src lib --templates=views --database=mysql`. `convert` si rifiuta di partire quando ci sono modifiche senza commit, o quando Git non conosce uno dei file da convertire, in modo che `git diff` mostri la conversione, e nient'altro. Le directory `vendor/`, `var/` e `node_modules/` del progetto non vengono lette.
 
 `phpstan/phpstan-doctrine` e `phpstan/phpstan-symfony` vengono usati quando sono installati: conoscono più tipi, come quelli di `$container->get()`.
 
@@ -55,7 +55,8 @@ return $this->db->from(Article::class)
 ```
 
 - **`@doctrine`** contrassegna ogni originale: confronta, poi rimuovi il commento. Le entità non ne hanno, `git diff` le mostra.
-- **`TODO eyrie:`** contrassegna ciò che può essere diverso, o ciò che è stato lasciato com'era, con il motivo. Un `flush()` che non viene compreso non viene mai rimosso.
+- **`TODO eyrie:`** contrassegna ciò che può essere diverso, o ciò che è stato lasciato com'era, con il motivo. Un `flush()` che non viene compreso resta al suo posto; quello per cui non è stata trovata alcuna modifica viene rimosso, con questo commento.
+- **Più entity manager:** il codice che ne nomina uno, come `getManager('archive')`, resta al suo posto. Un manager iniettato tramite il nome del suo argomento, come `$archiveEntityManager`, somiglia a quello predefinito: controlla che riceva la `Database` giusta.
 - **`eyrie-port report`** elenca questi commenti, le classi di Doctrine ancora importate, e la configurazione da cambiare.
 
 Poi esegui il tuo coding standard, PHPStan con [le regole di Eyrie](code-tools.md), e i tuoi test.
@@ -127,7 +128,7 @@ Mantieni `doctrine/orm` installato mentre viene eseguita, e converti nello stess
 
 - **Colonne:** mantengono i loro nomi e i loro tipi. Una colonna senza un `name` esplicito riceve il nome che le dà Doctrine con la sua [strategia di denominazione][naming] `underscore`, impostata dalla ricetta Symfony di Doctrine: `createdAt` viene salvata in `created_at`, e la classe `BlogPost` nella tabella `blog_post`. Anche Eyrie nomina colonne e tabelle in snake case per impostazione predefinita, quindi questi nomi non richiedono alcun attributo. Un `name` fornito a `ORM\Column` o `ORM\Table` viene mantenuto.
 - **Visibilità:** una closure legge le proprietà, quindi `private` diventa `public private(set)`. Solo la classe può ancora scriverle.
-- **Null:** il tipo segue la colonna. Una proprietà obbligatoria che partiva da `null` è ora non inizializzata finché non ha un valore. `eyrie-port` modifica i getter che restituiscono ancora `null` per una nuova entità: `return $this->title ?? null;`.
+- **Null:** il tipo segue la colonna. Una proprietà obbligatoria che partiva da `null` è ora non inizializzata finché non ha un valore. `eyrie-port` modifica il codice dell'entità che si aspetta ancora `null` prima di allora, come i getter: `return $this->title ?? null;`.
 - **Collezioni:** diventano array, anche nel costruttore. `#[ORM\OrderBy]` e `indexBy` diventano gli argomenti [`orderBy:` e `indexBy:`](relations.md#collezioni-ordinate-e-indicizzate) della relazione.
 - **Altre proprietà:** Eyrie mappa ogni proprietà. Quelle che Doctrine ignorava hanno `#[NotMapped]`.
 
