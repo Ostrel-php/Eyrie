@@ -14,6 +14,7 @@ use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use Eyrie\Bridge\Doctrine\Context;
 use Eyrie\Bridge\Doctrine\NotConvertible;
+use Eyrie\Bridge\Doctrine\QueryTranslator;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
@@ -335,9 +336,10 @@ final class Queries
             }
         }
         $selects = array_diff($state->texts('select'), $merged->texts('select'));
-        if ([] !== $selects) {
-            array_all([...$selects, ...$merged->texts('select')], static fn (string $select) => 1 === preg_match('/^\w+(\s*,\s*\w+)*$/', $select))
-                ? $merged->query->addSelect(...$selects)
+        $others = array_diff($merged->texts('select'), $state->texts('select'));
+        if ([] !== $selects || [] !== $others) {
+            array_all([...$state->texts('select'), ...$merged->texts('select')], static fn (string $select) => 1 === preg_match('/^\w+(\s*,\s*\w+)*$/', $select))
+                ? [] === $selects || $merged->query->addSelect(...$selects)
                 : $merged->track->fail('what is selected depends on a condition of the code');
         }
         $merged->parameters += $state->parameters;
@@ -541,8 +543,13 @@ final class Queries
         if (!$arg instanceof Arg) {
             return $name;
         }
+        if ('execute' === $name || 'toIterable' === $name) {
+            $builder->track->fail("$name() receives parameters, or reads the results in another form than objects");
+
+            return $name;
+        }
         $mode = $this->texts->value($arg->value, []);
-        if ('getResult' === $name || 'execute' === $name) {
+        if ('getResult' === $name) {
             return match ($mode) {
                 Query::HYDRATE_OBJECT => 'getResult',
                 Query::HYDRATE_ARRAY => 'getArrayResult',
@@ -552,11 +559,14 @@ final class Queries
                 default => $this->failed($builder, $name),
             };
         }
-        if (\in_array($name, ['getOneOrNullResult', 'getSingleResult'], true) && Query::HYDRATE_SINGLE_SCALAR === $mode) {
+        if (Query::HYDRATE_SINGLE_SCALAR === $mode && 'getSingleResult' === $name) {
             return 'getSingleScalarResult';
         }
+        if (Query::HYDRATE_SINGLE_SCALAR === $mode && 'getOneOrNullResult' === $name) {
+            return QueryTranslator::SCALAR_OR_NULL;
+        }
 
-        return Query::HYDRATE_OBJECT === $mode || 'toIterable' === $name ? $name : $this->failed($builder, $name);
+        return Query::HYDRATE_OBJECT === $mode ? $name : $this->failed($builder, $name);
     }
 
     private function failed(Builder $builder, string $method): string

@@ -39,6 +39,8 @@ final class Flow
 
     /** @var array<string, Root> the entities that a method creates, by call */
     private array $created = [];
+    /** @var array<string, Root> the parameters without a type, by the entity that the code checks */
+    private array $narrowed = [];
     /** @var array<string, Summary> by function */
     public private(set) array $summaries = [];
     /** @var \SplObjectStorage<Expr, list<Path>> the entities that an expression gives */
@@ -375,7 +377,7 @@ final class Flow
     private function evaluated(Expr $expr, array &$variables): Value
     {
         return match (true) {
-            $expr instanceof Expr\Variable => \is_string($expr->name) ? $variables[$expr->name] ?? new Value() : new Value(),
+            $expr instanceof Expr\Variable => \is_string($expr->name) && isset($variables[$expr->name]) ? $this->narrowed($variables[$expr->name], $expr) : new Value(),
             $expr instanceof Expr\Assign, $expr instanceof Expr\AssignRef => $this->assigned($expr, $variables),
             $expr instanceof Expr\AssignOp\Coalesce => $this->assign($expr->var, Value::union($this->value($expr->var, $variables), $this->value($expr->expr, $variables)), $variables, $expr->expr),
             $expr instanceof Expr\AssignOp => $this->changed($expr->var, $expr->expr, $variables),
@@ -394,6 +396,20 @@ final class Flow
             $expr instanceof Expr\Clone_, $expr instanceof Expr\Cast\Array_, $expr instanceof Expr\ErrorSuppress => $this->value($expr->expr, $variables),
             default => $this->children($expr, $variables),
         };
+    }
+
+    /** The entity that the code checked before: `$subject instanceof Article && $subject->author`. */
+    private function narrowed(Value $value, Expr\Variable $variable): Value
+    {
+        $root = 1 === \count($value->paths) && [] === $value->paths[0]->steps ? $value->paths[0]->root : null;
+        $class = Origin::Parameter === $root?->origin && null === $root->class ? $this->entityOf($variable) : null;
+        if (null === $root || null === $class) {
+            return $value;
+        }
+        $known = $this->narrowed[spl_object_id($root).$class] ??= new Root(Origin::Parameter, $class, $root->function, $root->position);
+        $known->variable = $root->variable;
+
+        return new Value([new Path($known)], [new Path($known, [Path::ITEM])]);
     }
 
     /**
@@ -775,7 +791,7 @@ final class Flow
                 continue;
             }
             foreach (null === $event->path ? [] : $this->seen([$event->path], $method, $object, $arguments, $created) as $path) {
-                if ($path->root !== $event->path?->root) {
+                if ($path->root !== $event->path?->root && $this->isPossible($path, $event)) {
                     $this->add($event->act, $call, $path, $event->property, null === $event->value ? null : $this->seenValue($event->value, $method, $object, $arguments, $created), $template ?? $method);
                 }
             }
@@ -783,6 +799,14 @@ final class Flow
         $this->summary->calls[] = [$method, $arguments, $flush];
 
         return $this->seenValue($summary->returned, $method, $object, $arguments, $created);
+    }
+
+    /** A voter also reads the relations of the other entities that it knows. */
+    private function isPossible(Path $path, Event $event): bool
+    {
+        $class = $this->classOf($path);
+
+        return Act::Read !== $event->act || (null === $class ? null === $this->rootClass($path->root) : $this->project->doctrine->getClassMetadata($class)->hasAssociation((string) $event->property));
     }
 
     /**
@@ -896,11 +920,20 @@ final class Flow
         if (null !== $applied = $this->applied($call, $object, $variables)) {
             return $applied->isEmpty() ? $this->unknown($call) : $applied;
         }
-        if ([] !== $object->items || $this->project->types->is($call->var, Collection::class)) {
+        if ($this->isList($call->var, $object)) {
             return $this->onCollection($call, $name, $object, $variables);
         }
 
         return $this->framework($call, $name, $object, $variables);
+    }
+
+    /** Not a service that the method receives. */
+    private function isList(Expr $expr, Value $value): bool
+    {
+        $classes = $this->project->types->classes($expr);
+
+        return $this->project->types->is($expr, Collection::class)
+            || ([] !== $value->items && ([] === $classes || (!$this->isForm($expr) && array_any($classes, static fn (string $class) => is_a($class, \Traversable::class, true)))));
     }
 
     /** The entities that a query, or a finder, loads. */

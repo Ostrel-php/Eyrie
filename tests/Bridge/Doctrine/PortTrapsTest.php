@@ -39,8 +39,11 @@ final class PortTrapsTest extends DoctrineTestCase
         $project->convert();
         $converted = [
             self::PROJECT.'/eyrie.php' => str_replace('Fixtures\Doctrine', 'Fixtures\Eyrie', $project->sources[self::PROJECT.'/doctrine.php']->print()),
-            self::PROJECT.'/converted/show.html.twig' => $project->templates?->converted()[self::PROJECT.'/templates/show.html.twig'] ?? '',
         ];
+        foreach (['long', 'short', 'show'] as $template) {
+            $converted[self::PROJECT."/converted/$template.html.twig"] = $project->templates?->converted()[self::PROJECT."/templates/$template.html.twig"] ?? '';
+        }
+        self::assertSame([self::PROJECT.'/templates/broken.html.twig'], array_keys($project->templates->errors ?? []));
         foreach ($converted as $file => $code) {
             if (false !== getenv('UPDATE_PORT')) {
                 file_put_contents($file, $code);
@@ -86,6 +89,38 @@ final class PortTrapsTest extends DoctrineTestCase
         }];
         yield 'of, an entity' => [static fn ($reader, $writer) => $reader->of($writer(1))];
         yield 'others, with a new entity' => [static fn ($reader) => $reader->others(1)];
+    }
+
+    /** @param \Closure(Doctrine\Listing|Eyrie\Listing|Doctrine\Collected|Eyrie\Collected): mixed $read */
+    #[DataProvider('lists')]
+    public function testTheConvertedListsAreTheSame(\Closure $read, string $class = 'Listing'): void
+    {
+        self::$doctrine->clear();
+        $names = ['Listing' => [Doctrine\Listing::class, Eyrie\Listing::class], 'Collected' => [Doctrine\Collected::class, Eyrie\Collected::class]];
+        $expected = $read(new $names[$class][0](self::$doctrine));
+        $converted = $read(self::converted($names[$class][1]));
+        self::assertEquals(self::normalize($expected, $converted, true), self::normalize($converted, $converted, true));
+    }
+
+    /** @return iterable<string, array{0: \Closure, 1?: string}> */
+    public static function lists(): iterable
+    {
+        yield 'sorted by a title' => [static fn ($list) => $list->sorted('title')];
+        yield 'sorted by the views' => [static fn ($list) => $list->sorted('views')];
+        yield 'sorted by nothing' => [static fn ($list) => $list->sorted('')];
+        yield 'filtered by a title' => [static fn ($list) => $list->filtered('SQL', null)];
+        yield 'filtered by the views' => [static fn ($list) => $list->filtered(null, 10)];
+        yield 'filtered by nothing' => [static fn ($list) => $list->filtered(null, null)];
+        yield 'hydrated' => [static fn ($list) => $list->hydrated(1)];
+        yield 'hydrated, without a row' => [static fn ($list) => $list->hydrated(99)];
+        yield 'byAuthor' => [static fn ($list) => $list->byAuthor(...$list->writers(1, 2))];
+        yield 'byAuthor, without an author' => [static fn ($list) => $list->byAuthor()];
+        yield 'newest' => [static fn ($list) => [$list->newest(false), $list->newest(true)]];
+        yield 'twice' => [static fn ($list) => $list->twice(0)];
+        yield 'export' => [static fn ($list) => iterator_to_array($list->export(), false)];
+        yield 'numbers' => [static fn ($collected) => $collected->numbers(1), 'Collected'];
+        yield 'names' => [static fn ($collected) => $collected->names(1, 2), 'Collected'];
+        yield 'pair' => [static fn ($collected) => $collected->pair(1, 2), 'Collected'];
     }
 
     public function testAMissingRowIsStillAnError(): void

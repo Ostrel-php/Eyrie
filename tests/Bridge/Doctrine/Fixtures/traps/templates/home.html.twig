@@ -1,0 +1,7 @@
+{{ component('Latest') }}
+{% component 'Latest' with {size: 3} %}{% endcomponent %}
+{{ component('Card', {article: article}) }}
+{{ render(controller('Eyrie\\Tests\\Bridge\\Doctrine\\Fixtures\\Doctrine\\Screens::sidebar', {article: article})) }}
+{% set tags = article.tags %}
+{{ tags[0].name }}
+{{ article.comments.first.article.title }}

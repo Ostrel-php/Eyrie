@@ -42,10 +42,10 @@ final readonly class Entities
             [$columns, $relations] = class_exists($name) && $this->project->isEntity($name) ? $this->required($name) : [[], []];
             foreach ([] === $columns && [] === $relations ? [] : $class->getMethods() as $method) {
                 foreach ($finder->findInstanceOf($method->stmts ?? [], Expr\PropertyFetch::class) as $read) {
-                    $property = $read->var instanceof Expr\Variable && 'this' === $read->var->name && $read->name instanceof Identifier ? $read->name->toString() : null;
+                    $property = $read->var instanceof Expr\Variable && 'this' === $read->var->name && $read->name instanceof Identifier ? $read->name->toString() : '';
                     $parent = $read->getAttribute('parent');
                     if (isset($columns[$property]) && self::isNullRead($read, $parent, $method)) {
-                        $plan->replaced[$read] = new BinaryOp\Coalesce(new Expr\PropertyFetch(new Expr\Variable('this'), (string) $property), $parent instanceof Expr\Cast\String_ || $parent instanceof BinaryOp\Concat ? new Node\Scalar\String_('') : new Expr\ConstFetch(new Name('null')));
+                        $plan->replaced[$read] = new BinaryOp\Coalesce(new Expr\PropertyFetch(new Expr\Variable('this'), $property), $parent instanceof Expr\Cast\String_ || $parent instanceof BinaryOp\Concat ? new Node\Scalar\String_('') : new Expr\ConstFetch(new Name('null')));
                     } elseif (isset($columns[$property]) && self::isNullChanged($read, $parent)) {
                         $plan->failures[] = [Access::around($read, Stmt::class) ?? $method, "\"$property\" has no value on a new entity, and no longer null: check this code"];
                     }

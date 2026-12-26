@@ -1,0 +1,6 @@
+{% for article in articles %}
+    {% if article.featured %}{{ article.title }}{% else %}{{ article.reviewer.name|default('nobody') }}{% endif %}
+    {% with {writer: article.author} only %}{{ writer.name }}{% endwith %}
+    {# @doctrine {% if is_granted('view', article) %}{{ article.comments.first.body }}{% endif %} #}
+    {% if is_granted('view', article) %}{{ article.comments|first.body }}{% endif %}
+{% endfor %}

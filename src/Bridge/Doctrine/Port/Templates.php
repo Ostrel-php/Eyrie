@@ -112,29 +112,36 @@ final class Templates
     public function components(): void
     {
         foreach ($this->project->classes as $name => $class) {
-            $template = $class instanceof Stmt\Class_ ? $this->componentOf($class) : null;
+            $template = $this->componentOf($class)[1] ?? null;
             if (null !== $template) {
                 $this->flow->from($name, $class, fn () => $this->render([$template], ["\0this" => new Value(keys: [$name => new Value()])]));
             }
         }
     }
 
-    private function componentOf(Stmt\Class_ $class): ?string
+    private static function templateOf(string $component): string
+    {
+        return 'components/'.strtr($component, ':', '/').'.html.twig';
+    }
+
+    /** @return array{string, string}|null the name of a component, and its template */
+    private function componentOf(Stmt\ClassLike $class): ?array
     {
         foreach (array_merge(...array_map(static fn ($group) => $group->attrs, $class->attrGroups)) as $attribute) {
             if (!\in_array($attribute->name->getLast(), ['AsLiveComponent', 'AsTwigComponent'], true)) {
                 continue;
             }
             $name = $class->name?->toString() ?? '';
+            $template = null;
             foreach ($attribute->args as $i => $arg) {
                 $text = $arg->value instanceof \PhpParser\Node\Scalar\String_ ? $arg->value->value : null;
                 if (null !== $text && 'template' === ($arg->name?->toString() ?? [1 => 'template'][$i] ?? '')) {
-                    return $text;
+                    $template = $text;
                 }
                 $name = null !== $text && 'name' === ($arg->name?->toString() ?? [0 => 'name'][$i] ?? '') ? $text : $name;
             }
 
-            return 'components/'.strtr($name, ':', '/').'.html.twig';
+            return [$name, $template ?? self::templateOf($name)];
         }
 
         return null;
@@ -342,7 +349,7 @@ final class Templates
     {
         $variables = $node->hasNode('variables') ? $this->visit($node->getNode('variables'), $context, $scope) : new Value();
         $templates = $scope->module->hasAttribute('embedded_templates') ? $scope->module->getAttribute('embedded_templates') : [];
-        foreach (\is_array($templates) ? $templates : [] as $module) {
+        foreach (is_iterable($templates) ? $templates : [] as $module) {
             if ($module instanceof ModuleNode && $module->getAttribute('index') === $node->getAttribute('index')) {
                 $this->read($module, $scope->name, $variables->keys + (true === $node->getAttribute('only') ? $this->shared($context) : $context), []);
             }
@@ -491,8 +498,9 @@ final class Templates
         }
         if ('component' === $name && null !== $first) {
             foreach ($this->names($first) as $component) {
-                $class = array_find($this->project->classes, fn (Stmt\ClassLike $class) => $class instanceof Stmt\Class_ && 'components/'.strtr($component, ':', '/').'.html.twig' === $this->componentOf($class));
-                $this->render(['components/'.strtr($component, ':', '/').'.html.twig'], $given->keys + (null === $class ? [] : ["\0this" => new Value(keys: [strtolower((string) Access::nameOf($class)) => new Value()])]));
+                $class = array_find_key($this->project->classes, fn (Stmt\ClassLike $class) => $class instanceof Stmt\Class_ && $component === ($this->componentOf($class)[0] ?? null));
+                $template = null === $class ? self::templateOf($component) : $this->componentOf($this->project->classes[$class])[1] ?? '';
+                $this->render([$template], $given->keys + (null === $class ? [] : ["\0this" => new Value(keys: [$class => new Value()])]));
             }
 
             return new Value();
