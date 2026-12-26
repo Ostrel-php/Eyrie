@@ -356,6 +356,7 @@ final class Query implements \IteratorAggregate
      * `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`.
      * `include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))` loads a part of a collection.
      * A relation that is not included stays uninitialized: reading it throws an Error of PHP. Ignored with select().
+     * A nullable relation whose entity is hidden by a filter or the tenant is null: see Database::update() to write a copy.
      *
      * @param \Closure(E): mixed $navigation receives the entity, returns a relation, a path of relations, or an array of them
      * @param \Closure           ...$then    the next steps, from the entities of the collection reached before

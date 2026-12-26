@@ -119,6 +119,26 @@ final class HiddenRowsIntegrationTest extends TestCase
         self::assertSame([null, 7], $this->section('old'));
     }
 
+    /** The limit that the guide documents, and its remedy. */
+    public function testACopyOfAnEntityWithAHiddenRelationNeedsATracker(): void
+    {
+        $this->posts();
+        $filtered = $this->database->filtered(self::sections());
+        $read = static fn (): Post => $filtered->from(Post::class)->where(static fn (Post $p) => 'old' === $p->title)->include(static fn (Post $p) => $p->section)->first() ?? self::fail();
+        $unserialized = unserialize(serialize($read()));
+        self::assertInstanceOf(Post::class, $unserialized);
+
+        foreach ([clone $read(), $unserialized] as $i => $copy) {
+            $tracker = $filtered->track($copy);
+            $copy->views = $i + 1;
+            self::assertSame(1, $tracker->save());
+            self::assertSame(['old', $i + 1], $this->section('old'));
+        }
+
+        $filtered->update(clone $read());
+        self::assertSame([null, 2], $this->section('old'), 'without a tracker, the null is written');
+    }
+
     public function testARelationGivenByAFailedWriteIsStillHidden(): void
     {
         $this->posts();

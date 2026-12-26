@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 
 An `Eyrie\Exception\LogicException`. The entity was given to `update()`, `delete()` or as a relation before it was inserted. Insert it first, or in the same `insert()` call as the entities that refer to it.
 
+### A foreign key became NULL after update()
+
+No error is thrown. The entity was read with `include()` from a database with a [filter](queries.md#filters-for-every-query) or a [tenant](soft-delete-and-tenants.md#tenants) that hides the related entity, so its property is `null`. Then a **copy** of it was updated: a `clone`, or an entity taken back from a session, a cache or a queue. Eyrie only protects the foreign key of the object that the query returned.
+
+Write the copy with [`$db->track($copy)`](queries.md#updating-a-copy-of-an-entity-with-a-hidden-relation), which only writes the columns that changed.
+
 ### Queries that do not match the code after a deployment
 
 After a deployment or an upgrade of Eyrie, queries fail with an unknown column, or do not see a change of an entity. In production (`autoReload` set to `false`, as the bridges do out of debug), a translated closure is read from the cache directory without checking its source file. A cache left from the previous version keeps the previous SQL.

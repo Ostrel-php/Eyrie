@@ -238,6 +238,7 @@ The next closures start from the entities reached by the previous one, to go thr
 `include(fn(Country $c) => $c->users, fn(User $u) => $u->orders)`.
 `include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))` loads a part of a collection.
 A relation that is not included stays uninitialized: reading it throws an Error of PHP. Ignored with select().
+A nullable relation whose entity is hidden by a filter or the tenant is null: see Database::update() to write a copy.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
