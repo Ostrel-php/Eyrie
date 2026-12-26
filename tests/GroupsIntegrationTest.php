@@ -114,6 +114,71 @@ final class GroupsIntegrationTest extends TestCase
         self::assertSame([2, '2026-01-01 00:00:00.000000'.(self::isMysql() ? '' : '+00:00'), 10], $params);
     }
 
+    public function testAKeyOfSeveralValues(): void
+    {
+        $orders = $this->database->from(Order::class);
+        $key = static fn (Order $o) => ['user' => $o->user->firstName, 'country' => $o->user->country?->code, 'month' => $o->placedAt->format('Y-m')];
+        $result = static fn (array $key, array $orders) => ['month' => $key['month'], 'total' => array_sum(array_column($orders, 'amount')), 'user' => $key['user'], 'country' => $key['country'], 'orders' => \count($orders)];
+        $groups = [];
+        foreach ($orders->include(static fn (Order $o) => $o->user->country)->toList() as $order) {
+            $groups[serialize($key($order))][] = $order;
+        }
+        $expected = array_values(array_map(static fn (array $rows) => $result($key($rows[0]), $rows), $groups));
+        $byKey = static fn (array $a, array $b) => [$a['user'], $a['country'] ?? '~', $a['month']] <=> [$b['user'], $b['country'] ?? '~', $b['month']];
+        usort($expected, $byKey);
+        $query = $orders->groupBy($key, $result);
+
+        self::assertGreaterThan(3, \count($expected));
+        self::assertEquals($expected, $query->toList(), 'ordered by the values of the key, in turn');
+        self::assertSame(\count($expected), $query->count());
+
+        $month = '2026-02';
+        self::assertEquals(
+            array_values(array_filter($expected, static fn (array $row) => $row['month'] >= $month && null !== $row['country'])),
+            $query->where(static fn (array $row) => $row['month'] >= $month && null !== $row['country'])->toList(),
+        );
+        usort($expected, static fn (array $a, array $b) => $b['total'] <=> $a['total'] ?: $byKey($a, $b));
+        self::assertEquals($expected, $query->orderByDescending(static fn (array $row) => $row['total'])->toList());
+    }
+
+    public function testAKeyOfSeveralValuesByPosition(): void
+    {
+        $summaries = $this->database->from(Order::class)
+            ->groupBy(static fn (Order $o) => [$o->user->firstName, $o->amount], static fn (array $key, array $orders) => new OrderSummary($key[0], \count($orders), $key[1]))
+            ->where(static fn (OrderSummary $s) => 'Ada' === $s->user);
+        $amounts = array_unique(array_column($this->database->from(Order::class)->where(static fn (Order $o) => 'Ada' === $o->user->firstName)->toList(), 'amount'));
+        sort($amounts);
+
+        self::assertSame($amounts, array_column($summaries->toList(), 'total'));
+    }
+
+    /** @return iterable<string, array{\Closure, \Closure, string}> */
+    public static function wrongKeys(): iterable
+    {
+        $local = 1;
+        yield 'whole array' => [static fn (Order $o) => ['id' => $o->id], static fn (array $key, array $orders) => [$key], "return its values, such as \$key['id']"];
+        yield 'unknown value' => [static fn (Order $o) => [$o->id, $o->amount], static fn (array $key, array $orders) => $key[2], 'The key of the group has no value 2'];
+        yield 'single value' => [static fn (Order $o) => $o->id, static fn (array $key, array $orders) => $key['id'], 'is a single value, and not an array'];
+        yield 'variable name' => [static fn (Order $o) => [$o->id], static fn (array $key, array $orders) => $key[$local], 'are read by a literal'];
+        yield 'empty' => [static fn (Order $o) => [], static fn (array $key, array $orders) => \count($orders), 'is a value, or an array of values'];
+        yield 'object' => [static fn (Order $o) => new OrderSummary('', $o->amount, 0), static fn (OrderSummary $key, array $orders) => \count($orders), 'is a value, or an array of values'];
+        yield 'value of PHP' => [static fn (Order $o) => [$o->id, $local], static fn (array $key, array $orders) => $key[0], 'must be read from the entity'];
+    }
+
+    /**
+     * @template S
+     *
+     * @param \Closure(Order): mixed                    $key
+     * @param \Closure(mixed, non-empty-list<Order>): S $result
+     */
+    #[DataProvider('wrongKeys')]
+    public function testAWrongKeyIsRefused(\Closure $key, \Closure $result, string $message): void
+    {
+        $this->expectException(UntranslatableExpression::class);
+        $this->expectExceptionMessage($message);
+        $this->database->from(Order::class)->groupBy($key, $result)->toSql();
+    }
+
     /** @return iterable<string, array{\Closure(OrderSummary): mixed, string}> */
     public static function unknownValues(): iterable
     {

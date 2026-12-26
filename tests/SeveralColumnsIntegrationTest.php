@@ -281,7 +281,7 @@ final class SeveralColumnsIntegrationTest extends TestCase
             'an order' => 'Invoice::$total has several columns: use one of its properties',
             'a comparison' => 'Invoice::$price->net has several columns',
             'a list' => 'use array_any($values, fn(...) => ... == ...)',
-            'a group' => 'A value object of several columns cannot be aggregated, nor be the key of groupBy()',
+            'a group' => 'A value object of several columns cannot be the key of groupBy(): use its properties',
             'an aggregate' => 'A value object of several columns cannot be aggregated',
             'another class' => 'A value object is compared with one of the same class',
             'another object' => 'Invoice::$total is a Eyrie\Tests\Fixtures\Several\Money, Eyrie\Tests\Fixtures\Several\Tenant given',

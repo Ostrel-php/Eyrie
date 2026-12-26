@@ -258,11 +258,13 @@ public function groupBy(\Closure $key, \Closure $result): \Eyrie\Groups
 Groups the rows by a key, and turns each group into a result with the native PHP functions:
 `count($rows)`, `array_sum(array_column($rows, 'amount'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
 `groupBy(fn(Order $o) => $o->user->id, fn(int $user, array $orders) => ['user' => $user, 'total' => array_sum(array_column($orders, 'amount'))])`.
+An array groups by several values: `groupBy(fn(Order $o) => [$o->status, $o->country], fn(array $key, array $orders) => ...)`,
+where `$key[0]` is the status.
 What follows applies to the groups: see Groups.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$key` | `\Closure(E): K` |  | receives the entity, returns the key of its group: a value or an array |
+| `$key` | `\Closure(E): K` |  | receives the entity, returns the key of its group: a value, or an array of values |
 | `$result` | `\Closure(K, non-empty-list<E>): S` |  | receives the key and the rows of a group, which always has rows |
 
 **Returns** `Groups<S>`

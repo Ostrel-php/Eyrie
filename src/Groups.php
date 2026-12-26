@@ -34,8 +34,8 @@ final class Groups
     /**
      * @internal use Query::groupBy()
      *
-     * @param class-string                                                       $class
-     * @param \Closure(): array{string, list<mixed>, Plan, list<mixed>, ?string} $rows  the grouped statement
+     * @param class-string                                                   $class
+     * @param \Closure(): array{string, list<mixed>, Plan, list<mixed>, int} $rows  the grouped statement
      */
     public function __construct(private readonly Database $db, private readonly string $class, private readonly \Closure $rows)
     {
@@ -144,9 +144,9 @@ final class Groups
      */
     public function toList(): array
     {
-        [$sql, $params, $plan, $slots, $keyType] = $this->compile();
+        [$sql, $params, $plan, $slots] = $this->compile();
         /** @var list<S> $results */
-        $results = Hydrator::project($this->db->iterate($sql, $params), $plan, $slots, $this->db->dialect, $keyType);
+        $results = Hydrator::project($this->db->iterate($sql, $params), $plan, $slots, $this->db->dialect);
 
         return $results;
     }
@@ -161,16 +161,17 @@ final class Groups
         return $this->take(1)->toList()[0] ?? null;
     }
 
-    /** @return array{string, list<mixed>, Plan, list<mixed>, ?string} */
+    /** @return array{string, list<mixed>, Plan, list<mixed>} */
     private function compile(): array
     {
-        [$sql, $params, $plan, $slots, $keyType] = ($this->rows)();
+        [$sql, $params, $plan, $slots, $keys] = ($this->rows)();
         $dialect = $this->db->dialect;
         $order = '';
-        if ([] !== $this->wheres || [] !== $this->orders || $dialect instanceof Mysql) { // MySQL cannot set apart the null of a column given by its position
+        $isNamed = [] !== $this->wheres || [] !== $this->orders || $dialect instanceof Mysql;
+        if ($isNamed) { // MySQL cannot set apart the null of a column given by its position
             // the results are named, so that each aggregate is written once, with its parameters
-            $results = SqlTranslator::results($plan, $keyType);
-            $columns = 1 + \count(array_filter($plan['args'], static fn (array $argument) => 'c' === $argument[0]));
+            $results = SqlTranslator::results($plan);
+            $columns = $keys + \count(array_filter($plan['args'], static fn (array $argument) => 'c' === $argument[0] && $keys <= $argument[1]));
             $sql = 'SELECT * FROM '.$dialect->subquery($sql, 'g', array_map(static fn (int $i) => 'c'.$i, range(0, $columns - 1)));
             foreach ($this->wheres as $i => $predicate) {
                 $sql .= 0 === $i ? ' WHERE ' : ' AND ';
@@ -182,13 +183,13 @@ final class Groups
                 $this->render($key, 'order', $results, $value, $own);
                 $order .= $dialect->sort($value, $own, \SortDirection::Descending === $direction, true, $params).', ';
             }
-            $order .= $dialect->sort('g.c0', [], false, true, $params);
-        } else {
-            $order = $dialect->sort('1', [], false, true, $params);
+        }
+        for ($i = 0; $i < $keys; ++$i) {
+            $order .= (0 === $i ? '' : ', ').$dialect->sort($isNamed ? "g.c$i" : (string) ($i + 1), [], false, true, $params);
         }
         $sql .= ' ORDER BY '.$order.$dialect->page($this->limit, $this->offset);
 
-        return [$sql, $params, $plan, $slots, $keyType];
+        return [$sql, $params, $plan, $slots];
     }
 
     /**
