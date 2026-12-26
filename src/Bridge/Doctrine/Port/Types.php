@@ -21,7 +21,7 @@ use PhpParser\Node\Expr;
  *
  * @internal
  */
-final readonly class Types
+final class Types
 {
     /** @param array<string, array<string, Facts>> $facts by file, then by position */
     private function __construct(private array $facts)
@@ -47,6 +47,21 @@ final readonly class Types
         }
 
         return new self($facts);
+    }
+
+    /**
+     * Adds the class of an expression that PHPStan does not know, such as the result of a query.
+     *
+     * @param list<string> $classes
+     * @param list<string> $values
+     */
+    public function learn(Expr $expr, array $classes, array $values = []): void
+    {
+        $file = $expr->getAttribute(Source::FILE);
+        $facts = $this->facts($expr);
+        if (\is_string($file) && [] === ($facts['classes'] ?? []) && [] === ($facts['values'] ?? []) && 0 === (($facts['flags'] ?? 0) & (TypeCollector::SCALAR | TypeCollector::LIST))) {
+            $this->facts[$file][$expr->getStartFilePos().':'.$expr->getEndFilePos()] = ['classes' => $classes, 'values' => $values, 'flags' => $facts['flags'] ?? TypeCollector::NULLABLE, 'strings' => []];
+        }
     }
 
     /** @return Facts|null */

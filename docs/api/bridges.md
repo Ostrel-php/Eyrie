@@ -66,6 +66,39 @@ MySQL or MariaDB connection uses utf8mb4 and counts the rows that an UPDATE find
 
 **Throws** `\PDOException`: when the connection fails
 
+## LazyLoadRecorder
+
+```php
+final class Eyrie\Bridge\Doctrine\LazyLoadRecorder implements \Doctrine\DBAL\Driver\Middleware
+```
+
+Records the relations that Doctrine loads when the code reads them, for `eyrie-port`: a middleware of DBAL to enable while
+the tests of the application run, before it is converted. Neither the SQL nor the values are recorded.
+
+### Constructor
+
+```php
+public function __construct(string $file)
+```
+
+Creates the middleware, to register in the configuration of DBAL.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$file` | `string` |  | where the lazy loads are added, one on each line |
+
+### wrap()
+
+```php
+public function wrap(\Doctrine\DBAL\Driver $driver): \Doctrine\DBAL\Driver
+```
+
+Listens to the statements of a connection: called by DBAL.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$driver` | `Driver` |  | the driver of the connection |
+
 ## QueryPaginator
 
 ```php
@@ -246,7 +279,7 @@ parameter named as the argument, or `id`, and `{slug:post}` finds the argument `
 ### Options
 
 ```php
-public function __construct(?string $id = null, array $mapping = [], ?string $message = null, bool $disabled = false)
+public function __construct(?string $id = null, array $mapping = [], ?string $message = null, bool $disabled = false, array $include = [])
 ```
 
 | Parameter | Type | Default | Description |
@@ -255,6 +288,7 @@ public function __construct(?string $id = null, array $mapping = [], ?string $me
 | `$mapping` | `array<string, string>` | `[]` | properties of the entity by parameter of the route, instead of the primary key: `['slug' => 'slug']` |
 | `$message` | `string\|null` | `null` | the message of the 404 when no entity is found, shown in development |
 | `$disabled` | `bool` | `false` | leaves the argument to the other resolvers |
+| `$include` | `list<string>` | `[]` | the relations to load with the entity: `['author', 'comments.author']` |
 
 ## UniqueEntity
 

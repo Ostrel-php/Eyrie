@@ -19,7 +19,7 @@ $finder = (new PhpCsFixer\Finder())
     // PHP 8.5 and 8.6 syntax: this check runs on PHP 8.4, which cannot parse them
     // the configuration of Laravel becomes a file of the application: it has no license header
     ->notPath(['Php85', 'Php86', 'doctrine/vendor', '#^shop/(eyrie|doctrine)/(?!src/)#', 'Bridge/Laravel/config/eyrie.php', 'Bridge/Doctrine/Fixtures/project'])
-    ->append([__FILE__, __DIR__.'/bin/eyrie']);
+    ->append([__FILE__, __DIR__.'/bin/eyrie', __DIR__.'/bin/eyrie-port']);
 
 return (new PhpCsFixer\Config())
     // The code is PHP 8.4 syntax; CI runs this check on PHP 8.4

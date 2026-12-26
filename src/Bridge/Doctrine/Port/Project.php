@@ -267,19 +267,26 @@ final class Project
         $plans = [...array_map($this->plan(...), array_keys($this->methods)), ...$written];
         $rewriter->add(new Arguments($this)->plan($plans));
         $comparisons = new Comparisons($this);
+        $entities = new Entities($this);
         $collections = new Collections($this, $plans);
         foreach ($this->sources as $source) {
             $rewriter->add($collections->plan($source));
             $rewriter->add($comparisons->plan($source));
+            $rewriter->add($entities->plan($source));
         }
         $injections = new Injections($this);
         $attributes = new Attributes($this);
+        $conflicts = new Conflicts($this->types);
         foreach ($this->sources as $source) {
             $rewriter->apply($source);
             $collections->types($source);
             $injections->apply($source);
             $attributes->apply($source);
+            $conflicts->apply($source);
         }
         $injections->paginators($this->sources);
+        foreach ($this->sources as $source) {
+            $attributes->repositories($source);
+        }
     }
 }

@@ -12,11 +12,14 @@ parameters:
     - public
     - bench/compile.php
     - bin/eyrie
+    - bin/eyrie-port
     - recipe/compile.php
   excludePaths:
     analyseAndScan:
       # PHP 8.5 and 8.6 syntax, which PHP 8.4 cannot parse
       - tests/Php85
+      # an application of Doctrine, converted by a test
+      - tests/Bridge/Doctrine/Fixtures/app
       - tests/Php86
       # Analysed by its own test
       - tests/Bridge/PhpStan/Fixtures

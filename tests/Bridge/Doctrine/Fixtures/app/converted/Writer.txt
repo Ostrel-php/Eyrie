@@ -1,0 +1,58 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Ported\Entity;
+
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\Column;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity]
+class Writer
+{
+    public private(set) int $id;
+
+    #[Column(type: 'VARCHAR(100)')]
+    public private(set) string $name;
+
+    /** @var list<Article> */
+    #[ReferencedBy(Article::class, 'writer')]
+    public private(set) array $articles;
+
+    public function __construct()
+    {
+        $this->articles = [];
+    }
+
+    /** @return list<Article> */
+    public function getArticles(): array
+    {
+        return $this->articles;
+    }
+
+    public function getId(): ?int
+    {
+        return $this->id ?? null;
+    }
+
+    public function getName(): ?string
+    {
+        return $this->name ?? null;
+    }
+
+    public function setName(?string $name): void
+    {
+        if (null === $name) {
+            unset($this->name);
+        } else {
+            $this->name = $name;
+        }
+    }
+}

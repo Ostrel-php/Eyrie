@@ -1,0 +1,82 @@
+<?php
+
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+declare(strict_types=1);
+
+namespace Ported;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Eyrie\Database;
+use Eyrie\Exception\StaleEntityException;
+use Ported\Entity\Article;
+use Ported\Entity\Writer;
+use Twig\Environment;
+
+class Articles
+{
+    public function __construct(private EntityManagerInterface $em, private Environment $twig, private readonly Database $db)
+    {
+    }
+
+    public function show(int $id): string
+    {
+        /* @doctrine
+        return $this->twig->render('article.html.twig', ['article' => $this->em->find(Article::class, $id)]);
+        */
+        return $this->twig->render('article.html.twig', ['article' => $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->writer)
+            ->first()]);
+    }
+
+    public function rename(int $id, string $title): void
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id) ?? throw new \RuntimeException('No article');
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first() ?? throw new \RuntimeException('No article');
+        $changes = $this->db->track($article);
+        $article->setTitle($title);
+        try {
+            /* @doctrine
+            $this->em->flush();
+            */
+            $changes->save();
+        } catch (StaleEntityException $e) {
+            throw new \RuntimeException('Changed by someone else', previous: $e);
+        }
+    }
+
+    /** @return list<string|null> */
+    public function titlesOf(int $id): array
+    {
+        /* @doctrine
+        $writer = $this->em->createQueryBuilder()->select('w')->from(Writer::class, 'w')
+            ->where('w.id = :id')->setParameter('id', $id)
+            ->getQuery()->getOneOrNullResult();
+        */
+        // nothing gives the type of the result
+        $writer = $this->db->from(Writer::class)
+            ->where(fn(Writer $w) => $w->id === $id)
+            ->include(fn(Writer $w) => $w->articles)
+            ->first();
+
+        /* @doctrine
+        return null === $writer ? [] : $writer->getArticles()->map(static fn (Article $a) => $a->getTitle())->getValues();
+        */
+        return null === $writer ? [] : array_map(static fn (Article $a) => $a->getTitle(), $writer->getArticles());
+    }
+
+    public function version(): string
+    {
+        // TODO eyrie: native SQL: see fromSql(), fetchAll() and execute() of Eyrie\Database
+        return $this->em->getConnection()->getServerVersion();
+    }
+}

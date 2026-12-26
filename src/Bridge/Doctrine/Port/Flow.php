@@ -328,6 +328,34 @@ final class Flow
     /** @param array<string, Value> $variables */
     private function value(Expr $expr, array &$variables): Value
     {
+        $value = $this->evaluated($expr, $variables);
+        $classes = array_values(array_unique(array_filter(array_map($this->classOf(...), $value->paths))));
+        if (1 === \count($classes)) {
+            $isCollection = array_map($this->isCollection(...), $value->paths);
+            if (!\in_array(true, $isCollection, true)) {
+                $this->project->types->learn($expr, $classes);
+            } elseif (!\in_array(false, $isCollection, true)) {
+                $this->project->types->learn($expr, [Collection::class], $classes);
+            }
+        } elseif ($expr instanceof Expr\MethodCall && $expr->name instanceof Identifier && \in_array($expr->name->toLowerString(), ['map', 'filter', 'matching'], true) && $this->project->types->is($expr->var, Collection::class)) {
+            $this->project->types->learn($expr, [Collection::class]);
+        }
+
+        return $value;
+    }
+
+    /** Whether a path ends with the whole collection. */
+    private function isCollection(Path $path): bool
+    {
+        $property = array_last($path->steps);
+        $class = null === $property || Path::ITEM === $property ? null : $this->classOf(new Path($path->root, \array_slice($path->steps, 0, -1)));
+
+        return null !== $class && $this->project->doctrine->getClassMetadata($class)->isCollectionValuedAssociation((string) $property);
+    }
+
+    /** @param array<string, Value> $variables */
+    private function evaluated(Expr $expr, array &$variables): Value
+    {
         return match (true) {
             $expr instanceof Expr\Variable => \is_string($expr->name) ? $variables[$expr->name] ?? new Value() : new Value(),
             $expr instanceof Expr\Assign, $expr instanceof Expr\AssignRef => $this->assigned($expr, $variables),

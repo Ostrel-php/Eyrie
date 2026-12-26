@@ -261,7 +261,7 @@ The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 - [x] The analysis of the project, and the conversion of `flush()`
 - [x] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
 - [x] The collections, converted to arrays
-- [ ] The report, the command and the guide
+- [x] The report, the command and the guide
 
 ## Version 1.3.0: document mapper
 

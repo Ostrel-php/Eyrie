@@ -19,6 +19,6 @@ The public API of Eyrie is what these pages describe: the compatibility promise 
 | [Migrations](migrations.md) | `Migrations` |
 | [Mapping attributes](mapping.md) | `Entity`, `Column`, `PrimaryKey`, `Generated`, `NotMapped`, `Version`, `SoftDelete`, `Tenant`, `ForeignKey`, `ReferencedBy`, `LinkedBy`, `Index`, `Unique`, `Check`, `ValueObject`, `Trigger`, `SqlFunction` |
 | [Exceptions](exceptions.md) | `EyrieException`, `LogicException`, `InvalidArgumentException`, `RuntimeException`, `UntranslatableExpression`, `MappingException`, `StaleEntityException`, `LockNotAvailableException`, `TransactionCancelledException`, `InvalidCursorException`, `MigrationException` |
-| [Bridges](bridges.md) | `ConnectionFactory`, `QueryPaginator`, `QueryFilter`, `GenerateMigrationCommand`, `RunMigrationsCommand`, `MigrationStatusCommand`, `CheckSchemaCommand`, `MapEntity`, `UniqueEntity`, `Symfony: EntityUserProvider`, `Laravel: EntityUserProvider`, `Laravel: Unique`, `Exists` |
+| [Bridges](bridges.md) | `ConnectionFactory`, `LazyLoadRecorder`, `QueryPaginator`, `QueryFilter`, `GenerateMigrationCommand`, `RunMigrationsCommand`, `MigrationStatusCommand`, `CheckSchemaCommand`, `MapEntity`, `UniqueEntity`, `Symfony: EntityUserProvider`, `Laravel: EntityUserProvider`, `Laravel: Unique`, `Exists` |
 
 [adr]: https://github.com/Ostrel-php/Eyrie/blob/main/docs/adr/0014-public-api-and-compatibility.md
