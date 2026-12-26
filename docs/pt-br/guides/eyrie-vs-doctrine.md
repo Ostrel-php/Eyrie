@@ -1,7 +1,7 @@
 ---
 title: Eyrie vs Doctrine
 description: O que cada ORM oferece, recurso por recurso, com as diferenças medidas.
-source_blob: fbe9177337d7
+source_blob: 0e37ddc08627
 ---
 
 O Eyrie e o Doctrine ORM mapeiam objetos PHP para tabelas, com designs diferentes. O Eyrie escreve as consultas como closures PHP, grava de forma explícita e versiona os procedimentos armazenados, as funções e os triggers com o esquema. O Doctrine traz uma unit of work, herança, eventos e mais bancos de dados. Os dois seguem o versionamento semântico: o Eyrie desde a 1.0, o Doctrine ORM nas versões 3.x. Esta página os compara para ajudar você a escolher; [Vindo do Doctrine](doctrine.md) mostra como converter uma aplicação.
@@ -184,7 +184,7 @@ O micro-benchmark foi medido com `make bench` em 25 de dezembro de 2026; a loja 
 | Symfony | **Sim**: bundle, receita do Flex, painel do profiler, aquecimento do cache, entidades nos controllers, `UniqueEntity`, provedor de usuários | **Sim**: DoctrineBundle, DoctrineMigrationsBundle |
 | Laravel | **Sim**: service provider, compatível com Octane, provedor de usuários, regras `Unique` e `Exists` | **Extensão**: laravel-doctrine/orm, de terceiros |
 | PHPStan | **Sim**: Extensão que usa o tradutor real | **Extensão**: phpstan/phpstan-doctrine |
-| Migração entre os dois | **Sim**: Regra do Rector converte as entidades do Doctrine; funciona nas tabelas do Doctrine | **Não verificado** |
+| Migração entre os dois | **Sim**: O `eyrie-port` converte as entidades, as consultas, os repositórios e o `flush()`; funciona nas tabelas do Doctrine | **Não verificado** |
 | Uma interface para todas as exceções | **Sim**: `EyrieException` | **Não verificado** |
 | Estabilidade da API | **Sim**: 1.x: versionamento semântico desde a 1.0, depreciações antes das remoções | **Sim**: 3.x, versionamento semântico |
 | Licença | **Sim**: MPL-2.0 | **Sim**: MIT |

@@ -1,7 +1,7 @@
 ---
 title: Scrivere query
 description: Filtrare, ordinare, paginare, proiettare, raggruppare e bloccare righe con Eyrie.
-source_blob: 01e4b14731e4
+source_blob: f2ef157e84c5
 ---
 
 Una query inizia con `$db->from(Entity::class)` e concatena operatori. Ogni operatore restituisce una nuova query, e lascia invariata quella su cui è stato chiamato: una query può essere conservata e riutilizzata come base.
@@ -238,6 +238,24 @@ $totals = $db->from(Order::class)->groupBy(
 La closure del risultato mantiene il suo significato in PHP: dati gli stessi gruppi in memoria, restituisce gli stessi risultati.
 
 `groupBy()` lancia una `Eyrie\Exception\LogicException` quando `orderBy()`, `take()` o `skip()` vengono prima di esso (si applicano ai gruppi: chiamali dopo), o quando la query ha `distinct()`, `forUpdate()` o `forShare()`.
+
+### Più valori in una chiave
+
+La closure della chiave può restituire un array. La closure del risultato legge i suoi valori dalla chiave:
+
+```php
+$byStatusAndCountry = $db->from(Order::class)->groupBy(
+    fn(Order $o) => ['status' => $o->status, 'country' => $o->user->country?->code],
+    fn(array $key, array $orders) => [
+        'status' => $key['status'],
+        'country' => $key['country'],
+        'total' => array_sum(array_column($orders, 'amount')),
+    ],
+)->toList();
+// ... GROUP BY 1, 2 ORDER BY 1, 2
+```
+
+I nomi sono facoltativi: con `[$o->status, $o->amount]`, lo stato è `$key[0]`. Il risultato restituisce i valori uno per uno, e non l'intera `$key`.
 
 ### Filtrare e ordinare i gruppi
 

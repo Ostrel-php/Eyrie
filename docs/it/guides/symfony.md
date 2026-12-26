@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Usare Eyrie in un'applicazione Symfony, con il riscaldamento della cache, un comando di lint e un pannello del profiler.
-source_blob: c257e3a165fc
+source_blob: 92dc3575693b
 ---
 
 Eyrie include un bundle Symfony, per Symfony 8.2 e successivi.
@@ -152,7 +152,7 @@ public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'sl
 - Il commento qui sopra viene letto con la propria chiave primaria: nulla verifica che appartenga all'articolo. Confrontali nel controller quando è importante.
 - Un'entità la cui chiave primaria ha più colonne richiede un `mapping:`. Una relazione, come `shop` qui sopra, è data dalla chiave primaria della sua entità.
 - Un tuo resolver per un'entità viene prima quando la rotta ha solo un `id`: ha una priorità di 0 per impostazione predefinita, e quello di Eyrie -10. Quando la rotta nomina l'argomento, come `{post}` o `{slug:post}`, o con `#[MapEntity]`, Eyrie viene prima, a 110.
-- Le relazioni non vengono caricate. Interroga l'entità nel controller quando ha bisogno di [`include()`](relations.md#caricare-le-relazioni).
+- Le relazioni non vengono caricate, tranne quelle di `include:`, come `#[MapEntity(include: ['author', 'comments.author'])]`. Interroga l'entità nel controller quando serve una closure di [`include()`](relations.md#caricare-le-relazioni), per caricare una parte di una collezione.
 - `#[MapEntity(disabled: true)]` lascia l'argomento agli altri resolver. Una classe che non è un'entità di Eyrie viene sempre lasciata a loro, come un'entità ancora mappata da Doctrine.
 
 ## Valori univoci
