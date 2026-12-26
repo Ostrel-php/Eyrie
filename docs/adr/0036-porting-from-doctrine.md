@@ -124,7 +124,6 @@ return $this->db->from(Article::class)
 
 **What has no equivalent** is left as it was:
 
-- `GROUP BY` on several values, since `groupBy()` takes one key. When one of them is the primary key and the aggregates count a collection, the query becomes a `select()` with `count($a->comments)`.
 - An entity selected with computed values: `SELECT a, COUNT(c.id) AS n`. With `AS HIDDEN`, to sort by it, the query is converted.
 - Values, or an aggregate, for each row of a joined many-to-many collection.
 - `DATE_DIFF()`, `INSTANCE OF`, `ALL` and `ANY`, partial entities, `INDEX BY`.

@@ -62,7 +62,6 @@ final class Queries
             'no value' => ['SELECT a FROM Article a WHERE a.id = :id', 'the value of the parameter "id" is not found'],
             'unknown field' => ['SELECT a FROM Article a WHERE a.nothing = 1', 'Doctrine refuses the query'],
             'unknown function' => ['SELECT a FROM Article a WHERE YEAR(a.publishedAt) = 2026', 'Doctrine refuses the query'],
-            'several keys' => ['SELECT a.status, a.featured, COUNT(a.id) AS n FROM Article a GROUP BY a.status, a.featured', 'groupBy() takes one key'],
             'entity and value' => ['SELECT a, SIZE(a.comments) AS n FROM Article a', 'selected together'],
             'pattern' => ['SELECT a FROM Article a WHERE a.title LIKE :p', 'the pattern of a LIKE', ['p' => ['$pattern', $scalar]]],
             'wildcard' => ["SELECT a FROM Article a WHERE a.title LIKE 'a_b%'", 'the pattern of a LIKE'],

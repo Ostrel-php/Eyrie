@@ -444,9 +444,6 @@ final readonly class QueryTranslator
      */
     private function groups(Context $context, Statement $statement, AST\SelectStatement $select, array $visible, array $groups, ?string $method, ?Expr $offset, ?Expr $limit): Expr
     {
-        if (1 !== \count($groups)) {
-            throw new NotConvertible('GROUP BY on several values: groupBy() takes one key');
-        }
         if ([] !== $statement->collections()) {
             throw new NotConvertible('the groups count the rows of a joined collection');
         }
@@ -456,33 +453,33 @@ final readonly class QueryTranslator
                 $names[$item->fieldIdentificationVariable] = Expressions::unwrap($item->expression);
             }
         }
-        $group = Expressions::unwrap($groups[0]);
-        $group = \is_string($group) && isset($names[$group]) ? $names[$group] : $group;
-        if (\is_string($group)) {
-            throw new NotConvertible('the groups are entities');
-        }
-        // a relation is grouped by its identifier
-        $key = $statement->expressions->key($group);
-        $keyName = $context->variable($group instanceof AST\PathExpression && null !== $group->field ? lcfirst(str_replace('.', '', ucwords($group->field, '.'))) : 'key', 'key');
+        $keys = $this->keys($statement, $groups, $names, [$visible, $select->havingClause, $select->orderByClause]);
+        $isSeveral = 1 < \count($keys);
+        $first = (string) array_key_first($keys);
+        $keyName = $context->variable($isSeveral ? 'key' : $first, 'key');
         $rowsName = $context->variable('rows', 'rows');
-        $inGroup = $statement->expressions->knowing(static function (mixed $node) use ($statement, $group, $keyName, $rowsName, $names): ?Expr {
+        $inGroup = $statement->expressions->knowing(static function (mixed $node) use ($context, $statement, $keys, $isSeveral, $keyName, $rowsName, $names): ?Expr {
             $node = \is_string($node) && isset($names[$node]) ? $names[$node] : $node;
-            if (Expressions::isSame($node, $group) || ($node instanceof IdentityFunction && null === $node->fieldMapping && Expressions::isSame($node->pathExpression, $group))) {
-                return new Expr\Variable($keyName);
+            $name = array_find_key($keys, static fn (mixed $key) => Expressions::isSame($node, $key) || ($node instanceof IdentityFunction && null === $node->fieldMapping && Expressions::isSame($node->pathExpression, $key)));
+            if (null !== $name) {
+                return $isSeveral ? new Expr\ArrayDimFetch(new Expr\Variable($keyName), new String_($name)) : new Expr\Variable($keyName);
             }
             if (null !== $aggregate = Expressions::aggregate($node)) {
-                return self::ofRows($statement, $aggregate, $rowsName);
+                return self::ofRows($context, $statement, $aggregate, $rowsName);
             }
             if ($node instanceof AST\PathExpression) {
-                throw new NotConvertible("\"$node->identificationVariable.$node->field\" is selected, and is not the key of the group");
+                throw new NotConvertible("\"$node->identificationVariable.$node->field\" is selected, and is not a key of the group");
             }
 
             return null;
         });
         $result = new Expr\ArrowFunction(['params' => [
-            new Param(new Expr\Variable($keyName), type: $this->type($statement, $group)),
+            new Param(new Expr\Variable($keyName), type: $isSeveral ? new Identifier('array') : $this->type($statement, $keys[$first])),
             new Param(new Expr\Variable($rowsName), type: new Identifier('array')),
         ], 'expr' => $this->projection($inGroup, $visible, \in_array($method, ['getSingleScalarResult', 'getSingleColumnResult'], true))]);
+        // a relation is grouped by its identifier
+        $values = array_map($statement->expressions->key(...), $keys);
+        $key = $isSeveral ? self::list(array_map(static fn (string $name, Expr $value) => new ArrayItem($value, new String_($name)), array_keys($values), $values)) : $values[$first];
         $query = new Expr\MethodCall($statement->query(), 'groupBy', [$statement->closure($key), new Arg($result)]);
 
         $rowName = $context->variable('row', 'row');
@@ -522,8 +519,66 @@ final readonly class QueryTranslator
         return $this->run($context, self::limit($query, $offset, $limit), 'toIterable' === $method ? 'getResult' : $method, true, false, $limit);
     }
 
+    /**
+     * The values that make the key of the groups, by name. An entity is grouped by its identifier, which the other values
+     * read from it depend on: they are added, since the result closure only receives the key.
+     *
+     * @param list<mixed>          $groups
+     * @param array<string, mixed> $names  the values named in the SELECT
+     *
+     * @return non-empty-array<string, mixed>
+     */
+    private function keys(Statement $statement, array $groups, array $names, mixed $read): array
+    {
+        $nodes = $identified = [];
+        foreach ($groups as $group) {
+            $group = Expressions::unwrap($group);
+            $group = \is_string($group) && isset($names[$group]) ? $names[$group] : $group;
+            if (\is_string($group)) {
+                $entity = ($statement->aliases[$group] ?? throw new NotConvertible("\"$group\" is not found"))->entity;
+                $group = new AST\PathExpression(AST\PathExpression::TYPE_STATE_FIELD, $group, Expressions::identifier($entity));
+            }
+            if ($group instanceof AST\PathExpression && null !== $group->field && [$group->field] === $statement->aliases[$group->identificationVariable]->entity->getIdentifierFieldNames()) {
+                $identified[$group->identificationVariable] = true;
+            }
+            $nodes[] = $group;
+        }
+        foreach (self::paths($read) as $path) {
+            if (isset($identified[$path->identificationVariable]) && !array_any($nodes, static fn (mixed $node) => Expressions::isSame($node, $path))) {
+                $nodes[] = $path;
+            }
+        }
+        $keys = [];
+        foreach ($nodes as $node) {
+            $isPath = $node instanceof AST\PathExpression && null !== $node->field;
+            $name = array_find_key($names, static fn (mixed $named) => Expressions::isSame($named, $node)) ?? ($isPath ? lcfirst(str_replace('.', '', ucwords((string) $node->field, '.'))) : 'key');
+            if (isset($keys[$name]) && $isPath) {
+                $name = $node->identificationVariable.ucfirst($name);
+            }
+            for ($unique = $name, $i = 2; isset($keys[$unique]); ++$i) {
+                $unique = $name.$i;
+            }
+            $keys[$unique] = $node;
+        }
+
+        return [] === $keys ? throw new NotConvertible('GROUP BY without a value') : $keys;
+    }
+
+    /** @return list<AST\PathExpression> the properties read outside of the aggregates and of the subqueries */
+    private static function paths(mixed $node): array
+    {
+        if ($node instanceof AST\PathExpression) {
+            return [$node];
+        }
+        if ($node instanceof AST\Subselect || (!\is_array($node) && !$node instanceof AST\Node) || null !== Expressions::aggregate($node)) {
+            return [];
+        }
+
+        return array_merge(...array_map(self::paths(...), array_values((array) $node)));
+    }
+
     /** An aggregate, computed by PHP on the rows of a group. */
-    private static function ofRows(Statement $statement, AST\AggregateExpression $aggregate, string $rows): Expr
+    private static function ofRows(Context $context, Statement $statement, AST\AggregateExpression $aggregate, string $rows): Expr
     {
         $rows = new Expr\Variable($rows);
         $function = strtoupper($aggregate->functionName);
@@ -539,6 +594,10 @@ final readonly class QueryTranslator
         $values = null !== $column && !str_contains($column, '.')
             ? Expressions::call('array_column', $rows, new String_($column))
             : Expressions::call('array_map', Expressions::closure($statement->root->variable, $statement->root->entity, $statement->expressions->value($argument)), $rows);
+
+        if ('SUM' === $function && $isNullable) {
+            $context->note('the sum of a group without value is 0, and no longer null');
+        }
 
         return match ($function) {
             'SUM' => Expressions::call('array_sum', $values),
