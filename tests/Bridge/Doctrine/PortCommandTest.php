@@ -25,6 +25,10 @@ final class PortCommandTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
+        exec('git --version 2>&1', $lines, $code);
+        if (0 !== $code) {
+            self::markTestSkipped('The images of FrankenPHP have no Git');
+        }
         $vendor = \dirname(__DIR__, 3).'/vendor';
         self::$root = (string) realpath(sys_get_temp_dir()).'/eyrie-port-app-'.bin2hex(random_bytes(4));
         self::shell('cp -R '.escapeshellarg(self::APP).' '.escapeshellarg(self::$root));
@@ -101,12 +105,14 @@ final class PortCommandTest extends TestCase
             if (false !== getenv('UPDATE_PORT')) {
                 copy(self::$root."/src/$file.php", self::APP.'/converted/'.basename($file).'.txt');
             }
-            self::assertFileEquals(self::APP.'/converted/'.basename($file).'.txt', self::$root."/src/$file.php");
+            // some versions of Rector remove the empty line after the imports
+            $code = static fn (string $path) => preg_replace('/^(use .*;\n)\n+(?!use )/m', '$1', (string) file_get_contents($path));
+            self::assertSame($code(self::APP.'/converted/'.basename($file).'.txt'), $code(self::$root."/src/$file.php"));
         }
 
         // the report of the converted code is the same, from the program itself
-        exec('cd '.escapeshellarg(self::$root).' && '.escapeshellarg(\PHP_BINARY).' '.escapeshellarg(\dirname(__DIR__, 3).'/bin/eyrie-port').' report', $lines, $code);
-        self::assertSame(0, $code);
+        exec('cd '.escapeshellarg(self::$root).' && '.escapeshellarg(\PHP_BINARY).' -d display_errors=0 '.escapeshellarg(\dirname(__DIR__, 3).'/bin/eyrie-port').' report', $lines, $status);
+        self::assertSame(0, $status);
         self::assertStringContainsString(trim(implode("\n", $lines)), $printed);
     }
 
