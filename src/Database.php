@@ -297,7 +297,9 @@ final class Database
         $conditions = [];
         foreach ($this->conditions($class) as $condition) {
             [$artifact, $values] = $this->compile($condition, 'filter', $class, alias: $alias);
-            $conditions[] = [] === $artifact['joins'] && [] === ($artifact['entities'] ?? []) ? [$artifact['parts'], $values] : $this->ownCondition($condition, $class, $alias);
+            // the list of another query is a subquery too: see Dialect::exists()
+            $isPlain = [] === $artifact['joins'] && [] === ($artifact['entities'] ?? []) && !$artifact['queries'];
+            $conditions[] = $isPlain ? [$artifact['parts'], $values] : $this->ownCondition($condition, $class, $alias);
         }
 
         return $conditions;
@@ -349,7 +351,7 @@ final class Database
         if ($compiled[0]['queries']) {
             array_walk_recursive($compiled[1], function (mixed $value) use ($compiled): void {
                 if ($value instanceof self && $value !== $this) {
-                    $this->checkInner($value, $compiled[0]['entities'] ?? []);
+                    $this->checkInner($value, $compiled[0]['inner'] ?? []);
                 }
             });
         }
@@ -360,7 +362,7 @@ final class Database
     /**
      * A query inside a closure becomes a part of the SQL of the one around it, with the filters and the tenant of this one.
      *
-     * @param list<class-string> $entities
+     * @param list<class-string> $entities the ones that the inner queries read
      */
     private function checkInner(self $inner, array $entities): void
     {

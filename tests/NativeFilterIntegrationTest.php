@@ -108,6 +108,18 @@ final class NativeFilterIntegrationTest extends TestCase
         $this->database->from(Shop::class)->where(fn (Shop $s) => $this->database->from(Comment::class)->any(static fn (Comment $c) => 'news' === $c->article->slug))->count();
     }
 
+    public function testTheForeignKeyToAnotherTenantIsNotErased(): void
+    {
+        $other = $this->database->forTenant($this->b)->from(Article::class)->first() ?? self::fail();
+        $this->database->execute('UPDATE "native_comments" SET "about_id" = ? WHERE "body" = ? AND "shop_id" = ?', [$other->id, 'First', $this->a->id]);
+        $comment = $this->shopA->from(Comment::class)->where(static fn (Comment $c) => 'First' === $c->body)->include(static fn (Comment $c) => $c->about)->first() ?? self::fail();
+        self::assertNull($comment->about);
+
+        $comment->body = 'Edited';
+        $this->shopA->update($comment);
+        self::assertSame([[$other->id]], $this->database->fetchAll('SELECT "about_id" FROM "native_comments" WHERE "body" = ?', ['Edited']));
+    }
+
     public function testAnIncludedEntityOfAnotherTenantThrows(): void
     {
         $other = $this->database->forTenant($this->b)->from(Article::class)->first() ?? self::fail();
