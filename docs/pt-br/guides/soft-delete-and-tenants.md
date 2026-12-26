@@ -1,7 +1,7 @@
 ---
 title: Soft delete e tenants
 description: Oculte as linhas excluídas e restrinja cada tenant às suas próprias linhas, em todas as consultas e em todas as gravações.
-source_blob: b9773990202f
+source_blob: 61c028e1bae8
 ---
 
 Dois atributos de mapeamento ocultam linhas de todas as consultas de uma entidade e verificam as gravações dela:
@@ -97,7 +97,9 @@ $db->from(Invoice::class)
     ->delete();
 ```
 
-`upsert()` e `insertMissing()` recusam uma entidade com um `#[SoftDelete]`, com uma `Eyrie\Exception\LogicException`: uma linha excluída corresponderia à chave, e a entidade receberia uma linha que nenhuma consulta retorna. Use `insert()` e `update()`, ou `restore()`.
+`upsert()` **restaura** a linha excluída que tem a chave, pois a entidade informada não está excluída: uma importação traz de volta o que um usuário havia excluído. Uma entidade cuja data de exclusão está definida a grava. Com uma chave que deixa de fora as linhas excluídas, `#[Unique('sku', where: 'deleted_at IS NULL')]` no PostgreSQL e no SQLite, uma nova linha é inserida ao lado da excluída, e uma entidade excluída lança uma `Eyrie\Exception\LogicException`: cada chamada a inseriria de novo.
+
+`insertMissing()` não altera nenhuma linha existente: ele recusa uma entidade com um `#[SoftDelete]`, com uma `Eyrie\Exception\LogicException`, a menos que a sua chave deixe de fora as linhas excluídas.
 
 ## Tenants
 
@@ -143,7 +145,9 @@ A condição sobre o tenant é adicionada:
 - às consultas de outra entidade escritas em uma closure;
 - à cláusula `ON` dos joins de uma relação para uma entidade, também quando o caminho vem de `orderByPath()` ou `wherePath()`.
 
-Quando os dados são consistentes, uma linha relacionada tem o mesmo tenant, e a condição do join não muda nada. Um join feito dentro de uma subconsulta, como `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, não recebe a condição: a subconsulta tem a condição da sua própria entidade.
+Quando os dados são consistentes, uma linha relacionada tem o mesmo tenant, e a condição do join não muda nada. Desde a 1.1, um join feito dentro de uma subconsulta, como `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, também a recebe: uma consulta que lê ali uma entidade com um `#[Tenant]` precisa de `forTenant()` ou `allTenants()`, como qualquer outra.
+
+Quando os dados não são consistentes, uma relação para uma linha de outro tenant é lida como `null`. O `include()` de uma relação que não pode ser nula lança então uma `Eyrie\Exception\LogicException` que a cita: corrija a chave estrangeira, ou leia a linha com `allTenants()`.
 
 ### Escrita
 
@@ -165,6 +169,8 @@ $db->insert($invoice);          // $invoice->tenant is now $customer
 
 Com `allTenants()`, as gravações não são verificadas: as entidades fornecem seu próprio tenant.
 
+Uma relação que pode ser nula para uma linha de outro tenant é lida como `null` por `include()`, e `update()` mantém a sua chave estrangeira. Use `track()` para atualizar um `clone` da entidade, ou uma recuperada de uma sessão: veja [Atualizando a cópia de uma entidade com uma relação oculta](queries.md#atualizando-a-cópia-de-uma-entidade-com-uma-relação-oculta).
+
 ### Esquema
 
 Uma migração gerada (`eyrie:migrations:generate`) cria um índice na coluna do tenant e, depois, na coluna da data de exclusão, que toda consulta da entidade lê: `(tenant_id, deleted_at)`, ou uma delas quando a entidade tem um único atributo. Ele também atende a uma chave estrangeira para o tenant, e não é criado quando um índice já começa com essas colunas. Veja [Migrações](migrations.md).
@@ -173,7 +179,7 @@ Um `#[Unique]` de uma entidade com um `#[Tenant]` deveria conter a coluna do ten
 
 ## O que não é filtrado
 
-O SQL bruto (`fetchAll()`, `iterate()`, `execute()`), `call()` e `reference()` não são filtrados: o Eyrie não altera o SQL escrito à mão, e `reference()` não lê nenhuma linha.
+O SQL puro (`fetchAll()`, `iterate()`, `execute()`), `call()` e `reference()` não são filtrados: o Eyrie não altera o SQL escrito à mão, e `reference()` não lê nenhuma linha. As linhas de [`fromSql()`](queries.md#entidades-a-partir-de-sql-puro) são filtradas, não as tabelas que o seu SQL lê.
 
 No PostgreSQL, a [row-level security][rls] verifica uma condição no próprio banco de dados, também para o SQL bruto e os outros clientes. Por exemplo, com o tenant armazenado em uma configuração da transação:
 

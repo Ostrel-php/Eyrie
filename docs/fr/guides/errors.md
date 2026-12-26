@@ -1,7 +1,7 @@
 ---
 title: Erreurs et dépannage
 description: Chaque exception levée par Eyrie, quand elle est levée et que faire, et les solutions aux problèmes fréquents.
-source_blob: bacb4b461172
+source_blob: d91d724ac453
 ---
 
 Eyrie échoue tôt et clairement : une closure qui ne peut pas être traduite, un mapping incorrect ou une mauvaise utilisation lève une exception dont le message nomme la classe, la propriété ou la ligne en cause. Rien n'est évalué en PHP à votre insu à la place, et rien n'est chargé dans votre dos.
@@ -42,7 +42,7 @@ Toutes les classes sont dans le namespace `Eyrie\Exception`.
 | `TransactionCancelledException` | `\PDOException` | MySQL ou MariaDB a annulé toute la transaction après un deadlock : levée par l'instruction qui l'a subi, avec le SQLSTATE `40001`, et par toute instruction envoyée après elle dans la même transaction. | Exécutez de nouveau toute la transaction depuis son début. Voir [Deadlocks](writes.md#deadlocks-sur-mysql-et-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | Le curseur donné à `Query::page()` est malformé, ou a été construit pour une requête avec un autre tri : `The cursor is invalid, or was built for another sort.` | Le curseur vient généralement d'une URL : répondez par une erreur HTTP 400, ou repartez de la première page. |
 | `MigrationException` | `\RuntimeException` | Une migration ne peut pas être générée ou exécutée : une migration modifiée après avoir été exécutée, une migration pas encore exécutée lors de la comparaison, une instruction qui échoue, une migration ne contenant que des commentaires, aucune entité trouvée. | Lisez le message : il nomme la migration et la solution. Voir [Migrations](migrations.md). |
-| `LogicException` | `\LogicException` | Une mauvaise utilisation d'Eyrie, à corriger dans le code : une requête sans son tenant, `forUpdate()` en dehors d'une transaction, la lecture d'une référence, une relation inconnue, `upsert()` sur une entité portant un `#[Version]`, une fonctionnalité que la base de données n'a pas. | Corrigez le code : le message indique ce qui est attendu. |
+| `LogicException` | `\LogicException` | Une mauvaise utilisation d'Eyrie, à corriger dans le code : une requête sans son tenant, `forUpdate()` hors d'une transaction, la lecture d'une référence, une relation inconnue, l'`include()` d'une relation qui ne peut pas être nulle dont la ligne appartient à un autre tenant, une requête dans une closure sur une autre copie de la base de données, `upsert()` sur une entité portant un `#[Version]`, une fonctionnalité que la base de données n'a pas. | Corrigez le code : le message dit ce qui est attendu. |
 | `InvalidArgumentException` | `\InvalidArgumentException` | Une valeur qu'Eyrie n'accepte pas : un driver non pris en charge, un paramètre de SQL brut qui n'est pas un scalaire, des entités de classes différentes dans un même `upsert()`, une cible de la mauvaise classe dans `link()`, un nom de procédure invalide, une taille de page inférieure à 1. | Corrigez la valeur donnée : le message la nomme. |
 | `RuntimeException` | `\RuntimeException` | Une erreur de l'environnement, comme un répertoire de cache dans lequel on ne peut pas écrire. | Corrigez l'environnement, comme les permissions du répertoire de cache. |
 
@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 ```
 
 Une `Eyrie\Exception\LogicException`. L'entité a été donnée à `update()`, à `delete()` ou comme relation avant d'avoir été insérée. Insérez-la d'abord, ou dans le même appel à `insert()` que les entités qui y font référence.
+
+### Une clé étrangère est devenue NULL après update()
+
+Aucune erreur n'est levée. L'entité a été lue avec `include()` depuis une base de données dont un [filtre](queries.md#filtres-pour-toutes-les-requêtes) ou un [tenant](soft-delete-and-tenants.md#tenants) masque l'entité liée : sa propriété vaut donc `null`. Puis une **copie** en a été mise à jour : un `clone`, ou une entité reprise d'une session, d'un cache ou d'une file d'attente. Eyrie ne protège que la clé étrangère de l'objet retourné par la requête.
+
+Écrivez la copie avec [`$db->track($copy)`](queries.md#modifier-la-copie-dune-entité-dont-une-relation-est-masquée), qui n'écrit que les colonnes modifiées.
 
 ### Requêtes qui ne correspondent pas au code après un déploiement
 

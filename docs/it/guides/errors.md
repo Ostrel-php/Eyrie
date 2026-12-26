@@ -1,7 +1,7 @@
 ---
 title: Errori e risoluzione dei problemi
 description: Ogni eccezione che Eyrie lancia, quando viene lanciata e cosa fare, e le soluzioni ai problemi frequenti.
-source_blob: bacb4b461172
+source_blob: d91d724ac453
 ---
 
 Eyrie fallisce presto e in modo evidente: una closure che non può essere tradotta, un mapping errato o un uso scorretto lancia un'eccezione con un messaggio che nomina la classe, la proprietà o la riga responsabile. Nulla viene valutato di nascosto in PHP al suo posto, e nulla viene caricato a tua insaputa.
@@ -42,7 +42,7 @@ Tutte le classi si trovano nel namespace `Eyrie\Exception`.
 | `TransactionCancelledException` | `\PDOException` | MySQL o MariaDB ha annullato l'intera transazione dopo un deadlock: lanciata dall'istruzione che lo ha subito, con lo SQLSTATE `40001`, e da ogni istruzione inviata dopo di essa nella stessa transazione. | Esegui di nuovo l'intera transazione dal suo inizio. Vedi [Deadlock](writes.md#deadlock-su-mysql-e-mariadb). |
 | `InvalidCursorException` | `\InvalidArgumentException` | Il cursore fornito a `Query::page()` è malformato, o è stato costruito per una query con un altro ordinamento: `The cursor is invalid, or was built for another sort.` | Il cursore proviene di solito da un URL: rispondi con un HTTP 400, o ricomincia dalla prima pagina. |
 | `MigrationException` | `\RuntimeException` | Una migrazione non può essere generata o eseguita: una migrazione modificata dopo essere stata eseguita, una migrazione non ancora eseguita durante il confronto, un'istruzione fallita, una migrazione con soli commenti, nessuna entità trovata. | Leggi il messaggio: nomina la migrazione e la soluzione. Vedi [Migrazioni](migrations.md). |
-| `LogicException` | `\LogicException` | Un uso scorretto di Eyrie, da correggere nel codice: una query senza il suo tenant, `forUpdate()` al di fuori di una transazione, la lettura di un riferimento, una relazione sconosciuta, `upsert()` su un'entità con `#[Version]`, una funzionalità che il database non ha. | Correggi il codice: il messaggio dice cosa è atteso. |
+| `LogicException` | `\LogicException` | Un uso scorretto di Eyrie, da correggere nel codice: una query senza il suo tenant, `forUpdate()` fuori da una transazione, la lettura di un riferimento, una relazione sconosciuta, l'`include()` di una relazione che non può essere nulla la cui riga appartiene a un altro tenant, una query dentro una closure su un'altra copia del database, `upsert()` su un'entità con `#[Version]`, una funzionalità che il database non ha. | Correggi il codice: il messaggio dice che cosa ci si aspetta. |
 | `InvalidArgumentException` | `\InvalidArgumentException` | Un valore che Eyrie non accetta: un driver non supportato, un parametro di SQL grezzo che non è uno scalare, entità di classi diverse in un solo `upsert()`, una destinazione della classe sbagliata in `link()`, un nome di procedura non valido, una dimensione di pagina inferiore a 1. | Correggi il valore fornito: il messaggio lo nomina. |
 | `RuntimeException` | `\RuntimeException` | Un errore dell'ambiente, come una directory di cache in cui non si può scrivere. | Correggi l'ambiente, come i permessi della directory di cache. |
 
@@ -125,6 +125,12 @@ App\Entity\User has no primary key value: insert it first
 ```
 
 Una `Eyrie\Exception\LogicException`. L'entità è stata fornita a `update()`, `delete()` o come relazione prima di essere inserita. Inseriscila prima, o nella stessa chiamata `insert()` delle entità che vi fanno riferimento.
+
+### Una chiave esterna è diventata NULL dopo update()
+
+Non viene lanciato alcun errore. L'entità è stata letta con `include()` da un database con un [filtro](queries.md#filtri-per-ogni-query) o un [tenant](soft-delete-and-tenants.md#tenant) che nasconde l'entità correlata, quindi la sua proprietà è `null`. Poi ne è stata aggiornata una **copia**: un `clone`, o un'entità ripresa da una sessione, una cache o una coda. Eyrie protegge solo la chiave esterna dell'oggetto restituito dalla query.
+
+Scrivi la copia con [`$db->track($copy)`](queries.md#aggiornare-la-copia-di-unentità-con-una-relazione-nascosta), che scrive solo le colonne modificate.
 
 ### Query che non corrispondono al codice dopo un deploy
 

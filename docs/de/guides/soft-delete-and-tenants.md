@@ -1,7 +1,7 @@
 ---
 title: Soft Delete und Mandanten
 description: Gelöschte Zeilen ausblenden und jeden Mandanten auf seine eigenen Zeilen beschränken, in jeder Abfrage und jedem Schreibvorgang.
-source_blob: b9773990202f
+source_blob: 61c028e1bae8
 ---
 
 Zwei Mapping-Attribute blenden Zeilen aus jeder Abfrage einer Entität aus und prüfen ihre Schreibvorgänge:
@@ -97,7 +97,9 @@ $db->from(Invoice::class)
     ->delete();
 ```
 
-`upsert()` und `insertMissing()` lehnen eine Entität mit einem `#[SoftDelete]` mit einer `Eyrie\Exception\LogicException` ab: Eine gelöschte Zeile würde zum Schlüssel passen, und die Entität würde eine Zeile erhalten, die keine Abfrage zurückgibt. Verwende `insert()` und `update()` oder `restore()`.
+`upsert()` **stellt** die gelöschte Zeile mit dem Schlüssel **wieder her**, da die übergebene Entität nicht gelöscht ist: Ein Import bringt zurück, was ein Benutzer gelöscht hatte. Eine Entität, deren Löschdatum gesetzt ist, schreibt es. Mit einem Schlüssel, der die gelöschten Zeilen auslässt, `#[Unique('sku', where: 'deleted_at IS NULL')]` unter PostgreSQL und SQLite, wird eine neue Zeile neben der gelöschten eingefügt, und eine gelöschte Entität wirft eine `Eyrie\Exception\LogicException`: Jeder Aufruf würde sie erneut einfügen.
+
+`insertMissing()` ändert keine bestehende Zeile: Es lehnt eine Entität mit einem `#[SoftDelete]` mit einer `Eyrie\Exception\LogicException` ab, es sei denn, ihr Schlüssel lässt die gelöschten Zeilen aus.
 
 ## Mandanten
 
@@ -143,7 +145,9 @@ Die Bedingung auf den Mandanten wird hinzugefügt zu:
 - den in einer Closure geschriebenen Abfragen einer anderen Entität;
 - der `ON`-Klausel der Joins einer Relation zu einer Entität, auch wenn der Pfad aus `orderByPath()` oder `wherePath()` stammt.
 
-Wenn die Daten konsistent sind, hat eine verknüpfte Zeile denselben Mandanten, und die Join-Bedingung ändert nichts. Ein innerhalb einer Unterabfrage gebildeter Join, etwa `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, erhält die Bedingung nicht: Die Unterabfrage hat die Bedingung ihrer eigenen Entität.
+Wenn die Daten konsistent sind, hat eine verknüpfte Zeile denselben Mandanten, und die Join-Bedingung ändert nichts. Seit 1.1 erhält sie auch ein innerhalb einer Unterabfrage gebildeter Join, etwa `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`: Eine Abfrage, die dort eine Entität mit einem `#[Tenant]` liest, braucht `forTenant()` oder `allTenants()`, wie jede andere.
+
+Wenn die Daten nicht konsistent sind, wird eine Relation zu einer Zeile eines anderen Mandanten als `null` gelesen. `include()` einer Relation, die nicht null sein kann, wirft dann eine `Eyrie\Exception\LogicException`, die sie nennt: Korrigiere den Fremdschlüssel oder lies die Zeile mit `allTenants()`.
 
 ### Schreiben
 
@@ -165,6 +169,8 @@ $db->insert($invoice);          // $invoice->tenant is now $customer
 
 Mit `allTenants()` werden die Schreibvorgänge nicht geprüft: Die Entitäten geben ihren eigenen Mandanten an.
 
+Eine Relation, die null sein kann, zu einer Zeile eines anderen Mandanten wird von `include()` als `null` gelesen, und `update()` behält ihren Fremdschlüssel. Verwende `track()`, um einen `clone` der Entität oder eine aus einer Session zurückgeholte zu aktualisieren: siehe [Eine Kopie einer Entität mit einer verborgenen Relation aktualisieren](queries.md#eine-kopie-einer-entität-mit-einer-verborgenen-relation-aktualisieren).
+
 ### Schema
 
 Eine generierte Migration (`eyrie:migrations:generate`) erstellt einen Index auf die Mandantenspalte, gefolgt von der Spalte des Löschdatums, den jede Abfrage der Entität liest: `(tenant_id, deleted_at)` oder eine davon, wenn die Entität nur ein Attribut hat. Er dient auch einem Fremdschlüssel zum Mandanten und wird nicht erstellt, wenn bereits ein Index mit diesen Spalten beginnt. Siehe [Migrationen](migrations.md).
@@ -173,7 +179,7 @@ Ein `#[Unique]` einer Entität mit einem `#[Tenant]` sollte die Mandantenspalte 
 
 ## Was nicht gefiltert wird
 
-Rohes SQL (`fetchAll()`, `iterate()`, `execute()`), `call()` und `reference()` werden nicht gefiltert: Eyrie ändert das von Hand geschriebene SQL nicht, und `reference()` liest keine Zeile.
+Rohes SQL (`fetchAll()`, `iterate()`, `execute()`), `call()` und `reference()` werden nicht gefiltert: Eyrie verändert von Hand geschriebenes SQL nicht, und `reference()` liest keine Zeile. Die Zeilen von [`fromSql()`](queries.md#entitäten-aus-rohem-sql) werden gefiltert, nicht die Tabellen, die sein SQL liest.
 
 Unter PostgreSQL prüft die [Row-Level Security][rls] eine Bedingung in der Datenbank selbst, auch für rohes SQL und die anderen Clients. Zum Beispiel mit dem Mandanten in einer Einstellung der Transaktion:
 

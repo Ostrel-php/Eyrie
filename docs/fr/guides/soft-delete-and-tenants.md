@@ -1,7 +1,7 @@
 ---
 title: Soft delete et tenants
 description: Masquer les lignes supprimées et limiter chaque tenant à ses propres lignes, dans chaque requête et chaque écriture.
-source_blob: b9773990202f
+source_blob: 61c028e1bae8
 ---
 
 Deux attributs de mapping masquent des lignes dans chaque requête d'une entité et vérifient ses écritures :
@@ -97,7 +97,9 @@ $db->from(Invoice::class)
     ->delete();
 ```
 
-`upsert()` et `insertMissing()` refusent une entité portant un `#[SoftDelete]`, avec une `Eyrie\Exception\LogicException` : une ligne supprimée correspondrait à la clé, et l'entité recevrait une ligne qu'aucune requête ne retourne. Utilisez `insert()` et `update()`, ou `restore()`.
+`upsert()` **restaure** la ligne supprimée qui a la clé, puisque l'entité donnée n'est pas supprimée : un import fait revenir ce qu'un utilisateur avait supprimé. Une entité dont la date de suppression est définie l'écrit. Avec une clé qui écarte les lignes supprimées, `#[Unique('sku', where: 'deleted_at IS NULL')]` sur PostgreSQL et SQLite, une nouvelle ligne est insérée à côté de la ligne supprimée, et une entité supprimée lève une `Eyrie\Exception\LogicException` : chaque appel l'insérerait de nouveau.
+
+`insertMissing()` ne modifie aucune ligne existante : il refuse une entité portant un `#[SoftDelete]`, avec une `Eyrie\Exception\LogicException`, sauf si sa clé écarte les lignes supprimées.
 
 ## Tenants
 
@@ -143,7 +145,9 @@ La condition sur le tenant est ajoutée :
 - aux requêtes d'une autre entité écrites dans une closure ;
 - à la clause `ON` des jointures d'une relation vers une entité, y compris lorsque le chemin vient de `orderByPath()` ou `wherePath()`.
 
-Lorsque les données sont cohérentes, une ligne liée a le même tenant, et la condition de jointure ne change rien. Une jointure faite à l'intérieur d'une sous-requête, comme `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, ne reçoit pas la condition : la sous-requête a la condition de sa propre entité.
+Lorsque les données sont cohérentes, une ligne liée a le même tenant, et la condition de jointure ne change rien. Depuis la 1.1, une jointure faite à l'intérieur d'une sous-requête, comme `array_any($c->invoices, fn(Invoice $i) => $i->author->name === $name)`, la reçoit aussi : une requête qui y lit une entité portant un `#[Tenant]` a besoin de `forTenant()` ou `allTenants()`, comme toute autre.
+
+Lorsque les données ne sont pas cohérentes, une relation vers une ligne d'un autre tenant est lue comme `null`. L'`include()` d'une relation qui ne peut pas être nulle lève alors une `Eyrie\Exception\LogicException` qui la nomme : corrigez la clé étrangère, ou lisez la ligne avec `allTenants()`.
 
 ### Écriture
 
@@ -165,6 +169,8 @@ $db->insert($invoice);          // $invoice->tenant vaut maintenant $customer
 
 Avec `allTenants()`, les écritures ne sont pas vérifiées : les entités donnent leur propre tenant.
 
+Une relation qui peut être nulle vers une ligne d'un autre tenant est lue comme `null` par `include()`, et `update()` garde sa clé étrangère. Utilisez `track()` pour modifier un `clone` de l'entité, ou une entité reprise d'une session : voir [Modifier la copie d'une entité dont une relation est masquée](queries.md#modifier-la-copie-dune-entité-dont-une-relation-est-masquée).
+
 ### Schéma
 
 Une migration générée (`eyrie:migrations:generate`) crée un index sur la colonne du tenant, puis la colonne de la date de suppression, que chaque requête de l'entité lit : `(tenant_id, deleted_at)`, ou l'une des deux lorsque l'entité n'a qu'un seul attribut. Il sert aussi une clé étrangère vers le tenant, et il n'est pas créé lorsqu'un index commence déjà par ces colonnes. Voir [Migrations](migrations.md).
@@ -173,7 +179,7 @@ Un `#[Unique]` d'une entité portant un `#[Tenant]` devrait contenir la colonne 
 
 ## Ce qui n'est pas filtré
 
-Le SQL brut (`fetchAll()`, `iterate()`, `execute()`), `call()` et `reference()` ne sont pas filtrés : Eyrie ne modifie pas le SQL écrit à la main, et `reference()` ne lit aucune ligne.
+Le SQL brut (`fetchAll()`, `iterate()`, `execute()`), `call()` et `reference()` ne sont pas filtrés : Eyrie ne modifie pas le SQL écrit à la main, et `reference()` ne lit aucune ligne. Les lignes de [`fromSql()`](queries.md#des-entités-depuis-du-sql-brut) sont filtrées, pas les tables que lit son SQL.
 
 Sur PostgreSQL, la [row-level security][rls] vérifie une condition dans la base de données elle-même, y compris pour le SQL brut et les autres clients. Par exemple, avec le tenant stocké dans un réglage de la transaction :
 

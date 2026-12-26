@@ -1,7 +1,7 @@
 ---
 title: Migrar desde Doctrine
 description: "Convierte las entidades de Doctrine en las de Eyrie con Rector, sobre las mismas tablas."
-source_blob: 55ba13ffee5b
+source_blob: 50101a44d7a6
 ---
 
 Para comparar los dos ORM antes de elegir, lee [Eyrie frente a Doctrine](eyrie-vs-doctrine.md).
@@ -57,7 +57,7 @@ Mantén `doctrine/orm` instalado mientras se ejecuta, y convierte al mismo tiemp
 - **Columnas:** conservan sus nombres y sus tipos. Una columna sin `name` explícito recibe el nombre que le da Doctrine con su [estrategia de nombres][naming] `underscore`, que define la receta Symfony de Doctrine: `createdAt` se almacena en `created_at`, y la clase `BlogPost` en la tabla `blog_post`. Eyrie también nombra por defecto las columnas y las tablas en snake case, así que estos nombres no necesitan ningún atributo. Se conserva un `name` indicado en `ORM\Column` o `ORM\Table`.
 - **Visibilidad:** una closure lee las propiedades, así que `private` se convierte en `public private(set)`. Solo la clase puede seguir escribiéndolas.
 - **Null:** el tipo sigue a la columna. Una propiedad obligatoria que empezaba en `null` queda ahora sin inicializar hasta que tiene un valor.
-- **Colecciones:** se convierten en arrays, también en el constructor.
+- **Colecciones:** se convierten en arrays, también en el constructor. `#[ORM\OrderBy]` e `indexBy` se convierten en los argumentos [`orderBy:` e `indexBy:`](relations.md#colecciones-ordenadas-e-indexadas) de la relación.
 - **Otras propiedades:** Eyrie mapea cada propiedad. Las que Doctrine ignoraba tienen `#[NotMapped]`.
 
 ## Lo que queda por hacer
@@ -69,7 +69,7 @@ Lo que no tiene equivalente conserva su atributo de Doctrine, con los argumentos
 | `cascade: ['persist']` | pasa todas las entidades a [`insert()`](writes.md), que las ordena |
 | `cascade: ['remove']`, `orphanRemoval`, `onDelete` | las claves foráneas de la base de datos conservan su `ON DELETE`; si no, elimina las entidades tú mismo |
 | `fetch` | [`include()`](relations.md#cargar-relaciones), en cada consulta |
-| `#[OrderBy]` | una colección se ordena por clave primaria: ordena el array, o escribe una consulta |
+| `#[OrderBy]` por una asociación, `indexBy` por una asociación o una columna que puede ser nula | la colección se ordena por clave primaria: ordena el array, o escribe una consulta |
 | `repositoryClass` | una clase tuya, que recibe el `Database` |
 | `#[PrePersist]` y los demás callbacks | el constructor, o un [trigger](database.md) |
 | un generador de identificadores | `Uuid::v7()` en el constructor |

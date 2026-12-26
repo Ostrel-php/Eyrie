@@ -1,7 +1,7 @@
 ---
 title: Upgrade
-description: "Was nach jedem Update von Eyrie zu tun ist und welche Änderungen beim Upgrade von 0.12 zu prüfen sind."
-source_blob: 2f1c47c10fa1
+description: "Was nach jedem Update von Eyrie zu tun ist, und die Änderungen, die beim Umstieg von 0.12 oder 1.0 zu prüfen sind."
+source_blob: eb364e2833b5
 ---
 
 Diese Seite beschreibt, was nach einem Update von Eyrie zu tun ist, und listet die Änderungen auf, die eine Anpassung deines Codes erfordern können. Das [Changelog][changelog] listet jede Änderung jeder Version auf.
@@ -20,9 +20,20 @@ Diese Seite beschreibt, was nach einem Update von Eyrie zu tun ist, und listet d
 Die öffentliche API ist das, was die Dokumentation beschreibt, aufgelistet in [ADR 0014][adr-0014]. Die mit `@internal` markierten Klassen und Methoden gehören nicht dazu, ebenso wenig das generierte SQL, der Inhalt des Cache-Verzeichnisses, das Profiler-Panel und die Fehlermeldungen.
 
 - **Vor 1.0** konnte eine Minor-Version die öffentliche API brechen. Jeder Bruch wird im Changelog unter „Changed“ oder „Removed“ aufgeführt.
-- **Ab 1.0** bricht eine Minor- oder Patch-Version nichts. Eine Funktion wird mindestens eine Minor-Version lang als veraltet markiert, bevor sie in einer Major-Version entfernt wird, und jede Major-Version wird von einer Datei `UPGRADE-x.0.md` begleitet.
+- **Ab 1.0** bricht eine Minor- oder Patch-Version nichts, abgesehen von einer Abfrage, die einen Mandanten oder einen Filter stillschweigend ignorierte: Sie kann nun stattdessen eine Exception werfen. Eine Funktion ist mindestens eine Minor-Version lang veraltet, bevor sie in einer Major-Version entfernt wird, und jede Major-Version kommt mit einer Datei `UPGRADE-x.0.md`.
 
 Fordere `ostrel-php/eyrie:^1.0` an: Composer akzeptiert dann jede 1.x-Version, ohne Bruch.
+
+## Von 1.0 auf 1.1
+
+Zwei Abfragen liefen in 1.0, obwohl sie einen Mandanten oder einen Filter ignorierten. Sie werfen nun eine `Eyrie\Exception\LogicException`:
+
+- **Eine Entität mit einem `#[Tenant]`, die über einen Join innerhalb einer Unterabfrage gelesen wird,** etwa `array_any($p->comments, fn(Comment $c) => $c->author->name === $name)`, auf einer Datenbank ohne Mandanten: Sie las die Zeilen aller Mandanten. Verwende die Kopie von `forTenant()`, oder `allTenants()`, wenn du genau das willst.
+- **Eine Abfrage innerhalb einer Closure, die mit einer anderen Kopie der Datenbank beginnt,** mit einem Filter oder einem Mandanten, den die umgebende Abfrage nicht hat: Sie wurden nicht angewendet. Beginne beide Abfragen mit derselben Kopie.
+
+In Symfony wird ein mit einer Entität typisiertes Controller-Argument nun von Eyrie aufgelöst. Ein eigener Resolver kommt weiterhin zuerst, wenn die Route eine `id` hat. Wenn die Route das Argument nennt, etwa `/posts/{post}`, gib deinem eine Priorität über 110 oder setze `#[MapEntity(disabled: true)]` auf das Argument: siehe [Entitäten in Controllern](symfony.md#entitäten-in-controllern).
+
+Das von `Query::count()` erzeugte SQL sortiert nicht mehr, und eine Abfrage, die wegen eines Filters auf einer anderen Entität eine Exception warf, läuft nun: siehe [Filter für jede Abfrage](queries.md#filter-für-jede-abfrage).
 
 ## Von 0.12 zu 1.0
 

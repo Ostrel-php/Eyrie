@@ -1,7 +1,7 @@
 ---
 title: Actualizar
-description: "Qué hacer después de cada actualización de Eyrie, y los cambios que hay que comprobar al actualizar desde la 0.12."
-source_blob: 2f1c47c10fa1
+description: "Qué hacer después de cada actualización de Eyrie, y los cambios que revisar al actualizar desde la 0.12 o la 1.0."
+source_blob: eb364e2833b5
 ---
 
 Esta página indica qué hacer después de actualizar Eyrie, y enumera los cambios que pueden requerir un cambio en tu código. El [registro de cambios][changelog] enumera cada cambio de cada versión.
@@ -20,9 +20,20 @@ Esta página indica qué hacer después de actualizar Eyrie, y enumera los cambi
 La API pública es la que describe la documentación, enumerada en el [ADR 0014][adr-0014]. Las clases y los métodos marcados `@internal` no forman parte de ella, ni el SQL generado, el contenido del directorio de caché, el panel del profiler y los mensajes de error.
 
 - **Antes de la 1.0,** una versión menor podía romper la API pública. Cada ruptura se enumera en el registro de cambios en "Changed" o "Removed".
-- **A partir de la 1.0,** una versión menor o de parche no rompe nada. Una funcionalidad se marca como obsoleta durante al menos una versión menor antes de eliminarse en una versión mayor, y cada versión mayor viene con un archivo `UPGRADE-x.0.md`.
+- **Desde la 1.0,** una versión menor o de corrección no rompe nada, salvo una consulta que ignoraba un tenant o un filtro sin avisar: ahora puede lanzar una excepción. Una función queda obsoleta durante al menos una versión menor antes de eliminarse en una versión mayor, y cada versión mayor viene con un archivo `UPGRADE-x.0.md`.
 
 Exige `ostrel-php/eyrie:^1.0`: Composer acepta entonces todas las versiones 1.x, sin ruptura.
+
+## De la 1.0 a la 1.1
+
+Dos consultas funcionaban en la 1.0 aunque ignoraban un tenant o un filtro. Ahora lanzan una `Eyrie\Exception\LogicException`:
+
+- **Una entidad con un `#[Tenant]` leída por un join dentro de una subconsulta,** como `array_any($p->comments, fn(Comment $c) => $c->author->name === $name)`, en una base de datos sin tenant: leía las filas de todos los tenants. Usa la copia de `forTenant()`, o `allTenants()` cuando es lo que quieres.
+- **Una consulta dentro de una closure que parte de otra copia de la base de datos,** con un filtro o un tenant que la consulta que la rodea no tiene: no se aplicaban. Parte de la misma copia en las dos consultas.
+
+En Symfony, un argumento de controlador tipado con una entidad lo resuelve ahora Eyrie. Tu propio resolver sigue yendo primero cuando la ruta tiene un `id`. Cuando la ruta nombra el argumento, como `/posts/{post}`, da al tuyo una prioridad superior a 110, o pon `#[MapEntity(disabled: true)]` en el argumento: consulta [Entidades en los controladores](symfony.md#entidades-en-los-controladores).
+
+El SQL generado por `Query::count()` ya no ordena, y una consulta que lanzaba una excepción por un filtro sobre otra entidad ahora se ejecuta: consulta [Filtros para todas las consultas](queries.md#filtros-para-todas-las-consultas).
 
 ## De la 0.12 a la 1.0
 

@@ -1,7 +1,7 @@
 ---
 title: Relaciones
 description: Mapea relaciones entre entidades, navégalas en las consultas y cárgalas.
-source_blob: 2d6e11aea9ed
+source_blob: f653966c217a
 ---
 
 Eyrie mapea relaciones many-to-one, one-to-many, one-to-one y many-to-many. Las consultas las navegan con PHP simple, e `include()` las carga.
@@ -188,7 +188,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Una colección se carga con una segunda consulta, `WHERE user_id = ANY(?)` en PostgreSQL y `WHERE user_id IN (...)` en las demás bases de datos, ordenada por clave primaria, sea cual sea el número de usuarios. Una relación many-to-one que falta es `null`.
+Una colección se carga con una segunda consulta, `WHERE user_id = ANY(?)` en PostgreSQL y `WHERE user_id IN (...)` en las demás bases de datos, sea cual sea el número de usuarios. Se ordena por clave primaria, salvo que tenga un [orden](#colecciones-ordenadas-e-indexadas). Una relación many-to-one que falta es `null`.
 
 `include()` se ignora con `select()`, que solo lee las columnas que necesita.
 
@@ -206,6 +206,42 @@ Para cargar una parte de una colección, fíltrala con `array_filter()`. La cond
 ```php
 $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
 ```
+
+## Colecciones ordenadas e indexadas
+
+`orderBy:` da el orden de una colección, e `indexBy:` sus claves, en `#[ReferencedBy]` y `#[LinkedBy]`:
+
+```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'products')]
+final class Product
+{
+    public int $id;
+
+    /** @var list<Picture> */
+    #[ReferencedBy(Picture::class, 'product', orderBy: ['position' => \SortDirection::Ascending])]
+    public array $pictures;
+
+    /** @var array<string, Translation> por locale */
+    #[ReferencedBy(Translation::class, 'product', indexBy: 'locale')]
+    public array $translations;
+
+    /** @var array<string, Category> por nombre */
+    #[LinkedBy(Category::class, table: 'product_categories', orderBy: ['name' => \SortDirection::Ascending], indexBy: 'name')]
+    public array $categories;
+}
+
+$product = $db->from(Product::class)->include(fn(Product $p) => [$p->pictures, $p->translations])->first();
+$product->translations['fr']->title;
+```
+
+- **`orderBy`:** propiedades de la entidad de la colección, cada una con un `\SortDirection`, el enum de PHP 8.6 (disponible en PHP 8.4 y 8.5 mediante `symfony/polyfill-php86`). Una propiedad de un objeto de valor se nombra por su ruta, como `'price.amount'`. Le sigue la clave primaria, para que dos cargas den el mismo orden. Los valores `null` van al final en orden ascendente, como en [`orderBy()`](queries.md#ordenar).
+- **`indexBy`:** una propiedad de la entidad de la colección, o la ruta de una dentro de un objeto de valor: un `int`, un `string` o un enum con valor, que no puede ser nula. Sus valores son las claves del array; para un enum, la clave es su valor. Dos entidades de una colección con la misma clave lanzan una `Eyrie\Exception\LogicException`: añade un `#[Unique]` sobre la propiedad y la clave foránea, para que la base de datos las rechace antes.
+
+Los dos se aplican a las colecciones cargadas por `include()`, también con `array_filter()`. Una propiedad desconocida, una relación o una clave que puede ser nula lanza una `Eyrie\Exception\MappingException` cuando una consulta incluye la colección, y la señalan antes la [regla de PHPStan, `eyrie:lint`](code-tools.md#phpstan) y `eyrie:schema:check`. En una consulta, `array_any()`, `array_all()` y `count()` leen una colección indexada como cualquier otra.
 
 ## Límites actuales
 

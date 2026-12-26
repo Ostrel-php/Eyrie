@@ -1,7 +1,7 @@
 ---
 title: Migrazioni
 description: Genera migrazioni SQL a partire dalle entità, eseguile, e verifica il database in CI.
-source_blob: 803e2f4b865c
+source_blob: 744758cb9458
 ---
 
 Eyrie confronta le entità con il database, e scrive la differenza come una migrazione SQL. Le entità sono l'unica descrizione dello schema.
@@ -64,6 +64,50 @@ Delle opzioni coprono gli altri indici di PostgreSQL, in SQL. Un indice su un'es
 ```
 
 Eyrie riconosce questi indici dalla fine del loro nome, un hash della loro definizione: mantienila quando ne rinomini uno.
+
+### Vincoli di controllo
+
+`#[Check]` è una condizione, in SQL, che il database verifica su ogni riga che scrive. È l'ultima protezione contro l'SQL grezzo, un'altra applicazione o un `update()` su insiemi di righe, che non eseguono alcuna validazione:
+
+```php
+#[Entity(table: 'products')]
+#[Check('discount_price IS NULL OR discount_price < price')]
+final class Product
+{
+    public private(set) int $id;
+
+    #[Check('price >= 0')]
+    public int $price;
+
+    public ?int $discountPrice = null;
+}
+```
+
+- Si mette su una proprietà o sulla classe, tutte le volte che serve. La posizione non cambia nulla.
+- L'espressione nomina le colonne, non le proprietà. Una riga per cui è `null` viene accettata.
+- Una riga che la viola lancia una `\PDOException`, il cui messaggio contiene il nome del vincolo, formato dalla tabella e dall'espressione: `products_price_0_1a2b3c4d`. La sua parte finale è un hash che Eyrie riconosce: mantienila.
+- L'aggiunta di un vincolo fallisce quando una riga lo viola già: correggi prima le righe, nella stessa migrazione.
+- Un vincolo la cui espressione cambia, o che non è più dichiarato, viene eliminato dalla migrazione successiva. Non si perde alcun dato, e la regola precedente rifiuterebbe valori che l'entità accetta. I vincoli che hai scritto a mano non vengono toccati.
+
+### Commenti
+
+`comment:` scrive un commento su una colonna o una tabella, per le persone e gli strumenti che leggono il database senza il codice:
+
+```php
+#[Entity(table: 'products', comment: 'What the shop sells')]
+final class Product
+{
+    #[Column(comment: 'In cents, without tax')]
+    public int $price;
+
+    #[ForeignKey(comment: 'Who makes it')]
+    public Supplier $supplier;
+}
+```
+
+`eyrie:migrations:generate` scrive i commenti mancanti o diversi, e `eyrie:schema:check` non li segnala: le entità funzionano senza. Un commento del database senza `comment:` viene lasciato com'è. SQLite non ha commenti, e li ignora.
+
+### La chiave primaria
 
 La chiave primaria è la proprietà `id`, o quelle marcate con `#[PrimaryKey]`. Il database genera una chiave `int`; un altro tipo richiede un `default`, o un valore fornito dall'applicazione.
 

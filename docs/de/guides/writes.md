@@ -1,7 +1,7 @@
 ---
 title: Daten schreiben
 description: Entitäten einfügen, aktualisieren und löschen, viele Zeilen auf einmal ändern, Änderungen verfolgen und Transaktionen verwenden.
-source_blob: 26cce5bc248f
+source_blob: 702457837f68
 ---
 
 Eyrie schreibt nur, worum du bittest, wann du darum bittest: Es gibt keine Unit of Work, die jede geladene Entität schreibt. Jede Methode dieser Seite sendet ihre Anweisungen sofort und kehrt zurück, wenn die Datenbank geantwortet hat.
@@ -32,6 +32,7 @@ $db->delete($user);          // DELETE FROM "users" WHERE "id" = ?
 - Die Reihenfolge der Argumente spielt keine Rolle: `$db->insert($line, $order, $customer)` fügt den Kunden, die Bestellung und dann die Zeile ein, und `delete()` tut das Gegenteil. Eine nicht übergebene Entität wird nie geschrieben, selbst wenn eine andere auf sie verweist: `$db->insert($order, ...$order->lines)`.
 - Die Entitäten einer Klasse werden mit einer Anweisung eingefügt: `$db->insert(...$countries)` fügt 1.000 Entitäten in wenigen Millisekunden ein.
 - `update()` schreibt jede initialisierte Spalte, ob sie sich geändert hat oder nicht. Um nur die geänderten Spalten zu schreiben, siehe [Änderungen verfolgen](#änderungen-verfolgen).
+- Eine Relation, die `include()` als `null` gelesen hat, weil ein Filter oder der Mandant ihre Entität verbirgt, behält ihren Fremdschlüssel. Das gilt nicht für einen `clone` und nicht für eine aus einer Session oder einem Cache zurückgeholte Entität: `update()` löscht den Fremdschlüssel, es sei denn, die Kopie wird [verfolgt](queries.md#eine-kopie-einer-entität-mit-einer-verborgenen-relation-aktualisieren).
 
 Eine von der Datenbank generierte id kann ohne Konstruktorargument deklariert werden, mit der asymmetrischen Sichtbarkeit von PHP 8.4: Sie kann überall gelesen werden, und nur Eyrie weist sie zu.
 
@@ -110,6 +111,7 @@ $db->upsert(fn(Stock $s) => [$s->product, $s->warehouse], ...$stocks);   // a ke
 
 - Der Schlüssel ist der Primärschlüssel oder ein `#[Unique]` der Entität: Die Datenbank findet die Zeile über ihren eindeutigen Index. Ein partielles `#[Unique(where: ...)]` funktioniert unter PostgreSQL und SQLite. Ein anderer Schlüssel löst eine `Eyrie\Exception\LogicException` aus.
 - Jede Spalte, die `insert()` schreiben würde, wird aktualisiert, außer dem Schlüssel und dem Primärschlüssel. Nach dem Aufruf hat jede Entität den Primärschlüssel und die berechneten Werte ihrer Zeile, ob sie eingefügt oder aktualisiert wurde.
+- Mit einem [`#[SoftDelete]`](soft-delete-and-tenants.md#soft-delete) stellt `upsert()` die gelöschte Zeile mit dem Schlüssel wieder her: Ein Import bringt zurück, was ein Benutzer gelöscht hatte.
 - Eine uninitialisierte Eigenschaft behält den Wert der bestehenden Zeile. Ihre Spalte muss einen Standardwert haben oder `null` akzeptieren: Die Datenbank prüft die Zeile, die sie einfügen würde, auch wenn sie eine andere aktualisiert.
 - Die Entitäten eines Aufrufs werden in einer Transaktion geschrieben, auch wenn es nur eine ist: alle oder keine. Ein Aufruf ohne Entitäten tut nichts.
 
@@ -120,7 +122,8 @@ Manche Aufrufe werden abgelehnt, bevor etwas an die Datenbank gesendet wird:
 | Entitäten verschiedener Klassen: Ein Aufruf erhält eine Klasse | `Eyrie\Exception\InvalidArgumentException` |
 | Zwei Entitäten mit demselben Schlüssel in einem Aufruf | `Eyrie\Exception\InvalidArgumentException` |
 | Eine Entität mit einem `#[Version]`: Die Version der bestehenden Zeile kann nicht geprüft werden. Verwende `insert()` und `update()` | `Eyrie\Exception\LogicException` |
-| Eine Entität mit einem `#[SoftDelete]`: Eine gelöschte Zeile hätte den Schlüssel, und keine Abfrage würde sie zurückgeben. Verwende `insert()` und `update()` oder `restore()` | `Eyrie\Exception\LogicException` |
+| Mit `insertMissing()` eine Entität mit einem `#[SoftDelete]`, es sei denn, das `#[Unique]` lässt die gelöschten Zeilen aus: Eine gelöschte Zeile hätte den Schlüssel, und keine Abfrage würde sie zurückgeben | `Eyrie\Exception\LogicException` |
+| Mit einem `#[Unique]`, das die gelöschten Zeilen auslässt, eine Entität, deren Löschdatum gesetzt ist: Jeder Aufruf würde sie erneut einfügen | `Eyrie\Exception\LogicException` |
 | Eine Entität mit einem [`#[Tenant]`](soft-delete-and-tenants.md#mandanten), deren Schlüssel die Mandanteneigenschaft nicht enthält | `Eyrie\Exception\LogicException` |
 | Unter MySQL und MariaDB eine Entität mit einem anderen eindeutigen Schlüssel oder eine, die ihren Primärschlüssel angibt (siehe unten) | `Eyrie\Exception\LogicException` |
 

@@ -1,7 +1,7 @@
 ---
 title: SQLite
 description: "Eyrie unter SQLite betreiben, für eine kleine Anwendung oder für Tests ohne Server."
-source_blob: f2093f9363a0
+source_blob: f87954639da4
 ---
 
 Eyrie läuft unter SQLite 3.40 oder neuer, mit der Erweiterung `pdo_sqlite`. Die Entitäten und die Closures sind dieselben wie unter PostgreSQL und bedeuten dasselbe:
@@ -75,5 +75,5 @@ SQLite hat keinen gespeicherten Code. Die [Trigger](database.md), die Prozeduren
 Die [Migrationen](migrations.md) werden wie unter PostgreSQL generiert und geprüft. SQLite kann die meisten Spalten nicht ändern: Die Migration erstellt die Tabelle unter einem anderen Namen, kopiert ihre Zeilen und ersetzt dann die vorherige. Die Spalten, Indizes, Trigger und Fremdschlüssel, die die Entität nicht kennt, bleiben erhalten.
 
 - **`-- eyrie: foreign-keys-off`** am Anfang einer solchen Datei deaktiviert die Fremdschlüssel, während sie läuft. Andernfalls würde SQLite die Zeilen löschen, die auf die Tabelle verweisen. Sie werden am Ende geprüft: Eine Zeile, die auf nichts verweist, bricht die Migration ab. Behalte diese Zeile bei und füge sie deinen eigenen Dateien hinzu, die eine Tabelle löschen.
-- **Eine Constraint, die Eyrie nicht schreibt,** etwa `CHECK`, wird gemeldet, und die Anweisungen bleiben in einem Kommentar: Vervollständige sie.
+- **Ein Constraint, den Eyrie nicht geschrieben hat,** etwa ein `CHECK` ohne [`#[Check]`](migrations.md#check-constraints), wird gemeldet, und die Anweisungen bleiben in einem Kommentar: Vervollständige sie.
 - **Die Tabellen eines anderen Werkzeugs,** etwa von [Doctrine](doctrine.md), werden auf dieselbe Weise umgewandelt. Ihre Datumswerte werden in der Zeitzone von PHP gelesen.

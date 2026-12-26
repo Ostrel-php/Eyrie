@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer, projeter, grouper et verrouiller des lignes avec Eyrie.
-source_blob: 1d6ff0ebba7a
+source_blob: 01e4b14731e4
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête, et laisse inchangée celle sur laquelle il a été appelé : une requête peut être conservée et réutilisée comme base.
@@ -302,6 +302,33 @@ $db->from(User::class)->where(fn(User $u) => in_array($u->id, $big->toList(), tr
 
 Ces requêtes internes s'exécutent à l'intérieur du SQL de la requête externe : `$big->toList()` n'est pas appelée seule. En mémoire, ces closures exécuteraient une requête pour chaque élément, avec le même résultat.
 
+## Des entités depuis du SQL brut
+
+Certaines requêtes n'ont pas de closure : une requête récursive sur un arbre, un `UNION`, une fonction de fenêtre. `fromSql()` prend le `SELECT`, et commence une requête sur ses lignes :
+
+```php
+$tree = $db->fromSql(Category::class, <<<'SQL'
+    WITH RECURSIVE tree AS (
+        SELECT * FROM categories WHERE id = ?
+        UNION ALL
+        SELECT c.* FROM categories c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT * FROM tree
+    SQL, [$root->id]);
+
+$tree->where(fn(Category $c) => $c->isPublished)->orderBy(fn(Category $c) => $c->name)->toList();
+$tree->count();
+```
+
+Tous les opérateurs s'appliquent, y compris `include()`, `page()` et les `update()` et `delete()` ensemblistes. Il en va de même du [tenant, de la suppression logique](soft-delete-and-tenants.md) et des [filtres](#filtres-pour-toutes-les-requêtes), que `fetchAll()` ne connaît pas.
+
+- **Les colonnes :** le `SELECT` retourne celles de la table de l'entité, par leurs noms, comme le fait `SELECT *`. Les autres sont ignorées.
+- **Les paramètres** s'écrivent `?`, et sont convertis comme pour [`fetchAll()`](database.md#sql-brut).
+- **L'ordre** du SQL n'est pas conservé : utilisez `orderBy()`.
+- **Le tenant et les filtres s'appliquent aux lignes que le SQL retourne,** pas aux tables qu'il lit : une somme calculée dans le SQL additionne les lignes de tous les tenants, sauf si le SQL contient la condition.
+- **`forUpdate()` et `forShare()`** lèvent une `Eyrie\Exception\LogicException` : verrouillez les lignes dans le SQL.
+- Le préchauffage et PHPStan ne vérifient pas le SQL.
+
 ## Filtrer et trier à l'exécution
 
 Un filtre ou un tri choisi par un client, comme un nom de champ dans une query string, n'est pas une closure écrite dans le code. `wherePath()` et `orderByPath()` prennent à la place le chemin d'une propriété :
@@ -372,13 +399,24 @@ Les conditions sont ajoutées aux requêtes de l'entité, à leurs agrégats, pa
 - `insert()`, `update()`, `delete()` et `upsert()` d'entités, qui écrivent les objets donnés ;
 - `reference()`, `call()` et le SQL brut.
 
-Une requête qui lit une entité filtrée via une relation vers une entité, dans une condition, une projection, un tri ou `include()`, ou via `array_any()` sur une collection, lève une `Eyrie\Exception\LogicException` à son exécution :
+Les conditions atteignent aussi les entités filtrées qu'une requête lit à travers une relation ou une sous-requête :
 
-```
-This query on App\Entity\Order reads App\Entity\Invoice through a relation or a subquery, where its filter cannot be added: ...
+- **Une collection,** dans `array_any()`, `array_all()` et `count()`, et une requête sur [une autre entité](#autres-entités) dans une closure : les lignes masquées ne sont ni trouvées ni comptées.
+- **Une relation qui peut être nulle,** comme `?Customer $customer` : un client masqué est lu comme `null`, comme le serait un client absent. Une projection donne `null`, `include()` donne `null` à la propriété, et une condition compare un `null` : `$i->customer?->name === 'Smith'` est faux, `$i->customer?->name !== 'Smith'` est vrai.
+- **Une relation qui ne peut pas être nulle,** comme `Customer $customer` : la ligne qui la lit est écartée, comme le ferait une jointure interne. `$db->from(Invoice::class)->select(fn(Invoice $i) => $i->customer->name)` ne retourne aucun nom pour les factures d'un client masqué, et `include(fn(Invoice $i) => $i->customer)` écarte ces factures. `count()`, `any()` et les autres méthodes de la même requête les écartent aussi.
+
+La clé étrangère elle-même est une colonne de la facture, qui ne masque rien : `$i->customer->id`, `$i->customer === $customer` et `$i->customer === null` la lisent, y compris pour un client masqué.
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$db->from(Invoice::class)->where(fn(Invoice $i) => $i->customer->name === 'Smith')->toList();
+// WHERE ("t0.customer"."name" = ?) AND (t0."region_id" = ?) AND ("t0.customer"."id" IS NULL OR ("t0.customer"."region_id" = ?))
 ```
 
-La condition ne peut pas encore être ajoutée à cet endroit, et la requête retournerait des lignes que le filtre masque. Interrogez l'entité filtrée elle-même, ou retirez le filtre avec `unfiltered()`. `#[SoftDelete]` et `#[Tenant]` n'ont pas cette limite.
+Donnez le filtre aux deux entités, comme le fait `RegionFilter`, pour qu'aucune ligne ne fasse référence à une ligne masquée. La condition d'un filtre n'est pas filtrée elle-même : lorsqu'elle lit une autre entité, comme `fn(Customer $c) => $c->country->region === $this->region`, les filtres de `Country` ne lui sont pas ajoutés.
+
+- **Écrire une entité dont une relation est masquée :** `update()` laisse sa clé étrangère inchangée. Une copie de l'entité a besoin de `track()` : voir [ci-dessous](#modifier-la-copie-dune-entité-dont-une-relation-est-masquée).
+- **Une requête dans une closure** s'exécute dans le SQL de celle qui l'entoure, avec ses filtres : partez de la même copie pour les deux. Une requête interne avec un filtre, ou un tenant, que la requête externe n'a pas lève une `Eyrie\Exception\LogicException`.
 
 Sur PostgreSQL, la [row-level security](soft-delete-and-tenants.md#ce-qui-nest-pas-filtré) vérifie une condition dans la base de données elle-même, y compris pour le SQL brut et les autres clients.
 
@@ -395,6 +433,34 @@ final class Invoices
 
 $db->from(Invoice::class)->where(Invoices::unpaid())->toList();
 ```
+
+### Modifier la copie d'une entité dont une relation est masquée
+
+`include()` donne `null` à une relation qui peut être nulle dont l'entité est masquée par un filtre, ou appartient à un autre tenant. La ligne a toujours sa clé étrangère : ce `null` dit seulement que vous ne pouvez pas voir l'entité. `update()` et `upsert()` le savent, et laissent la clé étrangère inchangée :
+
+```php
+$db = $db->filtered(new RegionFilter($region));
+$invoice = $db->from(Invoice::class)->include(fn(Invoice $i) => $i->customer)->first();
+$invoice->customer;               // null : le client est dans une autre région
+
+$invoice->total = 1200;
+$db->update($invoice);            // la ligne garde son customer_id
+```
+
+**Une copie perd cette information,** qu'Eyrie attache à l'objet retourné par la requête. Un `clone`, ou une entité reprise d'une session, d'un cache ou d'une file d'attente, contient un `null` comme un autre, et `update()` l'écrit : **la clé étrangère est effacée, sans erreur**.
+
+Appelez `track()` sur la copie, avant de la modifier. Son `save()` n'écrit que les colonnes modifiées :
+
+```php
+$copy = clone $invoice;           // ou unserialize(...)
+$tracker = $db->track($copy);
+$copy->total = 1200;
+$tracker->save();                 // UPDATE "invoices" SET "total" = ? WHERE "id" = ?
+```
+
+Les autres solutions sont de recharger l'entité avant la modification, ou de ne pas faire d'`include()` de la relation : une relation non chargée n'est pas initialisée, ce qu'une copie conserve, et n'est jamais écrite.
+
+Pour changer la relation, donnez-lui une autre entité. Pour la vider, lisez l'entité depuis une base de données qui montre la relation, avec `unfiltered()` ou `allTenants()`, puis écrivez `null`.
 
 ## Exécuter une requête
 

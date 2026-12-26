@@ -1,7 +1,7 @@
 ---
 title: Aggiornamento
-description: "Cosa fare dopo ogni aggiornamento di Eyrie, e le modifiche da verificare quando si aggiorna dalla 0.12."
-source_blob: 2f1c47c10fa1
+description: "Che cosa fare dopo ogni aggiornamento di Eyrie, e le modifiche da verificare passando dalla 0.12 o dalla 1.0."
+source_blob: eb364e2833b5
 ---
 
 Questa pagina indica cosa fare dopo aver aggiornato Eyrie, ed elenca le modifiche che possono richiedere un cambiamento nel tuo codice. Il [changelog][changelog] elenca ogni modifica di ogni versione.
@@ -20,9 +20,20 @@ Questa pagina indica cosa fare dopo aver aggiornato Eyrie, ed elenca le modifich
 L'API pubblica è ciò che la documentazione descrive, elencato nell'[ADR 0014][adr-0014]. Le classi e i metodi marcati `@internal` non ne fanno parte, così come l'SQL generato, il contenuto della directory di cache, il pannello del profiler e i messaggi di errore.
 
 - **Prima della 1.0,** una versione minore poteva rompere l'API pubblica. Ogni rottura è elencata nel changelog in "Changed" o "Removed".
-- **Dalla 1.0,** una versione minore o patch non rompe nulla. Una funzionalità viene deprecata per almeno una versione minore prima di essere rimossa in una versione maggiore, e ogni versione maggiore è accompagnata da un file `UPGRADE-x.0.md`.
+- **Dalla 1.0,** una versione minore o correttiva non rompe nulla, a parte una query che ignorava un tenant o un filtro senza dirlo: ora può lanciare un'eccezione. Una funzionalità resta deprecata per almeno una versione minore prima di essere rimossa in una versione maggiore, e ogni versione maggiore è accompagnata da un file `UPGRADE-x.0.md`.
 
 Richiedi `ostrel-php/eyrie:^1.0`: Composer accetta allora tutte le versioni 1.x, senza rotture.
+
+## Dalla 1.0 alla 1.1
+
+Due query funzionavano nella 1.0 pur ignorando un tenant o un filtro. Ora lanciano una `Eyrie\Exception\LogicException`:
+
+- **Un'entità con un `#[Tenant]` letta da un join all'interno di una sottoquery,** come `array_any($p->comments, fn(Comment $c) => $c->author->name === $name)`, su un database senza tenant: leggeva le righe di tutti i tenant. Usa la copia di `forTenant()`, o `allTenants()` quando è ciò che vuoi.
+- **Una query dentro una closure che parte da un'altra copia del database,** con un filtro o un tenant che la query che la contiene non ha: non venivano applicati. Parti dalla stessa copia per entrambe le query.
+
+In Symfony, un argomento di controller tipizzato con un'entità viene ora risolto da Eyrie. Un tuo resolver viene ancora prima quando la rotta ha un `id`. Quando la rotta nomina l'argomento, come `/posts/{post}`, dai al tuo una priorità superiore a 110, o metti `#[MapEntity(disabled: true)]` sull'argomento: vedi [Entità nei controller](symfony.md#entità-nei-controller).
+
+L'SQL generato da `Query::count()` non ordina più, e una query che lanciava un'eccezione a causa di un filtro su un'altra entità ora viene eseguita: vedi [Filtri per ogni query](queries.md#filtri-per-ogni-query).
 
 ## Dalla 0.12 alla 1.0
 

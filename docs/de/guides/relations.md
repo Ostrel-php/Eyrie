@@ -1,7 +1,7 @@
 ---
 title: Relationen
 description: Relationen zwischen Entitäten mappen, in Abfragen darin navigieren und sie laden.
-source_blob: 2d6e11aea9ed
+source_blob: f653966c217a
 ---
 
 Eyrie mappt Many-to-one-, One-to-many-, One-to-one- und Many-to-many-Relationen. Abfragen navigieren darin mit einfachem PHP, und `include()` lädt sie.
@@ -188,7 +188,7 @@ $users = $db->from(User::class)->include(fn(User $u) => $u->orders)->toList();
 $users = $db->from(User::class)->include(fn(User $u) => [$u->orders, $u->country])->toList();
 ```
 
-Eine Collection wird durch eine zweite Abfrage geladen, `WHERE user_id = ANY(?)` unter PostgreSQL und `WHERE user_id IN (...)` unter den anderen Datenbanken, nach Primärschlüssel sortiert, unabhängig von der Anzahl der Benutzer. Eine fehlende Many-to-one-Relation ist `null`.
+Eine Collection wird durch eine zweite Abfrage geladen, `WHERE user_id = ANY(?)` unter PostgreSQL und `WHERE user_id IN (...)` unter den anderen Datenbanken, unabhängig von der Anzahl der Benutzer. Sie ist nach Primärschlüssel sortiert, sofern sie keine eigene [Reihenfolge](#sortierte-und-indizierte-collections) hat. Eine fehlende Many-to-one-Relation ist `null`.
 
 `include()` wird von `select()` ignoriert, das nur die benötigten Spalten liest.
 
@@ -206,6 +206,42 @@ Um einen Teil einer Collection zu laden, filtere sie mit `array_filter()`. Die B
 ```php
 $users = $db->from(User::class)->include(fn(User $u) => array_filter($u->orders, fn(Order $o) => $o->amount > 100))->toList();
 ```
+
+## Sortierte und indizierte Collections
+
+`orderBy:` gibt die Reihenfolge einer Collection an und `indexBy:` ihre Schlüssel, auf `#[ReferencedBy]` und `#[LinkedBy]`:
+
+```php
+use Eyrie\Mapping\Entity;
+use Eyrie\Mapping\LinkedBy;
+use Eyrie\Mapping\ReferencedBy;
+
+#[Entity(table: 'products')]
+final class Product
+{
+    public int $id;
+
+    /** @var list<Picture> */
+    #[ReferencedBy(Picture::class, 'product', orderBy: ['position' => \SortDirection::Ascending])]
+    public array $pictures;
+
+    /** @var array<string, Translation> nach Locale */
+    #[ReferencedBy(Translation::class, 'product', indexBy: 'locale')]
+    public array $translations;
+
+    /** @var array<string, Category> nach Name */
+    #[LinkedBy(Category::class, table: 'product_categories', orderBy: ['name' => \SortDirection::Ascending], indexBy: 'name')]
+    public array $categories;
+}
+
+$product = $db->from(Product::class)->include(fn(Product $p) => [$p->pictures, $p->translations])->first();
+$product->translations['fr']->title;
+```
+
+- **`orderBy`:** Eigenschaften der Entität der Collection, jede mit einer `\SortDirection`, dem Enum von PHP 8.6 (unter PHP 8.4 und 8.5 über `symfony/polyfill-php86` verfügbar). Eine Eigenschaft eines Wertobjekts wird durch ihren Pfad benannt, etwa `'price.amount'`. Danach folgt der Primärschlüssel, sodass zwei Ladevorgänge dieselbe Reihenfolge ergeben. `null`-Werte kommen bei aufsteigender Sortierung zuletzt, wie bei [`orderBy()`](queries.md#sortieren).
+- **`indexBy`:** eine Eigenschaft der Entität der Collection oder der Pfad einer Eigenschaft in einem Wertobjekt: ein `int`, ein `string` oder ein Backed Enum, das nicht null sein kann. Ihre Werte sind die Schlüssel des Arrays; bei einem Enum ist sein Wert der Schlüssel. Zwei Entitäten einer Collection mit demselben Schlüssel werfen eine `Eyrie\Exception\LogicException`: Füge ein `#[Unique]` auf der Eigenschaft und dem Fremdschlüssel hinzu, damit die Datenbank sie zuerst ablehnt.
+
+Beide gelten für die von `include()` geladenen Collections, auch mit `array_filter()`. Eine unbekannte Eigenschaft, eine Relation oder ein Schlüssel, der null sein kann, wirft eine `Eyrie\Exception\MappingException`, wenn eine Abfrage die Collection einschließt, und wird vorher von der [PHPStan-Regel, `eyrie:lint`](code-tools.md#phpstan) und `eyrie:schema:check` gemeldet. In einer Abfrage lesen `array_any()`, `array_all()` und `count()` eine indizierte Collection wie jede andere.
 
 ## Aktuelle Einschränkungen
 

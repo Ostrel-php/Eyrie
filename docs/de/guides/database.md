@@ -1,7 +1,7 @@
 ---
 title: Funktionen und Trigger
 description: Funktionen, Prozeduren und Trigger von PostgreSQL beim Code halten, sie aus den Entitäten und Abfragen verwenden und rohes SQL ausführen.
-source_blob: 1b9c6058fbbe
+source_blob: 203b966a84e4
 ---
 
 Manche Regeln sind bei der Datenbank besser aufgehoben, etwa eine Summe, die stimmen muss, egal was die Zeile schreibt. Eyrie hält ihr SQL in deinem Projekt, verfolgt ihre Änderungen in den Migrationen und lässt Entitäten und Closures sie verwenden.
@@ -158,7 +158,8 @@ $count = $db->execute('UPDATE users SET status = ? WHERE id = ?', ['disabled', 7
 - Ein Parameter ist ein `int`, ein `float`, ein `bool`, ein `string`, `null` oder ein Objekt, das wie in den Abfragen umgewandelt wird: Ein Datum wird in dem Format geschrieben, das Eyrie speichert (mit seiner Zeitzone unter PostgreSQL, in UTC unter MySQL, MariaDB und SQLite), ein Enum liefert seinen Wert, ein Wertobjekt seinen gespeicherten Wert und ein Objekt mit `__toString()` seinen Text. Für eine Spalte vom Typ `DATE` gibst du `$date->format('Y-m-d')` an. Ein Array löst eine `Eyrie\Exception\InvalidArgumentException` aus (`A value of type array cannot be sent to the database`): Gib seine Werte einzeln an oder kodiere es mit `json_encode()`.
 - `iterate()` kopiert die Zeilen nicht in ein PHP-Array, aber PostgreSQL sendet das gesamte Ergebnis vor der ersten Zeile an PDO, und MySQL ebenso. Für ein großes Ergebnis liest ein [`foreach` über eine Abfrage](queries.md#viele-zeilen-lesen) es stattdessen in Blöcken.
 - MySQL und MariaDB zählen die Zeilen, deren Werte sich geändert haben, nicht die gefundenen Zeilen, es sei denn, die Verbindung wurde mit `\Pdo\Mysql::ATTR_FOUND_ROWS` geöffnet, wie es die Symfony- und Laravel-Bridges tun (siehe [MySQL](mysql.md)).
-- Rohes SQL wird von Eyrie nicht verändert: Die [Filter](queries.md#filter-für-jede-abfrage), die [Mandanten und das Soft Delete](soft-delete-and-tenants.md) werden **nicht** angewendet. Füge ihre Bedingungen selbst hinzu.
+- Um Entitäten zu erhalten, verwende [`fromSql()`](queries.md#entitäten-aus-rohem-sql): Der Mandant, das Soft Delete und die Filter gelten für seine Zeilen.
+- Das SQL dieser Methoden wird von Eyrie nicht verändert: Die [Filter](queries.md#filter-für-jede-abfrage), die [Mandanten und das Soft Delete](soft-delete-and-tenants.md) werden **nicht** angewendet. Füge ihre Bedingungen selbst hinzu.
 - Die Anweisungen werden an den [Abfrage-Logger](#die-anweisungen-protokollieren) übergeben und laufen in der aktuellen Transaktion: Umschließe mehrere davon mit [`$db->transaction()`](writes.md#transaktionen), um sie atomar zu machen.
 - Eine von der Datenbank abgelehnte Anweisung löst die `\PDOException` von PDO aus.
 
