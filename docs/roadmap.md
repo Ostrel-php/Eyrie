@@ -248,7 +248,7 @@ See [ADR 0033](adr/0033-entities-from-raw-sql.md), [ADR 0034](adr/0034-upsert-an
 - [x] `upsert()` restores a soft deleted row
 - [x] Check constraints and comments in the generated migrations
 - [x] Translations of the changed guides
-- [ ] Release 1.1.0: tag, GitHub release, Packagist and the Flex recipe
+- [x] Release 1.1.0: tag, GitHub release, Packagist and the Flex recipe
 
 ## Version 1.2.0: document mapper
 

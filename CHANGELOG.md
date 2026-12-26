@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
 ### Added
 
 - The filters of `filtered()` reach the entities read through a relation or a subquery, which threw a `LogicException`: their condition is added to the subqueries of a collection or of another entity, to the `ON` clause of the join of a nullable relation, whose entity then reads as `null`, and to the `WHERE` clause for a relation that cannot be null, whose hidden entity leaves out the row that reads it (ADR 0030). `update()` keeps the foreign key of a hidden relation, but a `clone` or an unserialized copy of the entity needs `track()`: see [the guide](https://github.com/Ostrel-php/Eyrie/blob/main/docs/guides/queries.md#updating-a-copy-of-an-entity-with-a-hidden-relation).
@@ -307,7 +309,8 @@ First version.
 - **Ostrel:** `QueryPaginator` and `QueryFilter` for the lists of an Ostrel API (ADR 0013).
 - PHP 8.4, 8.5 and 8.6 on php-fpm, FrankenPHP and FrankenPHP worker mode (ADR 0002, ADR 0005).
 
-[Unreleased]: https://github.com/Ostrel-php/Eyrie/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Ostrel-php/Eyrie/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.0.0
 [0.12.2]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.12.2
 [0.11.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v0.11.0
