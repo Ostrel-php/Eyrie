@@ -69,7 +69,7 @@ final readonly class Types
         return $this->facts($expr)['values'] ?? [];
     }
 
-    /** @param class-string ...$classes */
+    /** @param string ...$classes names of classes, which may not be installed */
     public function is(Expr $expr, string ...$classes): bool
     {
         $found = $this->classes($expr);

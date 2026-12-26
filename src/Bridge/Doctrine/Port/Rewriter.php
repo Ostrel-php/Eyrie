@@ -31,6 +31,10 @@ final class Rewriter
     private array $replaced = [];
     /** @var array<string, list<array{Stmt, Stmt}>> by file, the first and the last statement of a changed part */
     private array $ranges = [];
+    /** @var array<string, array<string, list<Stmt>>> by file, then by position of the statement that they come before */
+    private array $before = [];
+    /** @var array<string, array<string, list<Stmt>>> */
+    private array $after = [];
     /** @var array<string, array<string, list<string>>> by file, then by position of the statement */
     private array $todos = [];
 
@@ -38,6 +42,12 @@ final class Rewriter
     {
         foreach ($plan->replaced as $node) {
             $this->replaced[self::file($node)][self::key($node)] = $plan->replaced[$node];
+        }
+        foreach ($plan->before as $stmt) {
+            $this->before[self::file($stmt)][self::key($stmt)] = [...$this->before[self::file($stmt)][self::key($stmt)] ?? [], ...$plan->before[$stmt]];
+        }
+        foreach ($plan->after as $stmt) {
+            $this->after[self::file($stmt)][self::key($stmt)] = $plan->after[$stmt];
         }
         foreach ($plan->changes as [$stmts, $notes]) {
             if ([] === $stmts) {
@@ -57,7 +67,7 @@ final class Rewriter
     {
         $replaced = $this->replaced[$source->path] ?? [];
         $todos = $this->todos[$source->path] ?? [];
-        if ([] === $replaced && [] === $todos) {
+        if ([] === $replaced && [] === $todos && !isset($this->before[$source->path])) {
             return;
         }
         $source->isChanged = true;
@@ -66,7 +76,7 @@ final class Rewriter
             $starts[self::key($first)] = $source->text($first, $last);
             $ends[self::key($last)] = self::key($first);
         }
-        $source->stmts = $this->rewritten($source->stmts, $replaced, $todos, $starts, $ends);
+        $source->stmts = $this->rewritten($source->stmts, $replaced, $todos, $starts, $ends, $this->before[$source->path] ?? [], $this->after[$source->path] ?? []);
     }
 
     /** Changes the type of the query that a method returns. */
@@ -164,12 +174,14 @@ final class Rewriter
      * @param array<string, list<string>>    $todos
      * @param array<string, string>          $starts   the original code by first statement
      * @param array<string, string>          $ends     the first statement by last statement
+     * @param array<string, list<Stmt>>      $before
+     * @param array<string, list<Stmt>>      $after
      *
      * @return array<Stmt>
      */
-    private function rewritten(array $stmts, array $replaced, array $todos, array $starts, array $ends): array
+    private function rewritten(array $stmts, array $replaced, array $todos, array $starts, array $ends, array $before, array $after): array
     {
-        $visitor = new class($replaced, $todos, $starts, $ends, self::key(...)) extends NodeVisitorAbstract {
+        $visitor = new class($replaced, $todos, $starts, $ends, $before, $after, self::key(...)) extends NodeVisitorAbstract {
             /** @var list<Comment> the comments of the removed statements */
             private array $comments = [];
             /** @var list<string> */
@@ -181,17 +193,27 @@ final class Rewriter
              * @param array<string, list<string>>    $todos
              * @param array<string, string>          $starts
              * @param array<string, string>          $ends
+             * @param array<string, list<Stmt>>      $before
+             * @param array<string, list<Stmt>>      $after
              * @param \Closure(Node): string         $key
              */
-            public function __construct(private readonly array $replaced, private readonly array $todos, private readonly array $starts, private readonly array $ends, private readonly \Closure $key)
+            public function __construct(private readonly array $replaced, private readonly array $todos, private readonly array $starts, private readonly array $ends, private readonly array $before, private readonly array $after, private readonly \Closure $key)
             {
             }
 
             public function enterNode(Node $node): ?Node
             {
-                $new = $node instanceof Expr && -1 !== $node->getStartFilePos() ? $this->replaced[($this->key)($node)] ?? null : null;
+                $new = null;
+                // what replaces a call can be its receiver, which is replaced too
+                for ($next = $node; $next instanceof Expr && -1 !== $next->getStartFilePos(); $next = $new) {
+                    $replaced = $this->replaced[($this->key)($next)] ?? null;
+                    if (!$replaced instanceof Expr || $replaced === $new) {
+                        break;
+                    }
+                    $new = $replaced;
+                }
 
-                return $new instanceof Expr ? $new : null;
+                return $new;
             }
 
             /** @return Stmt|list<Stmt>|int|null */
@@ -220,6 +242,7 @@ final class Rewriter
                         continue;
                     }
                     $key = -1 === $stmt->getStartFilePos() ? '' : ($this->key)($stmt);
+                    array_push($block, ...$this->before[$key] ?? []);
                     $this->original ??= $this->starts[$key] ?? null;
                     array_push($this->todosLeft, ...$this->todos[$key] ?? []);
                     $new = $this->replaced[$key] ?? [$stmt];
@@ -228,13 +251,18 @@ final class Rewriter
                         array_push($this->comments, ...$stmt->getComments());
                     } else {
                         if ($new !== [$stmt]) {
+                            // the blocks inside have their own comments
+                            [$original, $todos, $comments] = [$this->original, $this->todosLeft, $this->comments];
+                            $this->original = null;
+                            $this->todosLeft = $this->comments = [];
                             /** @var list<Stmt> $new */
                             $new = new NodeTraverser($this)->traverse($new);
+                            [$this->original, $this->todosLeft, $this->comments] = [$original, $todos, $comments];
                             $new[0]->setAttribute('comments', $stmt->getComments());
                         }
                         $this->flush($new[0]);
                     }
-                    array_push($block, ...$new);
+                    array_push($block, ...$new, ...$this->after[$key] ?? []);
                     if (isset($this->ends[$key]) && null !== $this->original) {
                         $block[] = $nothing = new Stmt\Nop();
                         $this->flush($nothing);

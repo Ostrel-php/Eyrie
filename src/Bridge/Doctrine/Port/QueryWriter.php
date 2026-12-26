@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Doctrine\Port;
 
 use Doctrine\ORM\Query\Expr\Andx;
+use Doctrine\ORM\Query\Expr\OrderBy;
 use Doctrine\ORM\QueryBuilder;
 use Eyrie\Bridge\Doctrine\Context;
 use Eyrie\Bridge\Doctrine\NotConvertible;
@@ -36,6 +37,9 @@ use PhpParser\NodeFinder;
  */
 final class QueryWriter
 {
+    /** What gives the entities of a query, and not their values. */
+    private const array ENTITIES = ['getResult', 'getOneOrNullResult', 'getSingleResult', 'toIterable', 'execute', Queries::PAGINATOR, Queries::WINDOW];
+
     /** @var array<string, true> what the developer has to check in the query being written */
     private array $notes = [];
 
@@ -50,6 +54,16 @@ final class QueryWriter
     public function write(Plan $plan, array $tracks, array $helpers, Stmt\ClassMethod|Stmt\Function_ $function): void
     {
         $this->name($tracks, $function);
+        foreach ($tracks as $track) {
+            foreach ($track->steps as $step) {
+                if (\in_array($step->method, self::ENTITIES, true) && null !== $entity = $this->selected($step->after)) {
+                    $plan->loads[$step->expr] = [$entity, !\in_array($step->method, ['getOneOrNullResult', 'getSingleResult'], true)];
+                }
+            }
+        }
+        if (null !== $plan->returned && null !== $reason = $this->project->needs($function)) {
+            $plan->returned->track->fail("the code that calls this method still needs its query builder: $reason");
+        }
         $edits = [];
         foreach ($tracks as $track) {
             if (null === $track->error) {
@@ -77,7 +91,7 @@ final class QueryWriter
         foreach ($failed as $track) {
             $step = $track->steps[0] ?? null;
             if (null !== $track->method) {
-                $plan->needs[$track->method] = true;
+                $plan->needs[$track->method] = (string) $track->error;
             }
             if (null !== $step) {
                 $plan->failures[] = [$step->stmt, (string) $track->error];
@@ -90,6 +104,20 @@ final class QueryWriter
         if (null !== $plan->returned?->track->error) {
             $plan->returned = null;
         }
+    }
+
+    /** @return class-string|null the entity that a query returns, null when it returns values */
+    private function selected(Builder $builder): ?string
+    {
+        if (null === $builder->dql) {
+            $root = $builder->query->getRootAliases()[0] ?? '';
+            $aliases = array_merge(...array_map(static fn (string $select) => preg_split('/\s*,\s*/', $select) ?: [], $builder->texts('select')));
+            $entity = \in_array($root, $aliases, true) && array_all($aliases, static fn (string $alias) => 1 === preg_match('/^\w+$/', $alias)) ? $builder->query->getRootEntities()[0] ?? '' : '';
+        } else {
+            $entity = 1 === preg_match('/^\s*SELECT\s+(?:DISTINCT\s+)?(\w+)\b(?!\.)[^(]*?\sFROM\s+([\w\\\\]+)\s+(?:AS\s+)?\1\b/i', $builder->dql, $m) ? $m[2] : '';
+        }
+
+        return class_exists($entity) && $this->project->isEntity($entity) ? $entity : null;
     }
 
     /** @return list<Track> the builders whose state a builder starts from */
@@ -166,7 +194,7 @@ final class QueryWriter
             foreach ($changes as $step) {
                 $replaced[$step->stmt] = [];
             }
-            $replaced[$last->expr] = $this->terminal($last, fn (Builder $after, string|false|null $method) => $this->whole($after, $method), null);
+            $replaced[$last->expr] = $this->loading($last, $this->terminal($last, fn (Builder $after, string|false|null $method) => $this->whole($after, $method), null));
 
             return [$replaced, [[array_column($steps, 'stmt'), array_keys($this->notes)]]];
         }
@@ -199,12 +227,37 @@ final class QueryWriter
                 if (!$isLast && ($before->conditions() !== $step->after->conditions() || $before->orders() !== $step->after->orders() || $before->limit !== $step->after->limit || $before->offset !== $step->after->offset)) {
                     throw new NotConvertible('the query that runs also changes the query builder, which is read later');
                 }
-                $replaced[$step->expr] = $this->terminal($step, fn (Builder $after, string|false|null $method) => $this->delta($before, $after, $variable, $method), $variable);
+                $replaced[$step->expr] = $this->loading($step, $this->terminal($step, fn (Builder $after, string|false|null $method) => $this->delta($before, $after, $variable, $method), $variable));
             }
             $notes[] = [[$step->loop ?? $step->stmt], array_keys($this->notes)];
         }
 
         return [$replaced, [[$stmts, []], ...$notes]];
+    }
+
+    /** Adds the relations that the code reads from the results. */
+    private function loading(Step $step, Expr $query): Expr
+    {
+        $entity = \in_array($step->method, self::ENTITIES, true) ? $this->selected($step->after) : null;
+
+        return null === $entity ? $query : $this->project->includes->add($step->expr, $entity, $query, self::loaded($step->after));
+    }
+
+    /** @return list<string> the paths of the relations that a query selects */
+    private static function loaded(Builder $builder): array
+    {
+        $selected = array_merge(...array_map(static fn (string $select) => preg_split('/\s*,\s*/', $select) ?: [], $builder->texts('select')));
+        $joins = $builder->joins();
+        $paths = [];
+        foreach (array_intersect(array_keys($joins), $selected) as $alias) {
+            for ($path = []; isset($joins[$alias]); $alias = $parent) {
+                [$parent, $association] = [...explode('.', $joins[$alias]->getJoin(), 2), ''];
+                array_unshift($path, $association);
+            }
+            $paths[] = implode('.', $path);
+        }
+
+        return $paths;
     }
 
     /**
@@ -391,6 +444,9 @@ final class QueryWriter
                 Builder::join($query, $join, isset($before->joins()[$alias]));
             }
         }
+        if (null !== $before && $before->isSelected) {
+            $this->dropOrders($query, $after);
+        }
         if (false === $method) {
             $query->select($root)->distinct(false);
             $query->resetDQLPart('groupBy')->resetDQLPart('having');
@@ -403,6 +459,22 @@ final class QueryWriter
         }
 
         return $query;
+    }
+
+    /** Removes the orders of the collections that the query already loads: they are in the order of their primary key. */
+    private function dropOrders(QueryBuilder $query, Builder $builder): void
+    {
+        $selected = array_merge(...array_map(static fn (string $select) => preg_split('/\s*,\s*/', $select) ?: [], $builder->texts('select')));
+        $orders = self::ordersOf($query);
+        $query->resetDQLPart('orderBy');
+        foreach ($orders as $order) {
+            $isRead = 1 === preg_match('/^\s*(\w+)\.(\w+)(?:\s+(ASC|DESC))?\s*$/i', $order, $m);
+            if (!$isRead || !isset($builder->joins()[$m[1]]) || !\in_array($m[1], $selected, true) || null !== $this->path($builder, $m[1])) {
+                $query->add('orderBy', $order, true);
+            } elseif ('id' !== $m[2] || 'DESC' === strtoupper($m[3] ?? '')) {
+                $this->notes['the collection "'.explode('.', $builder->joins()[$m[1]]->getJoin())[1].'" is no longer sorted by the query: give it an orderBy: in its attribute'] = true;
+            }
+        }
     }
 
     /**
@@ -501,7 +573,7 @@ final class QueryWriter
         $orders = [];
         $part = $query->getDQLPart('orderBy');
         foreach (\is_array($part) ? $part : [] as $order) {
-            foreach ($order instanceof \Doctrine\ORM\Query\Expr\OrderBy ? $order->getParts() : [$order] as $text) {
+            foreach ($order instanceof OrderBy ? $order->getParts() : [$order] as $text) {
                 $orders[] = $text instanceof \Stringable || \is_scalar($text) ? (string) $text : '';
             }
         }

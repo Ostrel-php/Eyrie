@@ -14,7 +14,10 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\Configuration;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\AssociationMapping;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
+use Doctrine\ORM\Mapping\InverseSideMapping;
+use Doctrine\ORM\Mapping\ToOneOwningSideMapping;
 use Eyrie\Bridge\Doctrine\QueryTranslator;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
@@ -39,9 +42,10 @@ final class Project
     public readonly EntityManagerInterface $doctrine;
     public readonly QueryTranslator $translator;
     public readonly Access $access;
+    public readonly Includes $includes;
     /** @var array<string, Plan> */
     private array $plans = [];
-    /** @var array<string, true> the methods whose query builder other code still needs */
+    /** @var array<string, string> the methods whose query builder other code still needs, with the reason */
     public array $kept = [];
     /** @var array<string, true> the repositories of the project whose find(), findBy()... are called, in lower case */
     public array $finders = [];
@@ -80,6 +84,7 @@ final class Project
         $this->doctrine = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_pgsql', 'serverVersion' => '16'], $configuration), $configuration);
         $this->translator = new QueryTranslator($this->doctrine, $isPostgres);
         $this->access = new Access($this);
+        $this->includes = new Includes($this);
     }
 
     /** @return list<class-string> */
@@ -110,6 +115,14 @@ final class Project
         return $this->plans[$method];
     }
 
+    /** Why a method still has to return a query builder. */
+    public function needs(Stmt\ClassMethod|Stmt\Function_ $function): ?string
+    {
+        $method = array_search($function, $this->methods, true);
+
+        return false === $method ? null : $this->kept[$method] ?? null;
+    }
+
     /** The query that a method returns, once converted. */
     public function returned(string $method): ?Builder
     {
@@ -137,6 +150,36 @@ final class Project
         return $this->calls[strtolower(Access::nameOf(Access::around($method, Stmt\ClassLike::class)).'::'.$method->name->toString())] ?? [];
     }
 
+    /** Whether `ON DELETE CASCADE` deletes the entities of a relation. */
+    public function isDeletedByDatabase(AssociationMapping $relation): bool
+    {
+        $mapping = $relation instanceof InverseSideMapping ? $this->doctrine->getClassMetadata($relation->targetEntity)->associationMappings[$relation->mappedBy] ?? null : null;
+
+        return $mapping instanceof ToOneOwningSideMapping && 'CASCADE' === strtoupper((string) ($mapping->joinColumns[0]->onDelete ?? ''));
+    }
+
+    /**
+     * The names of the fields of the forms that a method creates.
+     *
+     * @return list<string>
+     */
+    public function fields(Stmt\ClassMethod|Stmt\Function_ $function): array
+    {
+        $fields = [];
+        $finder = new NodeFinder();
+        foreach ($finder->findInstanceOf($function->stmts ?? [], Expr\ClassConstFetch::class) as $constant) {
+            $build = $this->methods[strtolower(Access::className($constant) ?? '').'::buildform'] ?? null;
+            foreach ($finder->findInstanceOf(null === $build ? [] : [$build], Expr\MethodCall::class) as $call) {
+                $name = $call->name instanceof Node\Identifier && 'add' === $call->name->toString() && ($call->args[0] ?? null) instanceof Node\Arg ? $call->args[0]->value : null;
+                if ($name instanceof Node\Scalar\String_) {
+                    $fields[] = $name->value;
+                }
+            }
+        }
+
+        return $fields;
+    }
+
     /** Converts the queries of the project, and the way it receives the entity manager. */
     public function convert(): void
     {
@@ -151,17 +194,38 @@ final class Project
             $this->kept += $needs;
         } while ($count !== \count($this->kept));
 
+        $flow = new Flow($this);
+        $flow->run();
+        $this->includes->read($flow);
+        // the queries are written again, with the relations that the code reads
+        $this->plans = $this->finders = [];
+        $this->access->reset();
+
         $rewriter = new Rewriter();
-        foreach ($this->plans as $method => $plan) {
+        foreach (array_keys($this->methods) as $method) {
+            $plan = $this->plan($method);
             $rewriter->add($plan);
-            array_map($this->access->use(...), $plan->holders);
+            array_walk($plan->holders, $this->access->use(...));
             if (null !== $plan->returned) {
                 $rewriter->returned($this->methods[$method], $plan->returned->query->getRootEntities()[0] ?? 'object');
             }
         }
+        $rewriter->add($this->includes->plan);
+        $writes = new Writes($this, $flow);
+        foreach (array_keys($this->methods) as $method) {
+            $plan = $writes->plan($method);
+            $plan->forget($this->methods[$method], $this, $this->plan($method));
+            $rewriter->add($plan);
+            array_map($this->access->use(...), $plan->holders);
+        }
+        $collections = new Collections($this);
+        foreach ($this->sources as $source) {
+            $rewriter->add($collections->plan($source));
+        }
         $injections = new Injections($this);
         foreach ($this->sources as $source) {
             $rewriter->apply($source);
+            $collections->types($source);
             $injections->apply($source);
         }
         $injections->paginators($this->sources);

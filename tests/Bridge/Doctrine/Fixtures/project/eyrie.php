@@ -15,6 +15,7 @@ namespace Eyrie\Tests\Bridge\Doctrine\Fixtures\Eyrie;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Eyrie\Database;
 use Eyrie\FindsEntities;
 use Eyrie\Results;
@@ -147,8 +148,8 @@ class ArticleRepository
         return $qb->orderBy('a.id')->getQuery()->getResult();
         */
         $query = $this->db->from(Article::class);
+        // TODO eyrie: "%" and "_" in the value of a LIKE are now plain characters
         if ([] !== $words) {
-            // TODO eyrie: "%" and "_" in the value of a LIKE are now plain characters
             $query = $query->where(fn(Article $a) => array_any($words, fn($word) => str_contains($a->title, $word)));
         }
 
@@ -219,6 +220,43 @@ class ArticleRepository
     {
         return $this->findBy(['status' => $status], ['id' => 'DESC'], 2);
     }
+
+    /** @return \Eyrie\Query<Article> */
+    private function discussed(): \Eyrie\Query
+    {
+        /* @doctrine
+        return $this->createQueryBuilder('a')->addSelect('c')->join('a.comments', 'c');
+        */
+        return $this->db->from(Article::class)
+            ->where(fn(Article $a) => count($a->comments) > 0)
+            ->include(fn(Article $a) => $a->comments);
+    }
+
+    /** The comments are sorted, and not the articles. */
+    public function discussion(int $id): ?Article
+    {
+        /* @doctrine
+        return $this->discussed()->andWhere('a.id = :id')->setParameter('id', $id)->orderBy('c.id')->getQuery()->getOneOrNullResult();
+        */
+        return $this->discussed()
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first();
+    }
+
+    public function save(Article $article, bool $flush = false): void
+    {
+        /* @doctrine
+        $this->getEntityManager()->persist($article);
+        */
+        // TODO eyrie: written here, whatever the parameter that asked for a flush()
+        $this->db->insert($article);
+
+        /* @doctrine
+        if ($flush) {
+            $this->getEntityManager()->flush();
+        }
+        */
+    }
 }
 
 class WriterRepository extends EntityRepository
@@ -240,6 +278,19 @@ class WriterRepository extends EntityRepository
             ->where(fn(Writer $w) => $w->age >= 18)
             ->orderBy(fn(Writer $w) => $w->name)
             ->toList();
+    }
+
+    private function aged(): QueryBuilder
+    {
+        // TODO eyrie: the code that calls this method still needs its query builder: Doctrine refuses the query: [Syntax Error] line 0, col 7: Error: Expected known function, got 'DECADE_OF'
+        return $this->createQueryBuilder('w')->andWhere('w.age IS NOT NULL');
+    }
+
+    /** A function of the application: the query is left, with the one that it starts from. */
+    public function decades(): array
+    {
+        // TODO eyrie: Doctrine refuses the query: [Syntax Error] line 0, col 7: Error: Expected known function, got 'DECADE_OF'
+        return $this->aged()->select('DECADE_OF(w.age)')->getQuery()->getSingleColumnResult();
     }
 
     /** Uses what only Doctrine has. */
@@ -400,5 +451,440 @@ final class Blog
     {
         // TODO eyrie: native SQL: see fromSql(), fetchAll() and execute() of Eyrie\Database
         return $this->em->createNativeQuery('SELECT 1', new Query\ResultSetMapping())->getResult();
+    }
+}
+
+/** Writes the articles. */
+final class Editor
+{
+    public function __construct(private readonly EntityManagerInterface $em, private readonly ArticleRepository $articles, private readonly Database $db)
+    {
+    }
+
+    public function create(Writer $author, string $title): Article
+    {
+        $article = $this->article($author, $title);
+        /* @doctrine
+        $this->em->persist($article);
+        $this->em->flush();
+        */
+        $this->db->insert($article);
+
+        return $article;
+    }
+
+    private function article(Writer $author, string $title): Article
+    {
+        $article = new Article();
+        $article->author = $author;
+        $article->title = $title;
+        $article->status = Status::Draft;
+        $article->views = 0;
+
+        return $article;
+    }
+
+    public function rename(int $id, string $title): bool
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first();
+        if (null === $article) {
+            return false;
+        }
+        $changes = $this->db->track($article);
+        $article->title = $title;
+        $article->views += 1;
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+
+        return true;
+    }
+
+    public function publish(int $id): void
+    {
+        $article = $this->articles->find($id) ?? throw new \InvalidArgumentException('No article');
+        $changes = $this->db->track($article);
+        $article->publish();
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+    }
+
+    /** The article comes from the caller, such as a controller. */
+    public function read(Article $article): void
+    {
+        $changes = $this->db->track($article);
+        ++$article->views;
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+    }
+
+    public function publishAll(Writer $author): int
+    {
+        $articles = $this->articles->findBy(['author' => $author]);
+        $changes = $this->db->track(...$articles);
+        foreach ($articles as $article) {
+            $article->publish();
+        }
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+
+        return \count($articles);
+    }
+
+    public function archiveOne(Writer $author): void
+    {
+        foreach ($this->articles->findBy(['author' => $author]) as $article) {
+            if (0 === $article->views) {
+                $changes = $this->db->track($article);
+                $article->status = Status::Archived;
+                /* @doctrine
+                $this->em->flush();
+                */
+                $changes->save();
+            }
+        }
+    }
+
+    /** The comments are written with the article. */
+    public function createWithComments(Writer $author, string $title, string ...$comments): void
+    {
+        $article = $this->article($author, $title);
+        foreach ($comments as $body) {
+            $comment = new Comment();
+            $comment->article = $article;
+            $comment->body = $body;
+            /* @doctrine
+            $article->comments->add($comment);
+            */
+            $article->comments[] = $comment;
+        }
+        /* @doctrine
+        foreach ($this->em->getRepository(Tag::class)->findAll() as $tag) {
+            $article->tags->add($tag);
+        }
+        */
+        foreach ($this->db->from(Tag::class)->toList() as $tag) {
+            $article->tags[] = $tag;
+        }
+        /* @doctrine
+        $this->em->persist($article);
+        $this->em->flush();
+        */
+        $this->db->transaction(function () use ($article): void {
+            $this->db->insert($article, ...$article->comments);
+            $this->db->link($article, fn(Article $a) => $a->tags, ...$article->tags);
+        });
+    }
+
+    public function comment(int $id, int $writer, string $body): void
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->first();
+        $comment = new Comment();
+        $comment->article = $article;
+        /* @doctrine
+        $comment->writer = $this->em->getReference(Writer::class, $writer);
+        */
+        $comment->writer = $this->db->reference(Writer::class, $writer);
+        $comment->body = $body;
+        /* @doctrine
+        $article->comments->add($comment);
+        */
+        $article->comments[] = $comment;
+        /* @doctrine
+        $this->em->flush();
+        */
+        $this->db->insert($comment);
+    }
+
+    public function moderate(int $id): void
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->first();
+        $deleted = [];
+        foreach ($article->comments as $comment) {
+            if ('Spam' === $comment->body) {
+                $deleted[] = $comment;
+                /* @doctrine
+                $article->comments->removeElement($comment);
+                */
+                $article->comments = array_values(array_filter($article->comments, static fn(Comment $item) => $item !== $comment));
+            }
+        }
+        /* @doctrine
+        $this->em->flush();
+        */
+        $this->db->delete(...$deleted);
+    }
+
+    /** @param list<string> $names */
+    public function retag(int $id, array $names): void
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->tags)
+            ->first();
+        $tags = $article->tags;
+        /* @doctrine
+        $article->tags->clear();
+        */
+        $article->tags = [];
+        /* @doctrine
+        foreach ($this->em->getRepository(Tag::class)->findBy(['name' => $names]) as $tag) {
+            $article->tags->add($tag);
+        }
+        */
+        foreach ($this->db->from(Tag::class)
+            ->where(fn(Tag $t) => in_array($t->name, $names, true))
+            ->toList() as $tag) {
+            $article->tags[] = $tag;
+        }
+        /* @doctrine
+        $this->em->flush();
+        */
+        $this->db->transaction(function () use ($article, $tags): void {
+            $this->db->unlink($article, fn(Article $a) => $a->tags, ...$tags);
+            $this->db->link($article, fn(Article $a) => $a->tags, ...$article->tags);
+        });
+    }
+
+    public function delete(int $id): void
+    {
+        /* @doctrine
+        $comment = $this->em->find(Comment::class, $id);
+        */
+        $comment = $this->db->from(Comment::class)
+            ->where(fn(Comment $c) => $c->id === $id)
+            ->first();
+        if (null !== $comment) {
+            /* @doctrine
+            $this->em->remove($comment);
+            $this->em->flush();
+            */
+            $this->db->delete($comment);
+        }
+    }
+
+    /** The comments are deleted with the article. */
+    public function deleteArticle(int $id): void
+    {
+        /* @doctrine
+        $article = $this->em->getRepository(Article::class)->find($id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->first();
+        /* @doctrine
+        $this->em->remove($article);
+        $this->em->flush();
+        */
+        $this->db->delete($article, ...$article->comments);
+    }
+
+    public function deleteSpam(): void
+    {
+        $deleted = [];
+        /* @doctrine
+        foreach ($this->em->getRepository(Comment::class)->findBy(['body' => 'Spam']) as $comment) {
+            $this->em->remove($comment);
+        }
+        */
+        foreach ($this->db->from(Comment::class)
+            ->where(fn(Comment $c) => $c->body === 'Spam')
+            ->toList() as $comment) {
+            $deleted[] = $comment;
+        }
+        /* @doctrine
+        $this->em->flush();
+        */
+        $this->db->delete(...$deleted);
+    }
+
+    /** One transaction for everything. */
+    public function answer(int $id, string $body): void
+    {
+        /* @doctrine
+        $comment = $this->em->find(Comment::class, $id);
+        */
+        $comment = $this->db->from(Comment::class)
+            ->where(fn(Comment $c) => $c->id === $id)
+            ->include(fn(Comment $c) => $c->article)
+            ->first();
+        $answer = new Comment();
+        $answer->article = $comment->article;
+        $answer->body = $body;
+        /* @doctrine
+        $this->em->persist($answer);
+        */
+        $changes = $this->db->track($comment->article);
+        $comment->article->views += 10;
+        /* @doctrine
+        $this->em->remove($comment);
+        $this->em->flush();
+        */
+        $this->db->transaction(function () use ($answer, $changes, $comment): void {
+            $this->db->insert($answer);
+            $changes->save();
+            $this->db->delete($comment);
+        });
+    }
+
+    /** @param list<string> $titles */
+    public function import(Writer $author, array $titles): void
+    {
+        $inserted = [];
+        foreach ($titles as $i => $title) {
+            /* @doctrine
+            $this->em->persist($this->article($author, $title));
+            */
+            $inserted[] = $this->article($author, $title);
+            if (1 === $i % 2) {
+                /* @doctrine
+                $this->em->flush();
+                */
+                $this->db->insert(...$inserted);
+                $inserted = [];
+            }
+        }
+        /* @doctrine
+        $this->em->flush();
+        */
+        $this->db->insert(...$inserted);
+    }
+
+    /** The article is new, or it exists. */
+    public function write(?int $id, Writer $author, string $title): void
+    {
+        /* @doctrine
+        $article = null === $id ? $this->article($author, $title) : $this->em->find(Article::class, $id);
+        */
+        $article = null === $id ? $this->article($author, $title) : $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first();
+        $article->title = $title;
+        /* @doctrine
+        $this->em->persist($article);
+        $this->em->flush();
+        */
+        // TODO eyrie: the entity is new or not: insert() when it has no primary key
+        if (isset($article->id)) {
+            $this->db->update($article);
+        } else {
+            $this->db->insert($article);
+        }
+    }
+
+    public function save(Writer $author, string $title): void
+    {
+        $this->articles->save($this->article($author, $title), true);
+        $first = $this->article($author, $title.' 2');
+        $this->articles->save($first);
+        /* @doctrine
+        $this->em->flush();
+        */
+    }
+
+    public function move(int $from, int $to): int
+    {
+        /* @doctrine
+        return $this->em->wrapInTransaction(function (EntityManagerInterface $em) use ($from, $to): int {
+            $comments = $em->getRepository(Comment::class)->findBy(['article' => $from]);
+            foreach ($comments as $comment) {
+                $comment->article = $em->getReference(Article::class, $to);
+            }
+
+            return \count($comments);
+        });
+        */
+        return $this->db->transaction(function (Database $db) use ($from, $to): int {
+            $comments = $db->from(Comment::class)
+                ->where(fn(Comment $c) => $c->article->id === $from)
+                ->toList();
+            $changes = $db->track(...$comments);
+            foreach ($comments as $comment) {
+                $comment->article = $db->reference(Article::class, $to);
+            }
+            $changes->save();
+
+            return \count($comments);
+        });
+    }
+
+    /** The changes come from code that is not followed. */
+    public function apply(callable $change): void
+    {
+        /* @doctrine
+        $change($this->em->find(Article::class, 1));
+        */
+        $change($this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === 1)
+            ->first());
+        // TODO eyrie: no change was found for this flush()
+        $this->em->flush();
+    }
+
+    /** @return list<string> */
+    public function summary(int $id): array
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->author)
+            ->include(fn(Article $a) => $a->comments)
+            ->include(fn(Article $a) => $a->tags)
+            ->first();
+        /* @doctrine
+        $names = $article->tags->map(static fn (Tag $tag) => $tag->name)->toArray();
+        */
+        $names = array_map(static fn (Tag $tag) => $tag->name, $article->tags);
+        /* @doctrine
+        $rated = $article->comments->filter(static fn (Comment $comment) => null !== $comment->rating);
+        */
+        $rated = array_filter($article->comments, static fn (Comment $comment) => null !== $comment->rating);
+        /* @doctrine
+        if ($article->comments->exists(static fn (int $key, Comment $comment) => 'Spam' === $comment->body) && !$article->tags->isEmpty()) {
+            $names[] = 'spam';
+        }
+        */
+        if (array_any($article->comments, static fn (Comment $comment) => 'Spam' === $comment->body) && [] !== $article->tags) {
+            $names[] = 'spam';
+        }
+        /* @doctrine
+        $first = $rated->first() ?: null;
+        */
+        $first = array_first($rated);
+
+        /* @doctrine
+        return [...$names, (string) $rated->count(), $first?->body ?? '', $article->author->name];
+        */
+        return [...$names, (string) count($rated), $first?->body ?? '', $article->author->name];
     }
 }

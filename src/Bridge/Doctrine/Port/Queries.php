@@ -443,9 +443,17 @@ final class Queries
         [$entity, $finder, $args] = $found;
         if (null !== $class = $this->project->access->ownRepository($call->var)) {
             $this->project->finders[strtolower($class)] = true;
+            if (null !== $entity && 'count' !== $finder) {
+                $this->plan->loads[$call] = [$entity, 'findall' === $finder || 'findby' === $finder];
+            }
             $magic = $call->name instanceof Identifier && 1 === preg_match('/^(findBy|findOneBy|countBy)[A-Z]/', $call->name->toString(), $m) ? $m[1] : null;
-            if (null !== $magic) {
-                $this->plan->replaced[$call] = new Expr\MethodCall(Context::copy($call->var), 'countBy' === $magic ? 'count' : $magic, array_map(static fn (Expr $value) => new Arg(Context::copy($value)), $args));
+            $include = null === $entity ? null : $this->project->includes->argument($call, $entity);
+            if (null !== $magic || null !== $include) {
+                $name = match ($magic) {
+                    'countBy' => 'count',
+                    default => $magic ?? $call->name,
+                };
+                $this->plan->replaced[$call] = new Expr\MethodCall(Context::copy($call->var), $name, [...array_map(static fn (Expr $value) => new Arg(Context::copy($value)), $args), ...null === $include ? [] : [$include]]);
                 $this->plan->changes[] = [[$this->statement], []];
             }
             $this->children($call, $variables);
@@ -650,7 +658,8 @@ final class Queries
         $builder = null === $start ? new Builder(new QueryBuilder($this->project->doctrine), new Track(), $call) : clone $start;
         $builder->track = $this->track();
         if (null === $key || null === $start) {
-            $builder->track->fail('the query builder comes from '.($call->name instanceof Identifier ? $call->name->toString() : '').'(), which is left as it was');
+            $reason = $this->project->kept[(string) $key] ?? '';
+            $builder->track->fail('' !== $reason ? $reason : 'the query builder comes from '.($call->name instanceof Identifier ? $call->name->toString() : '').'(), which is left as it was');
 
             return $builder;
         }
