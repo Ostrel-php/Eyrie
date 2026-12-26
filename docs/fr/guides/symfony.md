@@ -1,7 +1,7 @@
 ---
 title: Symfony
 description: Utiliser Eyrie dans une application Symfony, avec le préchauffage du cache, une commande de lint et un panneau du profiler.
-source_blob: c257e3a165fc
+source_blob: 92dc3575693b
 ---
 
 Eyrie fournit un bundle Symfony, pour Symfony 8.2 et plus.
@@ -152,7 +152,7 @@ public function readInShop(#[MapEntity(mapping: ['shop' => 'shop', 'slug' => 'sl
 - Le commentaire ci-dessus est lu par sa propre clé primaire : rien ne vérifie qu'il appartient à l'article. Comparez-les dans le contrôleur lorsque c'est important.
 - Une entité dont la clé primaire a plusieurs colonnes a besoin d'un `mapping:`. Une relation, comme `shop` ci-dessus, est donnée par la clé primaire de son entité.
 - Votre propre résolveur pour une entité passe en premier lorsque la route n'a qu'un `id` : sa priorité est 0 par défaut, et celle d'Eyrie -10. Lorsque la route nomme l'argument, comme `{post}` ou `{slug:post}`, ou avec `#[MapEntity]`, Eyrie passe en premier, à 110.
-- Les relations ne sont pas chargées. Faites la requête dans le contrôleur lorsqu'il a besoin d'[`include()`](relations.md#charger-les-relations).
+- Les relations ne sont pas chargées, sauf celles d'`include:`, comme `#[MapEntity(include: ['author', 'comments.author'])]`. Faites la requête dans le contrôleur lorsqu'il faut une closure d'[`include()`](relations.md#charger-les-relations), pour charger une partie d'une collection.
 - `#[MapEntity(disabled: true)]` laisse l'argument aux autres résolveurs. Une classe qui n'est pas une entité d'Eyrie leur est toujours laissée, comme une entité encore gérée par Doctrine.
 
 ## Valeurs uniques

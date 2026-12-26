@@ -1,7 +1,7 @@
 ---
 title: Eyrie im Vergleich zu Doctrine
 description: Was jedes ORM bietet, Funktion für Funktion, mit den gemessenen Unterschieden.
-source_blob: fbe9177337d7
+source_blob: 0e37ddc08627
 ---
 
 Eyrie und Doctrine ORM mappen beide PHP-Objekte auf Tabellen, mit unterschiedlichen Designs. Eyrie schreibt Abfragen als PHP-Closures, schreibt explizit und versioniert die gespeicherten Prozeduren, Funktionen und Trigger mit dem Schema. Doctrine bringt eine Unit of Work, Vererbung, Events und mehr Datenbanken mit. Beide folgen der semantischen Versionierung: Eyrie seit 1.0, Doctrine ORM in seinen 3.x-Versionen. Diese Seite vergleicht sie, um dir bei der Wahl zu helfen; [Von Doctrine kommend](doctrine.md) zeigt, wie man eine Anwendung umwandelt.
@@ -184,7 +184,7 @@ Der Mikro-Benchmark wurde am 25. Dezember 2026 mit `make bench` gemessen; der Sh
 | Symfony | **Ja**: Bundle, Flex-Rezept, Profiler-Panel, Cache-Warmup, Entitäten in Controllern, `UniqueEntity`, User Provider | **Ja**: DoctrineBundle, DoctrineMigrationsBundle |
 | Laravel | **Ja**: Service Provider, Octane-tauglich, User Provider, Regeln `Unique` und `Exists` | **Erweiterung**: laravel-doctrine/orm, von Drittanbietern |
 | PHPStan | **Ja**: Erweiterung, die den echten Übersetzer verwendet | **Erweiterung**: phpstan/phpstan-doctrine |
-| Migration zwischen beiden | **Ja**: Rector-Regel wandelt Doctrine-Entitäten um; arbeitet mit den Tabellen von Doctrine | **Nicht geprüft** |
+| Migration zwischen beiden | **Ja**: `eyrie-port` wandelt die Entitäten, die Abfragen, die Repositorys und `flush()` um; arbeitet mit den Tabellen von Doctrine | **Nicht geprüft** |
 | Ein Interface für jede Exception | **Ja**: `EyrieException` | **Nicht geprüft** |
 | API-Stabilität | **Ja**: 1.x: semantische Versionierung seit 1.0, Deprecations vor dem Entfernen | **Ja**: 3.x, semantische Versionierung |
 | Lizenz | **Ja**: MPL-2.0 | **Ja**: MIT |

@@ -1,7 +1,7 @@
 ---
 title: Abfragen schreiben
 description: Mit Eyrie Zeilen filtern, sortieren, paginieren, projizieren, gruppieren und sperren.
-source_blob: 01e4b14731e4
+source_blob: f2ef157e84c5
 ---
 
 Eine Abfrage beginnt mit `$db->from(Entity::class)` und verkettet Operatoren. Jeder Operator gibt eine neue Abfrage zurück und lässt die, auf der er aufgerufen wurde, unverändert: Eine Abfrage kann aufbewahrt und als Basis wiederverwendet werden.
@@ -238,6 +238,24 @@ $totals = $db->from(Order::class)->groupBy(
 Die Ergebnis-Closure behält ihre Bedeutung in PHP: Mit denselben Gruppen im Speicher gibt sie dieselben Ergebnisse zurück.
 
 `groupBy()` löst eine `Eyrie\Exception\LogicException` aus, wenn `orderBy()`, `take()` oder `skip()` davor stehen (sie gelten für die Gruppen: Rufe sie danach auf) oder wenn die Abfrage `distinct()`, `forUpdate()` oder `forShare()` enthält.
+
+### Mehrere Werte in einem Schlüssel
+
+Die Closure des Schlüssels kann ein Array zurückgeben. Die Closure des Ergebnisses liest seine Werte aus dem Schlüssel:
+
+```php
+$byStatusAndCountry = $db->from(Order::class)->groupBy(
+    fn(Order $o) => ['status' => $o->status, 'country' => $o->user->country?->code],
+    fn(array $key, array $orders) => [
+        'status' => $key['status'],
+        'country' => $key['country'],
+        'total' => array_sum(array_column($orders, 'amount')),
+    ],
+)->toList();
+// ... GROUP BY 1, 2 ORDER BY 1, 2
+```
+
+Die Namen sind optional: Mit `[$o->status, $o->amount]` ist der Status `$key[0]`. Das Ergebnis gibt die Werte einzeln zurück, und nicht den ganzen `$key`.
 
 ### Gruppen filtern und sortieren
 

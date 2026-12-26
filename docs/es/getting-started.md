@@ -1,7 +1,7 @@
 ---
 title: Primeros pasos
 description: Instala Eyrie, mapea una entidad, crea su tabla, inserta una fila y escribe una primera consulta.
-source_blob: 0b7a25052472
+source_blob: 82355b056b46
 ---
 
 Esta página construye un pequeño proyecto desde cero: instala Eyrie, mapea una clase a una tabla, crea la tabla, inserta una fila y después la consulta. Si se siguen en orden, cada paso funciona tal como está escrito. Los ejemplos usan PostgreSQL; las guías de [MySQL](guides/mysql.md) y [SQLite](guides/sqlite.md) indican las diferencias de las otras bases de datos.
@@ -247,7 +247,7 @@ Guías:
 - [Pruebas](guides/testing.md): probar el código que usa Eyrie.
 - [MySQL y MariaDB](guides/mysql.md) y [SQLite](guides/sqlite.md): las diferencias de estas bases de datos.
 - [Herramientas de calidad de código](guides/code-tools.md): PHPStan, PHP-CS-Fixer y Rector.
-- [Migrar desde Doctrine](guides/doctrine.md): convertir las entidades de Doctrine.
+- [Migrar desde Doctrine](guides/doctrine.md): convertir una aplicación de Doctrine.
 - [Eyrie frente a Doctrine](guides/eyrie-vs-doctrine.md): los dos ORM comparados, funcionalidad por funcionalidad, con mediciones.
 - [Errores y resolución de problemas](guides/errors.md): las excepciones de Eyrie y cómo resolverlas.
 - [Referencia de configuración](guides/configuration.md): cada opción, con y sin framework.

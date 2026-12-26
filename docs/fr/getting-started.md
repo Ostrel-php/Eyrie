@@ -1,7 +1,7 @@
 ---
 title: Démarrage
 description: Installer Eyrie, mapper une entité, créer sa table, insérer une ligne et écrire une première requête.
-source_blob: 0b7a25052472
+source_blob: 82355b056b46
 ---
 
 Cette page construit un petit projet à partir de zéro : elle installe Eyrie, mappe une classe sur une table, crée la table, insère une ligne, puis l'interroge. Suivie dans l'ordre, chaque étape fonctionne telle qu'elle est écrite. Les exemples utilisent PostgreSQL ; les guides [MySQL](guides/mysql.md) et [SQLite](guides/sqlite.md) donnent les différences des autres bases de données.
@@ -247,7 +247,7 @@ Guides :
 - [Tests](guides/testing.md) : tester le code qui utilise Eyrie.
 - [MySQL et MariaDB](guides/mysql.md) et [SQLite](guides/sqlite.md) : les différences de ces bases de données.
 - [Outils de qualité du code](guides/code-tools.md) : PHPStan, PHP-CS-Fixer et Rector.
-- [Venir de Doctrine](guides/doctrine.md) : convertir les entités de Doctrine.
+- [Venir de Doctrine](guides/doctrine.md) : convertir une application de Doctrine.
 - [Eyrie face à Doctrine](guides/eyrie-vs-doctrine.md) : les deux ORM comparés, fonctionnalité par fonctionnalité, avec des mesures.
 - [Erreurs et dépannage](guides/errors.md) : les exceptions d'Eyrie, et comment les résoudre.
 - [Référence de configuration](guides/configuration.md) : chaque option, avec et sans framework.

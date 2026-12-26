@@ -1,7 +1,7 @@
 ---
 title: Écrire des requêtes
 description: Filtrer, trier, paginer, projeter, grouper et verrouiller des lignes avec Eyrie.
-source_blob: 01e4b14731e4
+source_blob: f2ef157e84c5
 ---
 
 Une requête commence par `$db->from(Entity::class)` et enchaîne des opérateurs. Chaque opérateur retourne une nouvelle requête, et laisse inchangée celle sur laquelle il a été appelé : une requête peut être conservée et réutilisée comme base.
@@ -238,6 +238,24 @@ $totals = $db->from(Order::class)->groupBy(
 La closure de résultat garde sa signification en PHP : avec les mêmes groupes en mémoire, elle retourne les mêmes résultats.
 
 `groupBy()` lève une `Eyrie\Exception\LogicException` lorsque `orderBy()`, `take()` ou `skip()` le précèdent (ils s'appliquent aux groupes : appelez-les après), ou lorsque la requête a `distinct()`, `forUpdate()` ou `forShare()`.
+
+### Plusieurs valeurs dans une clé
+
+La closure de la clé peut retourner un tableau. La closure du résultat lit ses valeurs dans la clé :
+
+```php
+$byStatusAndCountry = $db->from(Order::class)->groupBy(
+    fn(Order $o) => ['status' => $o->status, 'country' => $o->user->country?->code],
+    fn(array $key, array $orders) => [
+        'status' => $key['status'],
+        'country' => $key['country'],
+        'total' => array_sum(array_column($orders, 'amount')),
+    ],
+)->toList();
+// ... GROUP BY 1, 2 ORDER BY 1, 2
+```
+
+Les noms sont facultatifs : avec `[$o->status, $o->amount]`, le statut est `$key[0]`. Le résultat retourne les valeurs une par une, et non la `$key` entière.
 
 ### Filtrer et trier les groupes
 
