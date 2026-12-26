@@ -202,7 +202,7 @@ security:
 ```
 
 - With a session, the user is read again on each request, by primary key.
-- `password_property` names the property holding the hash. When the algorithm or its cost changes, Symfony hashes the password again at the next login, and Eyrie writes this column alone. Without it, the previous hash is kept.
+- `password_property` names the property holding the hash. When the algorithm or its cost changes, Symfony hashes the password again at the next login, and Eyrie writes this column alone. Without it, or when the property is `readonly`, the previous hash is kept: make it `private(set)`.
 - The user is loaded with the relation marked with `#[Tenant]`, and no other one. An entity with its own `__serialize()` must keep its primary key in the session.
 - The provider reads the users of **every tenant**, as the tenant usually comes from the user. `property` must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`. Put a `#[Unique]` on this property alone, which `eyrie:schema:check` reports as it does not contain the tenant, and `#[UniqueEntity(['email'], allTenants: true)]`. When an address can be used by several tenants, write a [provider of your own][user-provider], which finds the tenant first, such as from the host.
 

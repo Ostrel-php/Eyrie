@@ -50,7 +50,9 @@ final class UniqueEntityValidator extends ConstraintValidator
         $values = [];
         $known = Hydrator::values($value);
         foreach ($constraint->fields as $property) {
-            if (\array_key_exists($property, $known) && !Hydrator::hides($value, $property, $known[$property])) {
+            if (str_contains($property, '.')) { // in a value object
+                $values[$property] = array_reduce(explode('.', $property), static fn (mixed $object, string $step): mixed => \is_object($object) ? Hydrator::read($object, $step) : null, $value);
+            } elseif (\array_key_exists($property, $known) && !Hydrator::hides($value, $property, $known[$property])) {
                 $values[$property] = $known[$property];
             } elseif (null !== $stored = self::stored($db, $value, $meta, $property)) {
                 $values[$property] = $stored;

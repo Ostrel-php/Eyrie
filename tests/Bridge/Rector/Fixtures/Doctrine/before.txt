@@ -278,14 +278,27 @@ class Shelf
     private Collection $byState;
 
     /** @var Collection<int, Book> */
+    #[ORM\OneToMany(targetEntity: Book::class, mappedBy: 'shelf')]
+    #[ORM\OrderBy(['boughtAt' => 'DESC'])]
+    private Collection $byDate;
+
+    /** @var Collection<int, Book> */
     #[ORM\OneToMany(targetEntity: Book::class, mappedBy: 'shelf', indexBy: 'subtitle')]
     #[ORM\OrderBy(['isbn' => 'ASC', 'author' => 'ASC'])]
     private Collection $refused;
 }
 
+trait Bought
+{
+    #[ORM\Column]
+    private \DateTimeImmutable $boughtAt;
+}
+
 #[ORM\Entity]
 class Book
 {
+    use Bought;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

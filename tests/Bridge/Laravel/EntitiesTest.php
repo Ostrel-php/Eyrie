@@ -20,9 +20,12 @@ use Eyrie\Exception\LogicException;
 use Eyrie\Tests\Fixtures\Accounts\Account;
 use Eyrie\Tests\Fixtures\Accounts\Badge;
 use Eyrie\Tests\Fixtures\Accounts\Client;
+use Eyrie\Tests\Fixtures\Accounts\Contact;
+use Eyrie\Tests\Fixtures\Accounts\Guest;
 use Eyrie\Tests\Fixtures\Accounts\Member;
 use Eyrie\Tests\Fixtures\Accounts\Rank;
 use Eyrie\Tests\Fixtures\Accounts\Shop;
+use Eyrie\Tests\Fixtures\AccountsPartial\Voucher;
 use Eyrie\Tests\Fixtures\Filters\Only;
 use Eyrie\Tests\TestCase;
 use Illuminate\Auth\AuthManager;
@@ -37,6 +40,7 @@ use Illuminate\Hashing\HashServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
+use Illuminate\Support\Stringable;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Factory;
@@ -97,6 +101,8 @@ final class EntitiesTest extends TestCase
         self::assertInstanceOf(Account::class, $provider->retrieveByCredentials(['email' => ['ada@example.com', 'nobody@example.com']]));
         self::assertInstanceOf(Account::class, $provider->retrieveById('1'), 'the session and the cookies hold a text');
         self::assertNull($provider->retrieveById('1abc'));
+        self::assertNull($provider->retrieveById('+1'));
+        self::assertInstanceOf(Account::class, $provider->retrieveByCredentials(['email' => new Stringable('ada@example.com')]));
         self::assertNull($provider->retrieveById(99));
     }
 
@@ -109,6 +115,8 @@ final class EntitiesTest extends TestCase
         yield 'number that MySQL finds equal to a text' => [['email' => 0]];
         yield 'text cut by PostgreSQL' => [['email' => "ada@example.com\0x"]];
         yield 'list of several users' => [['email' => ['ada@example.com', 'alan@example.com']]];
+        yield 'text object cut by PostgreSQL' => [['email' => new Stringable("ada@example.com\0x")]];
+        yield 'identifier written another way' => [['id' => '01']];
         yield 'empty list' => [['email' => []]];
         yield 'structure' => [['email' => [['ada@example.com']]]];
     }
@@ -153,7 +161,7 @@ final class EntitiesTest extends TestCase
         self::assertSame(['first@example.com', 'first'], [$client->email, $client->shop->name]);
         $provider->rehashPasswordIfRequired($client, ['password' => 'secret']);
         $provider->updateRememberToken($client, 'no column holds it');
-        self::assertSame(5, password_get_info($provider->retrieveById(2)?->getAuthPassword() ?? '')['options']['cost'] ?? null, 'a readonly password');
+        self::assertSame(5, password_get_info($provider->retrieveById(2)?->getAuthPassword() ?? '')['options']['cost'] ?? null);
     }
 
     public function testTheRememberTokenIsWritten(): void
@@ -211,7 +219,9 @@ final class EntitiesTest extends TestCase
         self::assertSame([], $this->errors('ada@example.com', new Unique(Account::class, 'email', ignore: $this->database->from(Account::class)->where(static fn (Account $a) => 1 === $a->id)->first())));
 
         self::assertSame([], $this->errors('1', new Exists(Account::class, 'id')));
-        self::assertSame(['The value is taken.'], $this->errors('0001', new Unique(Account::class, 'id')), 'written another way');
+        foreach (['0001', '+1', 1.0] as $value) {
+            self::assertSame(['The value is taken.'], $this->errors($value, new Unique(Account::class, 'id')), 'written another way');
+        }
         foreach (['99', 'abc', '1abc', [1], 1.5, 1e25, true, '99999999999999999999'] as $value) {
             self::assertSame(['The value is unknown.'], $this->errors($value, new Exists(Account::class, 'id')));
         }
@@ -244,6 +254,45 @@ final class EntitiesTest extends TestCase
 
         self::assertSame($exists ? [] : ['The value is unknown.'], $this->errors($value, new Exists(Badge::class, $property)));
         self::assertSame($exists ? ['The value is taken.'] : [], $this->errors($value, new Unique(Badge::class, $property)));
+    }
+
+    /** @return iterable<string, array{string, mixed, bool}> */
+    public static function dates(): iterable
+    {
+        yield 'in the time zone of PHP' => ['arrival', '2026-07-01 10:00:00', true];
+        yield 'with its own time zone' => ['arrival', '2026-07-01T08:00:00Z', true];
+        yield 'the same text in UTC' => ['arrival', '2026-07-01 12:00:00', false];
+        yield 'relative' => ['arrival', 'tomorrow', false];
+        yield 'not a day' => ['arrival', '2026-02-31', false];
+        yield 'text in a date column' => ['birthday', '2000-01-02', true];
+        yield 'not a date in a date column' => ['birthday', '2026-02-31', false];
+        yield 'text in a number column' => ['card', '0', true];
+        yield 'not a number in a number column' => ['card', '0abc', false];
+    }
+
+    #[DataProvider('dates')]
+    public function testDatesAndNumbersOfTheColumns(string $property, mixed $value, bool $exists): void
+    {
+        $zone = date_default_timezone_get();
+        date_default_timezone_set('Europe/Paris');
+        try {
+            $this->database->insert(new Guest('g', new Contact('1'), arrival: new \DateTimeImmutable('2026-07-01 10:00:00'), birthday: '2000-01-02'));
+            self::assertSame($exists ? [] : ['The value is unknown.'], $this->errors($value, new Exists(Guest::class, $property)));
+        } finally {
+            date_default_timezone_set($zone);
+        }
+    }
+
+    public function testADeletedValueCanBeUsedAgainWhenItsKeyLeavesItOut(): void
+    {
+        if (self::isMysql()) {
+            self::markTestSkipped('MySQL and MariaDB have no partial index');
+        }
+        self::tables($this->database, __DIR__.'/../../Fixtures/AccountsPartial');
+        $this->database->insert($voucher = new Voucher('v'));
+        self::assertSame(['The value is taken.'], $this->errors('v', new Unique(Voucher::class, 'code')));
+        $this->database->softDelete($voucher);
+        self::assertSame([], $this->errors('v', new Unique(Voucher::class, 'code')));
     }
 
     public function testTheRuleUniqueReadsTheRowsOfTheKey(): void

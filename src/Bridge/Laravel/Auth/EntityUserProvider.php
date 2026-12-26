@@ -54,7 +54,7 @@ final readonly class EntityUserProvider implements UserProvider
         if (null === Entities::field($this->class, $property)) {
             throw new LogicException("getAuthIdentifierName() of {$this->class} returns $property, which is not a property stored in a column");
         }
-        $id = Entities::value($this->class, $property, $identifier);
+        $id = Entities::value($this->class, $property, $identifier, exact: true);
 
         return null === $id ? null : Entities::users($this->db, $this->class, [$property => $id])[0] ?? null;
     }
@@ -109,8 +109,8 @@ final readonly class EntityUserProvider implements UserProvider
             }
             $value = $value instanceof Arrayable ? $value->toArray() : $value;
             $value = \is_array($value)
-                ? array_values(array_filter(array_map(fn (mixed $item) => Entities::value($this->class, $property, $item), $value), static fn (mixed $item) => null !== $item))
-                : Entities::value($this->class, $property, $value);
+                ? array_values(array_filter(array_map(fn (mixed $item) => Entities::value($this->class, $property, $item, exact: true), $value), static fn (mixed $item) => null !== $item))
+                : Entities::value($this->class, $property, $value, exact: true);
             if (null === $value) {
                 return null; // a missing value identifies nobody
             }

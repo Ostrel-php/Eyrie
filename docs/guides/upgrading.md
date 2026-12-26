@@ -1,6 +1,6 @@
 ---
 title: Upgrading
-description: "What to do after each update of Eyrie, and the changes to check when upgrading from 0.12."
+description: "What to do after each update of Eyrie, and the changes to check when upgrading from 0.12 or 1.0."
 ---
 
 This page tells what to do after updating Eyrie, and lists the changes that may require a change in your code. The [changelog][changelog] lists every change of every version.
@@ -19,9 +19,20 @@ This page tells what to do after updating Eyrie, and lists the changes that may 
 The public API is what the documentation describes, listed in [ADR 0014][adr-0014]. The classes and methods marked `@internal` are not part of it, nor the generated SQL, the content of the cache directory, the profiler panel and the error messages.
 
 - **Before 1.0,** a minor version could break the public API. Each break is listed in the changelog under "Changed" or "Removed".
-- **From 1.0,** a minor or patch version breaks nothing. A feature is deprecated for at least one minor version before it is removed in a major version, and each major version comes with an `UPGRADE-x.0.md` file.
+- **From 1.0,** a minor or patch version breaks nothing, apart from a query that ignored a tenant or a filter without a word: it may throw instead. A feature is deprecated for at least one minor version before it is removed in a major version, and each major version comes with an `UPGRADE-x.0.md` file.
 
 Require `ostrel-php/eyrie:^1.0`: Composer then accepts every 1.x version, and no break.
+
+## From 1.0 to 1.1
+
+Two queries ran in 1.0 while they ignored a tenant or a filter. They now throw an `Eyrie\Exception\LogicException`:
+
+- **An entity with a `#[Tenant]` read through a join inside a subquery,** such as `array_any($p->comments, fn(Comment $c) => $c->author->name === $name)`, on a database without tenant: it read the rows of every tenant. Use the copy of `forTenant()`, or `allTenants()` when this is what you want.
+- **A query inside a closure that starts from another copy of the database,** with a filter or a tenant that the query around it does not have: they were not applied. Start both queries from the same copy.
+
+In Symfony, a controller argument typed with an entity is now resolved by Eyrie. A resolver of your own still comes first when the route has an `id`. When the route names the argument, such as `/posts/{post}`, give yours a priority above 110, or put `#[MapEntity(disabled: true)]` on the argument: see [Entities in controllers](symfony.md#entities-in-controllers).
+
+The generated SQL of `Query::count()` no longer sorts, and a query that threw because of a filter on another entity now runs: see [Filters for every query](queries.md#filters-for-every-query).
 
 ## From 0.12 to 1.0
 

@@ -184,7 +184,7 @@ final class User implements Authenticatable
 }
 ```
 
-`Auth::attempt(['email' => $email, 'password' => $password])` finds the user by the properties given, apart from the password. The remember token, and a password hashed again when the configuration changes, are written alone, in their column. The user is loaded with the relation marked with `#[Tenant]`, and no other one.
+`Auth::attempt(['email' => $email, 'password' => $password])` finds the user by the properties given, apart from the password. The remember token, and a password hashed again when the configuration changes, are written alone, in their column. A `readonly` password keeps its previous hash: make it `private(set)`. The user is loaded with the relation marked with `#[Tenant]`, and no other one.
 
 The provider reads the users of **every tenant**, as the tenant usually comes from the user. The address must then be unique among all of them: two users found throw an `Eyrie\Exception\LogicException`.
 

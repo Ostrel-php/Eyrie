@@ -267,15 +267,27 @@ class Shelf
     public private(set) array $byState;
 
     /** @var list<Book> */
+    #[ReferencedBy(Book::class, 'shelf', orderBy: ['boughtAt' => SortDirection::Descending])]
+    public private(set) array $byDate;
+
+    /** @var list<Book> */
     #[ReferencedBy(Book::class, 'shelf')]
     #[ORM\OneToMany(indexBy: 'subtitle')]
     #[ORM\OrderBy(['isbn' => 'ASC', 'author' => 'ASC'])]
     public private(set) array $refused;
 }
 
+trait Bought
+{
+    #[Column(type: 'TIMESTAMP(0)')]
+    public protected(set) DateTimeImmutable $boughtAt;
+}
+
 #[\Eyrie\Mapping\Entity]
 class Book
 {
+    use Bought;
+
     public private(set) int $id;
 
     public private(set) Shelf $shelf;

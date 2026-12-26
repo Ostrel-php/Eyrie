@@ -39,6 +39,7 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\Node\Stmt\Trait_;
+use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\UnionType;
 use PhpParser\NodeFinder;
 use PHPStan\Reflection\ReflectionProvider;
@@ -591,9 +592,17 @@ final class DoctrineEntityRector extends AbstractRector
     {
         [$name, $rest] = [...explode('.', $path, 2), null];
         $node = $this->classes->resolveClassFromName($class);
-        $property = $node instanceof Class_ ? $this->properties($node)[$name] ?? null : null;
-        if (null === $property) {
+        if (!$node instanceof Class_ && !$node instanceof Trait_) {
             return null;
+        }
+        $property = $this->properties($node)[$name] ?? null;
+        if (null === $property) {
+            $origins = array_merge($node instanceof Class_ && null !== $node->extends ? [$node->extends] : [], ...array_map(static fn (TraitUse $use) => $use->traits, $node->getTraitUses()));
+            foreach ($origins as $origin) {
+                $property ??= $this->stored((string) $this->getName($origin), $path);
+            }
+
+            return $property;
         }
         $orm = $this->attributes($property);
         $type = $this->typeName($property);
@@ -603,13 +612,13 @@ final class DoctrineEntityRector extends AbstractRector
         if ([] !== $orm) {
             return isset($orm['Column']) ? $property : null;
         }
-        // an entity that is converted already
+        // converted already: Doctrine only sorts and indexes by a property that it maps
         $isRelation = null !== $type && $this->reflections->hasClass($type) && array_any(
             [Entity::class, self::ORM.'Entity'],
             fn (string $entity) => [] !== $this->reflections->getClass($type)->getNativeReflection()->getAttributes($entity),
         );
 
-        return $isRelation || 'array' === $type || !$this->isConverted($node) || null !== $this->converted($property, NotMapped::class) ? null : $property;
+        return $isRelation || 'array' === $type || null !== $this->converted($property, NotMapped::class) ? null : $property;
     }
 
     /**

@@ -18,7 +18,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
-/** A user whose tenant is a relation, with a version, a readonly password, and another identifier than its primary key. */
+/** A user whose tenant is a relation, with a version, and another identifier than its primary key. */
 #[Entity(table: 'bridge_clients')]
 #[UniqueEntity(['email'], allTenants: true)]
 final class Client implements UserInterface, PasswordAuthenticatedUserInterface, Authenticatable
@@ -31,7 +31,7 @@ final class Client implements UserInterface, PasswordAuthenticatedUserInterface,
     #[Tenant]
     public Shop $shop;
 
-    public function __construct(public int $number, public string $email, public readonly string $password = '')
+    public function __construct(public int $number, public string $email, public private(set) string $password = '')
     {
     }
 

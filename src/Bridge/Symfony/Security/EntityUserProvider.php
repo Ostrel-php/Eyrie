@@ -46,7 +46,7 @@ final readonly class EntityUserProvider implements UserProviderInterface, Passwo
     public function __construct(Database $db, private string $class, private string $property, private ?string $passwordProperty = null)
     {
         $this->db = $db->allTenants();
-        if (null !== $passwordProperty && !isset(Metadata::for($class)->fields[$passwordProperty])) {
+        if (null !== $passwordProperty && !Entities::isWritable($class, $passwordProperty)) {
             throw new LogicException("The password_property of the user provider names {$class}::\${$passwordProperty}, which is not a property stored in a column");
         }
     }
@@ -61,7 +61,7 @@ final readonly class EntityUserProvider implements UserProviderInterface, Passwo
      */
     public function loadUserByIdentifier(string $identifier): UserInterface
     {
-        $value = Entities::value($this->class, $this->property, $identifier);
+        $value = Entities::value($this->class, $this->property, $identifier, exact: true);
         $users = null === $value ? [] : Entities::users($this->db, $this->class, [$this->property => $value], 2);
         if (1 < \count($users)) {
             throw new LogicException("Several {$this->class} have the same \${$this->property}: a user is identified by a unique property, among all the tenants");

@@ -17,6 +17,7 @@ use Eyrie\Tests\Fixtures\Accounts\Member;
 use Eyrie\Tests\Fixtures\Accounts\Seat;
 use Eyrie\Tests\Fixtures\Accounts\Shop;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 final class EntityController
@@ -64,6 +65,11 @@ final class EntityController
     public function badge(#[MapEntity(mapping: ['token' => 'token'])] Badge $badge): Response
     {
         return new Response($badge->label);
+    }
+
+    public function source(#[MapQueryParameter] ?Account $account = null): Response
+    {
+        return new Response($account->email ?? 'no filter');
     }
 
     public function disabled(#[MapEntity(disabled: true)] ?Account $account = null): Response

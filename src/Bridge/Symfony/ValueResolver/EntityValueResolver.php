@@ -15,6 +15,7 @@ use Eyrie\Bridge\Symfony\Attribute\MapEntity;
 use Eyrie\Database;
 use Eyrie\Exception\LogicException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Attribute\ValueResolver;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -76,9 +77,12 @@ final readonly class EntityValueResolver implements ValueResolverInterface
     private function given(Request $request, ArgumentMetadata $argument, string $class, ?MapEntity $options): array
     {
         $attributes = $request->attributes;
-        /** @var array<string, mixed> $parameters by their name in the route, before `{slug:post}` groups them by argument */
+        /** @var array<string, string|array{string, string}> $mapping `{slug:post}` gives ['slug' => 'post'], `{s:post.slug}` ['s' => ['post', 'slug']] */
+        $mapping = $attributes->get('_route_mapping', []);
+        /** @var array<string, mixed> $parameters by their name in the route */
         $parameters = $attributes->get('_route_params', []);
-        $route = $parameters + $attributes->all();
+        // the attributes first, which a listener may have decoded: they only lack the parameters grouped by argument
+        $route = $attributes->all() + array_intersect_key($parameters, $mapping);
         $name = $argument->getName();
         if (null !== $options && [] !== $options->mapping) {
             $values = [];
@@ -92,11 +96,13 @@ final readonly class EntityValueResolver implements ValueResolverInterface
             return isset($route[$options->id]) ? [self::id($class) => $route[$options->id]] : [];
         }
         if (null === $options && $this->guess) {
+            if ([] !== $argument->getAttributesOfType(ValueResolver::class, ArgumentMetadata::IS_INSTANCEOF)) {
+                return []; // it comes from somewhere else, such as #[MapQueryParameter]
+            }
+
             return isset($route['id']) ? [self::id($class) => $route['id']] : [];
         }
         $values = [];
-        /** @var array<string, string|array{string, string}> $mapping `{slug:post}` gives ['slug' => 'post'], `{s:post.slug}` ['s' => ['post', 'slug']] */
-        $mapping = $attributes->get('_route_mapping', []);
         foreach ($mapping as $parameter => $target) {
             [$target, $property] = \is_array($target) ? $target : [$target, $parameter];
             if ($target === $name) {
