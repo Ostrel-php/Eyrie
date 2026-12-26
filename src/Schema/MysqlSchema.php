@@ -20,7 +20,7 @@ use Eyrie\Sql\Mysql;
  * The tables of the entities on MySQL or MariaDB: created, or compared with the ones of a database. The database writes the
  * expected columns itself, in a temporary table: both tables are then described in the same way, with their default values as SQL.
  *
- * @phpstan-type Definition array{type: string, collation: ?string, nullable: bool, default: ?string, extra: string, comment: string, generated: ?string}
+ * @phpstan-type Definition array{type: string, collation: ?string, nullable: bool, default: ?string, extra: string, comment: string, generated: ?string, check: ?string}
  * @phpstan-type ForeignKey array{table: string, columns: non-empty-array<string, string>, cascade: bool}
  *
  * @internal
@@ -58,7 +58,10 @@ final readonly class MysqlSchema
             SqliteSchema::numberKeys($table, $this->dialect->name());
             $lines = array_map(fn (Column $column) => $this->column($table, $column, $existing), array_values($table->columns));
             $lines[] = 'PRIMARY KEY ('.self::columns($table->primaryKey).')';
-            $statements[] = \sprintf("CREATE TABLE `%s` (\n    %s\n) %s;", $table->name, implode(",\n    ", $lines), $this->options());
+            foreach ($table->checks as $name => $expression) {
+                $lines[] = self::check($name, $expression);
+            }
+            $statements[] = \sprintf("CREATE TABLE `%s` (\n    %s\n) %s;", $table->name, implode(",\n    ", $lines), $this->options().(null === $table->comment ? '' : ' COMMENT='.self::text($table->comment)));
             array_push($statements, ...array_values($this->indexes($table)));
             array_push($keys, ...array_map(static fn (array $key) => self::foreignKey($table->name, $key), $table->foreignKeys));
         }
@@ -80,11 +83,11 @@ final readonly class MysqlSchema
      * @param list<string>                   $created  the ones known to be created by Eyrie
      * @param \Closure(string, string): bool $ignored  whether a column of a table is left alone
      *
-     * @return array{required: list<string>, leftovers: list<string>, tables: list<string>}
+     * @return array{required: list<string>, comments: list<string>, leftovers: list<string>, tables: list<string>}
      */
     public function compare(array $expected, array $names, array $created, History $history, \Closure $ignored): array
     {
-        $actual = $definitions = $types = $required = $keys = [];
+        $actual = $definitions = $types = $required = $keys = $comments = [];
         $existing = array_flip($this->names());
         foreach (array_filter($names, static fn (string $name) => isset($existing[$name])) as $name) {
             $definitions[$name] = $this->definitions($name);
@@ -105,7 +108,7 @@ final readonly class MysqlSchema
             }
         }
         foreach (array_intersect_key($expected, $actual) as $name => $table) {
-            $this->alter($table, $actual[$name], $definitions[$name], $types, $required, $keys);
+            $this->alter($table, $actual[$name], $definitions[$name], $types, $history, $required, $keys, $comments);
         }
         $new = $this->create(array_diff_key($expected, $actual), $types);
         foreach ($actual as $name => $table) {
@@ -119,6 +122,7 @@ final readonly class MysqlSchema
 
         return [
             'required' => [...$required, ...$new, ...$keys],
+            'comments' => $comments,
             'leftovers' => array_map(self::quote(...), $diff->leftovers()),
             'tables' => array_map(self::quote(...), $diff->removedTables()),
         ];
@@ -137,10 +141,17 @@ final readonly class MysqlSchema
      * @param array<string, array{type: string, collation: ?string}> $types      see create()
      * @param list<string>                                           $statements
      * @param list<string>                                           $keys       statements of the foreign keys, run after the new tables
+     * @param list<string>                                           $comments   statements that only change a comment
      */
-    private function alter(Table $table, Table $current, array $actual, array $types, array &$statements, array &$keys): void
+    private function alter(Table $table, Table $current, array $actual, array $types, History $history, array &$statements, array &$keys, array &$comments): void
     {
         $expected = $this->expected($table, $types);
+        // as on PostgreSQL: see SchemaDiff
+        foreach (array_keys($current->checksWithout($table)) as $name) {
+            if ($history->named($name)) {
+                $statements[] = \sprintf('ALTER TABLE `%s` DROP CONSTRAINT `%s`;', $table->name, $name);
+            }
+        }
         foreach ($table->columns as $name => $column) {
             $sql = $this->column($table, $column, $types, true);
             if (!isset($actual[$name])) {
@@ -150,7 +161,13 @@ final readonly class MysqlSchema
                 $statements[] = \sprintf('%sALTER TABLE `%s` ADD COLUMN %s;', $note, $table->name, $sql);
                 continue;
             }
-            $this->change($table, $column, $expected[$name], $actual[$name], $statements);
+            $this->change($table, $current, $column, $expected[$name], $actual[$name], $statements, $comments);
+        }
+        if (null !== $table->comment && $table->comment !== $current->comment) {
+            $comments[] = \sprintf('ALTER TABLE `%s` COMMENT=%s;', $table->name, self::text($table->comment));
+        }
+        foreach ($table->checksWithout($current) as $name => $expression) {
+            $statements[] = \sprintf("-- Fails if a row of `%s` breaks it.\nALTER TABLE `%1\$s` ADD %s;", $table->name, self::check($name, $expression));
         }
         if ([] === $current->primaryKey) {
             $statements[] = \sprintf('ALTER TABLE `%s` ADD PRIMARY KEY (%s);', $table->name, self::columns($table->primaryKey));
@@ -174,8 +191,9 @@ final readonly class MysqlSchema
      * @param Definition   $expected
      * @param Definition   $actual
      * @param list<string> $statements
+     * @param list<string> $comments
      */
-    private function change(Table $table, Column $column, array $expected, array $actual, array &$statements): void
+    private function change(Table $table, Table $current, Column $column, array $expected, array $actual, array &$statements, array &$comments): void
     {
         $accepted = $this->accepts($table, $column, $actual['type']);
         $isComputed = $expected['generated'] !== $actual['generated'];
@@ -183,32 +201,53 @@ final readonly class MysqlSchema
             && (null === $expected['collation'] || null === $actual['collation'] || $expected['collation'] === $actual['collation'])
             && (null === $column->default || $expected['default'] === $actual['default'])
             && (!$column->identity || str_contains($actual['extra'], 'auto_increment'))) {
-            return;
+            if (null === $column->comment || $column->comment === $actual['comment']) {
+                return;
+            }
+            $statements = &$comments; // the same definition, with its new comment
         }
         $name = "`{$column->name}`";
         $alter = "ALTER TABLE `{$table->name}` ";
         if ($isComputed) {
-            $sql = $alter."DROP COLUMN $name, ADD COLUMN ".$this->column($table, $column, [], true).';';
+            $changes = [$alter."DROP COLUMN $name, ADD COLUMN ".$this->column($table, $column, [], true).';'];
+            foreach ($table->checksOn($column->name) as $check => $expression) {
+                if (null !== $existing = $current->checkNamed($check)) {
+                    array_unshift($changes, $alter."DROP CONSTRAINT `$existing`;");
+                    $changes[] = $alter.'ADD '.self::check($check, $expression).';';
+                }
+            }
+            // an index loses the column that is dropped
+            foreach ($table->indexes as $index) {
+                $existing = array_find_key($current->existing, static fn (array $other) => $other['columns'] === $index['columns'] && $other['unique'] === $index['unique']);
+                if (null !== $existing && \in_array($column->name, $index['columns'], true)) {
+                    array_unshift($changes, "DROP INDEX `$existing` ON `{$table->name}`;");
+                    $changes[] = $this->indexes($table)[self::name($table, $index)];
+                }
+            }
             // computed again from the other columns: nothing is lost
-            $statements[] = null !== $actual['generated'] && null !== $expected['generated'] ? $sql : "-- `{$table->name}`.$name changes whether it is computed: this loses its current values.\n-- $sql";
+            null !== $actual['generated'] && null !== $expected['generated']
+                ? array_push($statements, ...$changes)
+                : $statements[] = "-- `{$table->name}`.$name changes whether it is computed: this loses its current values.\n-- ".implode("\n-- ", $changes);
 
             return;
         }
         $type = $accepted ? $actual : $expected;
         // what the entity does not tell is kept
         $definition = implode(' ', array_filter([
-            $name, strtoupper($type['type']),
+            $name, self::upper($type['type']),
             null === $expected['collation'] ? null : 'COLLATE '.$expected['collation'],
-            null === $expected['generated'] ? null : "GENERATED ALWAYS AS ({$expected['generated']}) STORED",
-            $column->nullable ? 'NULL' : 'NOT NULL',
+            null === $expected['generated'] ? null : "GENERATED ALWAYS AS ({$expected['generated']}) ".(str_contains($actual['extra'], 'virtual') ? 'VIRTUAL' : 'STORED'),
+            null !== $expected['generated'] && $this->dialect instanceof Mariadb ? null : ($column->nullable ? 'NULL' : 'NOT NULL'), // see column()
+            str_contains($actual['extra'], 'invisible') ? 'INVISIBLE' : null,
             null === ($default = null === $column->default ? $actual['default'] : $expected['default']) ? null : 'DEFAULT '.$default,
             1 === preg_match('/on update \S+/i', $actual['extra'], $m) ? strtoupper($m[0]) : null,
             $column->identity || str_contains($actual['extra'], 'auto_increment') ? 'AUTO_INCREMENT' : null,
-            '' === $actual['comment'] ? null : 'COMMENT '.self::text($actual['comment']),
+            '' === ($comment = $column->comment ?? $actual['comment']) ? null : 'COMMENT '.self::text($comment),
+            null === $actual['check'] ? null : 'CHECK '.$actual['check'],
         ]));
         $sql = $alter."MODIFY COLUMN $definition;";
         $notes = [];
-        if (!$column->nullable && $actual['nullable']) {
+        if (!$column->nullable && $actual['nullable'] && null === $expected['generated']) {
             $notes[] = "-- Fails if a row has no value: UPDATE `{$table->name}` first.";
         }
         if (!$accepted && self::rounds($actual['type'], $expected['type'])) {
@@ -300,12 +339,19 @@ final readonly class MysqlSchema
         $isText = 1 === preg_match('/char|text/', $type);
         $collation ??= $alone && $isText ? $this->dialect->collation() : null;
 
-        return "`{$column->name}` ".strtoupper($type)
+        return "`{$column->name}` ".self::upper($type)
             .(null === $collation || !$isText ? '' : " COLLATE $collation")
             .(null === $column->generated ? '' : " GENERATED ALWAYS AS ({$column->generated}) STORED")
             .(null !== $column->generated && $this->dialect instanceof Mariadb ? '' : ($column->nullable ? ' NULL' : ' NOT NULL')) // MariaDB computes it alone
             .($column->identity ? ' AUTO_INCREMENT' : '')
-            .(null === $column->default ? '' : ' DEFAULT '.$this->default($column->default, $type));
+            .(null === $column->default ? '' : ' DEFAULT '.$this->default($column->default, $type))
+            .(null === $column->comment ? '' : ' COMMENT '.self::text($column->comment));
+    }
+
+    /** A type as usually written, without a change of the values of an ENUM. */
+    private static function upper(string $type): string
+    {
+        return (string) preg_replace_callback("/'(?:[^']|'')*'|[^']+/", static fn (array $m) => "'" === $m[0][0] ? $m[0] : strtoupper($m[0]), $type);
     }
 
     private function default(string $default, string $type): string
@@ -376,6 +422,11 @@ final readonly class MysqlSchema
         return '`'.implode('`, `', $columns).'`';
     }
 
+    private static function check(string $name, string $expression): string
+    {
+        return "CONSTRAINT `$name` CHECK ($expression)";
+    }
+
     private static function text(string $text): string
     {
         return "'".str_replace(['\\', "'"], ['\\\\', "''"], $text)."'";
@@ -421,6 +472,7 @@ final readonly class MysqlSchema
                 'extra' => $extra,
                 'comment' => (string) $comment,
                 'generated' => $isGenerated ? $m[1] ?? '' : null,
+                'check' => $isJson ? null : self::checkOf($create, (string) $name),
             ];
         }
 
@@ -435,6 +487,14 @@ final readonly class MysqlSchema
         $definition = (string) preg_replace("/ COMMENT $text$/", '', $m[1] ?? '');
 
         return 1 === preg_match("/ DEFAULT (?<value>\w*(?<group>\((?:[^()']++|$text|(?&group))*\))|$text|\S+)/", $definition, $m) && 'NULL' !== $m['value'] ? $m['value'] : null;
+    }
+
+    /** The check that MariaDB keeps in the definition of a column, which a new definition removes. */
+    private static function checkOf(string $create, string $column): ?string
+    {
+        preg_match('/^\s*["`]'.preg_quote($column, '/').'["`] .*? CHECK (\((?:[^()\']++|\'(?:[^\'\\\\]|\\\\.|\'\')*\'|(?1))*\)),?$/m', $create, $m);
+
+        return $m[1] ?? null;
     }
 
     /** @param array<string, Definition> $definitions */
@@ -468,6 +528,10 @@ final readonly class MysqlSchema
             $keys[(string) $key] = ['table' => (string) $target, 'columns' => [...$keys[(string) $key]['columns'] ?? [], (string) $from => (string) $to], 'cascade' => 'CASCADE' === $onDelete];
         }
         $table->foreignKeys = array_values($keys);
+        $table->comment = (string) ($this->db->fetchAll('SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$name])[0][0] ?? '');
+        foreach ($this->db->fetchAll("SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_TYPE = 'CHECK'", [$name]) as [$check]) {
+            $table->checks[(string) $check] = '';
+        }
 
         return $table;
     }

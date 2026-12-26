@@ -141,6 +141,10 @@ final class MetadataTest extends TestCase
             public int $id;
             public Fixtures\Objects\Indexed $name;
         }, 'Indexed::$text: #[Index] is for the property of an entity, not of a value object'];
+        yield 'check in a value object' => [new #[Entity] class {
+            public int $id;
+            public Fixtures\Objects\Checked $amount;
+        }, 'Checked::$amount: #[Check] is for the property of an entity, not of a value object'];
         yield 'value object that can be null or empty' => [new #[Entity] class {
             public int $id;
             public ?Fixtures\Objects\Optional $options;
@@ -149,7 +153,12 @@ final class MetadataTest extends TestCase
             public int $id;
             #[Column(type: 'TEXT')]
             public Money $price;
-        }, '$price has several columns: set their types and default values in Eyrie\Tests\Fixtures\Several\Money'];
+        }, '$price has several columns: set their types, default values and comments in Eyrie\Tests\Fixtures\Several\Money'];
+        yield 'comment of several columns' => [new #[Entity] class {
+            public int $id;
+            #[Column(comment: 'In cents')]
+            public Money $price;
+        }, '$price has several columns: set their types, default values and comments in Eyrie\Tests\Fixtures\Several\Money'];
         yield 'two properties with a column' => [new #[Entity] class {
             public int $id;
             public int $priceAmount;

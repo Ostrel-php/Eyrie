@@ -410,7 +410,8 @@ final class Database
             foreach ($tables as $table) {
                 [] === $table->triggers || throw new LogicException("createTables() does not create the functions of the database, and the table \"{$table->name}\" has a trigger: run the migrations");
             }
-            $statements = $this->dialect instanceof Mysql ? new MysqlSchema($this)->create($tables) : new SchemaDiff([], $tables, [], new History(''))->required();
+            $diff = $this->dialect instanceof Mysql ? null : new SchemaDiff([], $tables, [], new History(''));
+            $statements = null === $diff ? new MysqlSchema($this)->create($tables) : [...$diff->required(), ...$diff->comments()];
         }
         if ($this->dialect instanceof Mysql) {
             if ($this->pdo->inTransaction()) {

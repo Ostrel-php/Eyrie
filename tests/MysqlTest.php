@@ -15,7 +15,11 @@ use Eyrie\Exception\MappingException;
 use Eyrie\Exception\MigrationException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Exception\TransactionCancelledException;
+use Eyrie\Schema\Column;
+use Eyrie\Schema\ColumnType;
 use Eyrie\Schema\Migrations;
+use Eyrie\Schema\MysqlSchema;
+use Eyrie\Schema\Table;
 use Eyrie\Sql\Mariadb;
 use Eyrie\Sql\Mysql;
 use Eyrie\Tests\Fixtures\Mysql\Book;
@@ -90,6 +94,15 @@ final class MysqlTest extends TestCase
         $this->generateAndRun('1');
         self::assertSame([], $this->migrations()->check());
         self::assertNull($this->migrations()->generate('2'), 'MySQL describes the tables as the entities do');
+    }
+
+    public function testTheValuesOfAnEnumAreWrittenAsGiven(): void
+    {
+        $table = new Table('items');
+        $table->primaryKey = ['state'];
+        $table->columns['state'] = new Column('state', ColumnType::normalize("ENUM('new', 'Sold')"));
+
+        self::assertStringContainsString("`state` ENUM('new','Sold') NOT NULL", new MysqlSchema($this->database)->create([$table])[0]);
     }
 
     public function testTextsAreComparedExactly(): void

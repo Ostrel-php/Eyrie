@@ -51,13 +51,14 @@ final readonly class DatabaseSchema
     {
         $tables = [];
         foreach ($this->read(
-            'SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated
+            'SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated, col_description(c.oid, a.attnum), obj_description(c.oid, \'pg_class\')
             FROM pg_class c
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-            WHERE '.self::TABLES.' ORDER BY c.relname, a.attnum', $names) as [$table, $column, $type, $notNull, $default, $identity, $generated]) {
+            WHERE '.self::TABLES.' ORDER BY c.relname, a.attnum', $names) as [$table, $column, $type, $notNull, $default, $identity, $generated, $comment, $about]) {
             $tables[$table] ??= new Table($table);
-            $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default || '' !== $generated ? null : $default, '' !== $identity, generated: '' === $generated ? null : $default);
+            $tables[$table]->comment = $about;
+            $tables[$table]->columns[$column] = new Column($column, $type, '' === $notNull, '' === $default || '' !== $generated ? null : $default, '' !== $identity, generated: '' === $generated ? null : $default, comment: $comment);
         }
         foreach ($this->read(
             "SELECT c.relname, x.relname, EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid AND k.contype = 'u'), i.indpred IS NOT NULL OR i.indexprs IS NOT NULL OR m.amname <> 'btree', i.indisprimary, i.indisunique, array_to_string(ARRAY(
@@ -87,6 +88,10 @@ final readonly class DatabaseSchema
             JOIN pg_class t ON t.oid = k.confrelid
             WHERE k.contype = 'f' AND ".self::TABLES, $names) as [$table, $target, $onDelete, $columns, $targets]) {
             $tables[$table]->foreignKeys[] = ['table' => $target, 'columns' => array_combine(explode("\n", $columns), explode("\n", $targets)), 'cascade' => 'c' === $onDelete];
+        }
+
+        foreach ($this->read("SELECT c.relname, k.conname FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid WHERE k.contype = 'c' AND ".self::TABLES, $names) as [$table, $name]) {
+            $tables[$table]->checks[$name] = '';
         }
 
         return $tables;

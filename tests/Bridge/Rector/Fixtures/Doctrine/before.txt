@@ -140,7 +140,7 @@ class Profile
 }
 
 #[ORM\Entity]
-#[ORM\Table(name: 'articles')]
+#[ORM\Table(name: 'articles', options: ['comment' => 'What the site publishes', 'charset' => 'utf8mb4'])]
 #[ORM\Index(columns: ['status', 'published_at'])]
 #[ORM\Index(columns: ['title'], flags: ['fulltext'])]
 #[ORM\Index(name: 'published', fields: ['author'], options: ['where' => '(published_at IS NOT NULL)'])]
@@ -169,7 +169,7 @@ class Article extends Content
     private ?User $author = null;
 
     #[ORM\ManyToOne(targetEntity: User::class)]
-    #[ORM\JoinColumn(name: 'checked_by')]
+    #[ORM\JoinColumn(name: 'checked_by', options: ['comment' => 'null until it is read'])]
     private $reviewer;
 
     #[ORM\ManyToOne(targetEntity: self::class)]

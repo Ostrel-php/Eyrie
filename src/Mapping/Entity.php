@@ -14,9 +14,10 @@ namespace Eyrie\Mapping;
 final readonly class Entity
 {
     /**
-     * @param string|null $table the table, by default the name of the class in snake case: `OrderLine` gives `order_line`
+     * @param string|null $table   the table, by default the name of the class in snake case: `OrderLine` gives `order_line`
+     * @param string|null $comment a comment written on the table by the migrations, except on SQLite, which has none
      */
-    public function __construct(public ?string $table = null)
+    public function __construct(public ?string $table = null, public ?string $comment = null)
     {
     }
 }

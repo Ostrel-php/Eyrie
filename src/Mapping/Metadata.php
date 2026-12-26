@@ -17,7 +17,7 @@ use Eyrie\Exception\MappingException;
  * The fields are the values stored in one column. The ones of a value object of several columns are named by their path:
  * `total.amount`.
  *
- * @phpstan-type Field array{column: string, type: string, nullable: bool, sqlType: ?string, default: ?string}
+ * @phpstan-type Field array{column: string, type: string, nullable: bool, sqlType: ?string, default: ?string, comment: ?string}
  * @phpstan-type ValueObjects array{class: class-string, nullable: bool, properties: non-empty-list<string>, required: list<string>}
  * @phpstan-type ManyToOneRelation array{kind: 'many-to-one', target: class-string, names: string|array<string, string>|null, nullable: bool}
  * @phpstan-type OneToManyRelation array{kind: 'one-to-many', target: class-string, mappedBy: string, orderBy: array<string, bool>, indexBy: ?string}
@@ -411,6 +411,7 @@ final class Metadata
                 'nullable' => $nullable || $type->allowsNull(),
                 'sqlType' => $column?->type,
                 'default' => $column?->default,
+                'comment' => $column?->comment,
             ];
 
             return $type->allowsNull() ? [] : [$path];
@@ -419,8 +420,8 @@ final class Metadata
         if (\in_array($typeName, $around, true)) {
             throw new MappingException("$name: a $typeName cannot contain another one");
         }
-        if (null !== $column?->type || null !== $column?->default) {
-            throw new MappingException("$name has several columns: set their types and default values in $typeName");
+        if (null !== $column?->type || null !== $column?->default || null !== $column?->comment) {
+            throw new MappingException("$name has several columns: set their types, default values and comments in $typeName");
         }
         $columnName = $column->name ?? self::snake($p->name);
         $required = $properties = [];
@@ -428,7 +429,7 @@ final class Metadata
             if (self::isIgnored($property)) {
                 continue;
             }
-            foreach ([PrimaryKey::class, Version::class, Generated::class, Index::class, Unique::class, ForeignKey::class, ReferencedBy::class, LinkedBy::class, SoftDelete::class, Tenant::class] as $attribute) {
+            foreach ([PrimaryKey::class, Version::class, Generated::class, Index::class, Unique::class, Check::class, ForeignKey::class, ReferencedBy::class, LinkedBy::class, SoftDelete::class, Tenant::class] as $attribute) {
                 if ([] !== $property->getAttributes($attribute)) {
                     throw new MappingException(\sprintf('%s::$%s: #[%s] is for the property of an entity, not of a value object', $typeName, $property->name, new \ReflectionClass($attribute)->getShortName()));
                 }

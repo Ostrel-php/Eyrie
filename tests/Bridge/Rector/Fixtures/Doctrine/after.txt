@@ -30,8 +30,7 @@ trait Timestamps
     #[Column(type: 'TIMESTAMP(0)')]
     public protected(set) DateTimeImmutable $createdAt;
 
-    #[Column(type: 'TIMESTAMP(0)')]
-    #[ORM\Column(options: ['comment' => 'set by a listener'], nullable: true)]
+    #[Column(type: 'TIMESTAMP(0)', comment: 'set by a listener')]
     public protected(set) ?DateTimeImmutable $updatedAt = null;
 }
 
@@ -140,9 +139,10 @@ class Profile
     public private(set) string $balance;
 }
 
-#[\Eyrie\Mapping\Entity(table: 'articles')]
+#[\Eyrie\Mapping\Entity(table: 'articles', comment: 'What the site publishes')]
 #[Index('status', 'publishedAt')]
 #[Index('author', where: '(published_at IS NOT NULL)')]
+#[ORM\Table(options: ['charset' => 'utf8mb4'])]
 #[ORM\Index(columns: ['title'], flags: ['fulltext'])]
 class Article extends Content
 {
@@ -157,8 +157,7 @@ class Article extends Content
     #[Column(default: "'draft'")]
     public private(set) Status $status = Status::Draft;
 
-    #[Column(default: 'true')]
-    #[ORM\Column(options: ['comment' => 'comments are open'])]
+    #[Column(default: 'true', comment: 'comments are open')]
     public private(set) bool $open = true;
 
     #[Column(type: 'TIMESTAMPTZ(0)')]
@@ -168,7 +167,7 @@ class Article extends Content
     #[ORM\JoinColumn(onDelete: 'CASCADE')]
     public private(set) User $author;
 
-    #[ForeignKey('checked_by')]
+    #[ForeignKey('checked_by', comment: 'null until it is read')]
     public private(set) ?User $reviewer;
 
     public private(set) ?self $answers = null;
