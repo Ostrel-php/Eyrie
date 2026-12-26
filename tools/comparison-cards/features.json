@@ -110,7 +110,7 @@
       ["MariaDB", "Y", "10.11 to 12.x", "Y", "10.4.3 and later"],
       ["SQLite", "Y", "3.40 and later, STRICT tables; no stored code", "Y", "3.37.2 and later"],
       ["SQL Server, Oracle, Db2", "N", "", "Y", ""],
-      ["MongoDB", "P", "Document mapper planned for 1.2 (ADR 0025)", "X", "Doctrine MongoDB ODM, a separate project"]
+      ["MongoDB", "P", "Document mapper planned for 1.3 (ADR 0025)", "X", "Doctrine MongoDB ODM, a separate project"]
     ]],
     ["Runtimes and tooling", [
       ["FrankenPHP worker mode", "Y", "No per-request state; reconnects after idle or error", "Y", "Measured in bench/shop; entity manager reset per request"],

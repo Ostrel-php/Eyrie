@@ -1,7 +1,7 @@
 ---
 title: Eyrie frente a Doctrine
 description: Lo que ofrece cada ORM, funcionalidad por funcionalidad, con las diferencias medidas.
-source_blob: b2194ae56335
+source_blob: fbe9177337d7
 ---
 
 Eyrie y Doctrine ORM mapean objetos PHP a tablas, con diseños distintos. Eyrie escribe las consultas como closures de PHP, escribe de forma explícita y versiona los procedimientos almacenados, las funciones y los triggers con el esquema. Doctrine aporta una unit of work, herencia, eventos y más bases de datos. Los dos siguen el versionado semántico: Eyrie desde la 1.0, Doctrine ORM en sus versiones 3.x. Esta página los compara para ayudarte a elegir; [Migrar desde Doctrine](doctrine.md) muestra cómo convertir una aplicación.
@@ -174,7 +174,7 @@ El micro-benchmark se midió con `make bench` el 25 de diciembre de 2026; la tie
 | MariaDB | **Sí**: De 10.11 a 12.x | **Sí**: 10.4.3 y posteriores |
 | SQLite | **Sí**: 3.40 y posteriores, tablas STRICT; sin código almacenado | **Sí**: 3.37.2 y posteriores |
 | SQL Server, Oracle, Db2 | **No** | **Sí** |
-| MongoDB | **Previsto**: mapeador de documentos previsto para la 1.2 (ADR 0025) | **Extensión**: Doctrine MongoDB ODM, un proyecto aparte |
+| MongoDB | **Previsto**: mapeador de documentos previsto para la 1.3 (ADR 0025) | **Extensión**: Doctrine MongoDB ODM, un proyecto aparte |
 
 ### Runtimes y herramientas
 

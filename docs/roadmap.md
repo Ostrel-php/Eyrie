@@ -197,7 +197,7 @@ See [ADR 0029](adr/0029-shared-locks-and-nowait.md):
 Before freezing the API in 1.0.0 ([ADR 0014](adr/0014-public-api-and-compatibility.md)):
 
 - [x] The backward compatibility check reads the rules of Rector and PHPStan, which it skipped
-- [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.2.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
+- [x] `Database::$compiler` is internal, like `LambdaCompiler`: the document mapper of 1.3.0 can change them without breaking the API ([ADR 0025](adr/0025-document-mapper.md))
 
 ## Version 0.12.1: fixes
 
@@ -250,7 +250,17 @@ See [ADR 0033](adr/0033-entities-from-raw-sql.md), [ADR 0034](adr/0034-upsert-an
 - [x] Translations of the changed guides
 - [x] Release 1.1.0: tag, GitHub release, Packagist and the Flex recipe
 
-## Version 1.2.0: document mapper
+## Version 1.2.0: porting from Doctrine
+
+See [ADR 0036](adr/0036-porting-from-doctrine.md):
+
+- [ ] The queries: `createQueryBuilder()` and `createQuery()` converted to closures
+- [ ] The repositories, with a trait for `find()`, `findBy()` and `findOneBy()`, and the injected entity managers
+- [ ] The analysis of the project, and the conversion of `flush()`
+- [ ] `include()` for the relations read in PHP and in Twig, completed by a recording of the lazy loads
+- [ ] The collections, the report and the guide
+
+## Version 1.3.0: document mapper
 
 - [ ] A document mapper (ODM) for MongoDB, experimental ([ADR 0025](adr/0025-document-mapper.md))
 

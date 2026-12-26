@@ -173,7 +173,7 @@ The micro-benchmark was measured with `make bench` on 25 December 2026; the shop
 | MariaDB | **Yes**: 10.11 to 12.x | **Yes**: 10.4.3 and later |
 | SQLite | **Yes**: 3.40 and later, STRICT tables; no stored code | **Yes**: 3.37.2 and later |
 | SQL Server, Oracle, Db2 | **No** | **Yes** |
-| MongoDB | **Planned**: Document mapper planned for 1.2 (ADR 0025) | **Extension**: Doctrine MongoDB ODM, a separate project |
+| MongoDB | **Planned**: Document mapper planned for 1.3 (ADR 0025) | **Extension**: Doctrine MongoDB ODM, a separate project |
 
 ### Runtimes and tooling
 
