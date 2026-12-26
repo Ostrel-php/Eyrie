@@ -36,6 +36,8 @@ use PhpParser\Node\Scalar\String_;
 final readonly class QueryTranslator
 {
     public const string LIMITED_ROWS = 'take() and skip() count the entities, where LIMIT counted the rows of the joined collection';
+    /** getOneOrNullResult(Query::HYDRATE_SINGLE_SCALAR) */
+    public const string SCALAR_OR_NULL = 'getOneOrNullScalarResult';
 
     private const array TYPES = [
         Types::STRING => 'string', Types::TEXT => 'string', Types::GUID => 'string', Types::DECIMAL => 'string',
@@ -170,7 +172,7 @@ final readonly class QueryTranslator
         if ([] !== $entities) {
             return $this->run($context, $query, $method, false, self::isUnique($statement, $select), $limit);
         }
-        $isSingle = \in_array($method, ['getSingleScalarResult', 'getSingleColumnResult'], true);
+        $isSingle = \in_array($method, ['getSingleScalarResult', self::SCALAR_OR_NULL, 'getSingleColumnResult'], true);
         $query = new Expr\MethodCall($query, 'select', [$statement->closure($this->projection($expressions, $visible, $isSingle))]);
         if ($select->selectClause->isDistinct) {
             $query = new Expr\MethodCall($query, 'distinct');
@@ -365,10 +367,10 @@ final readonly class QueryTranslator
      */
     private function run(Context $context, Expr $query, ?string $method, bool $isProjection, bool $isUnique, ?Expr $limit, bool $isNullable = false): Expr
     {
-        if (!$isProjection && \in_array($method, ['getArrayResult', 'getScalarResult', 'getSingleScalarResult', 'getSingleColumnResult'], true)) {
+        if (!$isProjection && \in_array($method, ['getArrayResult', 'getScalarResult', 'getSingleScalarResult', self::SCALAR_OR_NULL, 'getSingleColumnResult'], true)) {
             throw new NotConvertible("$method() reads an entity as an array");
         }
-        if (\in_array($method, ['getOneOrNullResult', 'getSingleResult', 'getSingleScalarResult'], true) && !$isUnique && !($limit instanceof Int_ && 1 === $limit->value)) {
+        if (\in_array($method, ['getOneOrNullResult', 'getSingleResult', 'getSingleScalarResult', self::SCALAR_OR_NULL], true) && !$isUnique && !($limit instanceof Int_ && 1 === $limit->value)) {
             $context->note("first() returns the first of several results, where $method() threw a NonUniqueResultException");
         }
 
@@ -383,7 +385,7 @@ final readonly class QueryTranslator
         return match ($method) {
             null, 'toIterable' => $query,
             'getResult', 'getArrayResult', 'getScalarResult', 'getSingleColumnResult', 'execute' => new Expr\MethodCall($query, 'toList'),
-            'getOneOrNullResult' => new Expr\MethodCall($query, 'first'),
+            'getOneOrNullResult', self::SCALAR_OR_NULL => new Expr\MethodCall($query, 'first'),
             'getSingleResult', 'getSingleScalarResult' => new BinaryOp\Coalesce(new Expr\MethodCall($query, 'first'), $none),
             default => throw new NotConvertible("no equivalent for $method()"),
         };
@@ -440,7 +442,7 @@ final readonly class QueryTranslator
     /** @param list<AST\SelectExpression> $visible */
     private function aggregate(Statement $statement, array $visible, ?string $method, ?Expr $offset): Expr
     {
-        if (1 !== \count($visible) || 'getSingleScalarResult' !== $method) {
+        if (1 !== \count($visible) || !\in_array($method, ['getSingleScalarResult', self::SCALAR_OR_NULL], true)) {
             throw new NotConvertible('several aggregates, or one read by '.($method ?? 'another method').': use count(), sum(), average(), min() or max(), one query for each');
         }
         if (null !== $offset) {
@@ -490,7 +492,7 @@ final readonly class QueryTranslator
         $result = new Expr\ArrowFunction(['params' => [
             new Param(new Expr\Variable($keyName), type: $isSeveral ? new Identifier('array') : $this->type($statement, $keys[$first])),
             new Param(new Expr\Variable($rowsName), type: new Identifier('array')),
-        ], 'expr' => $this->projection($inGroup, $visible, \in_array($method, ['getSingleScalarResult', 'getSingleColumnResult'], true))]);
+        ], 'expr' => $this->projection($inGroup, $visible, \in_array($method, ['getSingleScalarResult', self::SCALAR_OR_NULL, 'getSingleColumnResult'], true))]);
         // a relation is grouped by its identifier
         $values = array_map($statement->expressions->key(...), $keys);
         $key = $isSeveral ? self::list(array_map(static fn (string $name, Expr $value) => new ArrayItem($value, new String_($name)), array_keys($values), $values)) : $values[$first];

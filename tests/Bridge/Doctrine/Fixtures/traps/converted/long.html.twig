@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+{% block body %}
+    {% for article in articles %}
+        {% embed 'card.html.twig' with {article: article} %}
+            {# TODO eyrie: the collections are arrays now, without map() #}
+            {% block content %}{{ article.tags.map(t => t.name)|join }}{% endblock %}
+        {% endembed %}
+        {{ block('foot') }}
+        {% form_theme form 'fields.html.twig' %}
+    {% endfor %}
+{% endblock %}
+{% block foot %}{{ article.comments|length }}{% endblock %}

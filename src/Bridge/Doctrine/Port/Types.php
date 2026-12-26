@@ -13,6 +13,7 @@ namespace Eyrie\Bridge\Doctrine\Port;
 use Doctrine\ORM\EntityManagerInterface;
 use Eyrie\Bridge\Doctrine\ParameterType;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Scalar\String_;
 
 /**
  * The types of the expressions of a project, as PHPStan found them: see TypeCollector.
@@ -119,6 +120,9 @@ final class Types
     /** The value of a constant text, such as a concatenation of literals and class names. */
     public function text(Expr $expr): ?string
     {
+        if ($expr instanceof String_) {
+            return $expr->value;
+        }
         $strings = $this->facts($expr)['strings'] ?? [];
 
         return 1 === \count($strings) && !$this->isNullable($expr) ? $strings[0] : null;

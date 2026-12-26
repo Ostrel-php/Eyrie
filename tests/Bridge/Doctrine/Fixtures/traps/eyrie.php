@@ -18,14 +18,26 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Doctrine\ORM\NoResultException;
+use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Eyrie\Bridge\Symfony\Validator\UniqueEntity;
 use Eyrie\Database;
 use Eyrie\FindsEntities;
 use Eyrie\Tests\Bridge\Doctrine\Fixtures\Status;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
+use Symfony\Bridge\Twig\Attribute\Template;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\Vote;
+use Symfony\Component\Security\Core\Authorization\Voter\Voter;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
+use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
 use Twig\Environment;
 
 #[ORM\Entity]
@@ -41,6 +53,7 @@ class Topic
 
     /** @var Collection<int, Tag> */
     #[ORM\ManyToMany(targetEntity: Tag::class)]
+    #[Groups(['topic'])]
     public Collection $tags;
 
     /** @var Collection<string, Writer> */
@@ -538,5 +551,624 @@ final class ArticleType
     public function buildForm(object $builder): void
     {
         $builder->add('title')->add('comments');
+    }
+}
+
+/** The queries of a list, built in many ways. */
+final class Listing
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /** @return \Eyrie\Query<Article> */
+    private function articles(): \Eyrie\Query
+    {
+        /* @doctrine
+        return $this->em->createQueryBuilder()->select('a')->from(Article::class, 'a');
+        */
+        return $this->db->from(Article::class);
+    }
+
+    /** @return list<Writer> */
+    public function writers(int ...$ids): array
+    {
+        /* @doctrine
+        return $this->em->getRepository(Writer::class)->findBy(['id' => $ids], ['id' => 'ASC']);
+        */
+        return $this->db->from(Writer::class)
+            ->where(fn(Writer $w) => in_array($w->id, $ids, true))
+            ->orderBy(fn(Writer $w) => $w->id)
+            ->toList();
+    }
+
+    /** @return list<Article> */
+    public function sorted(string $sort): array
+    {
+        /* @doctrine
+        $qb = $this->articles();
+        switch ($sort) {
+            case 'title':
+                $qb->orderBy('a.title', 'DESC');
+                break;
+            case 'views':
+                $qb->orderBy('a.views');
+                break;
+            default:
+                $qb->where('a.id < 3');
+        }
+
+        return $qb->addOrderBy('a.id')->getQuery()->getResult();
+        */
+        $query = $this->articles();
+        switch ($sort) {
+            case 'title':
+                $query = $query->orderByDescending(fn(Article $a) => $a->title);
+                break;
+            case 'views':
+                $query = $query->orderBy(fn(Article $a) => $a->views);
+                break;
+            default:
+                $query = $query->where(fn(Article $a) => $a->id < 3);
+        }
+
+        return $query->orderBy(fn(Article $a) => $a->id)->toList();
+    }
+
+    /** @return list<Article> */
+    public function filtered(?string $title, ?int $views): array
+    {
+        /* @doctrine
+        $qb = $this->articles()->orderBy('a.id');
+        if (null !== $title) {
+            $qb->andWhere($qb->expr()->orX($qb->expr()->like('a.title', ':title'), $qb->expr()->isNull('a.subtitle')))->setParameter('title', "%$title%");
+        } elseif (null !== $views) {
+            $qb->andWhere($qb->expr()->gte('a.views', $qb->createNamedParameter($views)));
+        } else {
+            $qb->setMaxResults(2);
+        }
+
+        return $qb->getQuery()->getResult();
+        */
+        $query = $this->articles()->orderBy(fn(Article $a) => $a->id);
+        if (null !== $title) {
+            // TODO eyrie: "%" and "_" in the value of a LIKE are now plain characters
+            $query = $query->where(fn(Article $a) => str_contains($a->title, $title) || $a->subtitle === null);
+        } elseif (null !== $views) {
+            $query = $query->where(fn(Article $a) => $a->views >= $views);
+        } else {
+            $query = $query->take(2);
+        }
+
+        return $query->toList();
+    }
+
+    /** @return list<mixed> */
+    public function hydrated(int $id): array
+    {
+        /* @doctrine
+        $titles = $this->em->createQuery('SELECT a.title FROM '.Article::class.' a ORDER BY a.id')->getResult(Query::HYDRATE_SCALAR_COLUMN);
+        */
+        $titles = $this->db->from(Article::class)
+            ->orderBy(fn(Article $a) => $a->id)
+            ->select(fn(Article $a) => $a->title)
+            ->toList();
+        /* @doctrine
+        $rows = $this->em->createQuery('SELECT a.title, a.views FROM '.Article::class.' a ORDER BY a.id')->getResult(Query::HYDRATE_ARRAY);
+        */
+        $rows = $this->db->from(Article::class)
+            ->orderBy(fn(Article $a) => $a->id)
+            ->select(fn(Article $a) => ['title' => $a->title, 'views' => $a->views])
+            ->toList();
+        /* @doctrine
+        $count = $this->em->createQuery('SELECT COUNT(a.id) FROM '.Article::class.' a')->getResult(Query::HYDRATE_SINGLE_SCALAR);
+        */
+        $count = $this->db->from(Article::class)->count();
+        /* @doctrine
+        $title = $this->em->createQuery('SELECT a.title FROM '.Article::class.' a WHERE a.id = :id')->setParameters(['id' => $id])->getOneOrNullResult(Query::HYDRATE_SINGLE_SCALAR);
+        */
+        $title = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->select(fn(Article $a) => $a->title)
+            ->first();
+
+        return [$titles, $rows, (int) $count, $title];
+    }
+
+    /** @return list<Article> */
+    public function byAuthor(Writer ...$authors): array
+    {
+        /* @doctrine
+        $qb = $this->articles();
+        $alias = $qb->getRootAliases()[0];
+        foreach ($authors as $i => $author) {
+            $qb->orWhere("$alias.author = :author$i")->setParameter("author$i", $author);
+        }
+
+        return $qb->orderBy("$alias.id")->getQuery()->getResult();
+        */
+        $query = $this->articles();
+        if ([] !== $authors) {
+            $query = $query->where(fn(Article $a) => array_any($authors, fn($author) => $a->author === $author));
+        }
+        return $query->orderBy(fn(Article $a) => $a->id)->toList();
+    }
+
+    public function newest(bool $isFeatured): ?string
+    {
+        /* @doctrine
+        $qb = $this->articles()->select('a.subtitle')->orderBy('a.id', 'DESC')->setMaxResults(1);
+        if ($isFeatured) {
+            $qb->andWhere('a.featured = true');
+        }
+
+        return $qb->getQuery()->getSingleScalarResult();
+        */
+        $query = $this->articles()
+            ->orderByDescending(fn(Article $a) => $a->id)
+            ->take(1);
+        if ($isFeatured) {
+            $query = $query->where(fn(Article $a) => $a->featured === true);
+        }
+
+        // TODO eyrie: first() returns the first of several results, where getSingleScalarResult() threw a NonUniqueResultException
+        return ($query->select(fn(Article $a) => $a->subtitle)->take(1)->toList() ?: throw new NoResultException())[0];
+    }
+
+    /** @return list<Article> */
+    public function twice(int $views): array
+    {
+        /* @doctrine
+        $qb = $this->articles()->where('a.views >= :views')->setParameter('views', $views)->orderBy('a.id');
+        [$views] = [1000];
+        $qb->setFirstResult(1)->setMaxResults(2);
+
+        return $views < 1000 ? [] : $qb->getQuery()->getResult();
+        */
+        $query = $this->articles()
+            ->where(fn(Article $a) => $a->views >= $views)
+            ->orderBy(fn(Article $a) => $a->id);
+        [$views] = [1000];
+        $query = $query->skip(1)->take(2);
+
+        return $views < 1000 ? [] : $query->toList();
+    }
+
+    public function export(): \Generator
+    {
+        /* @doctrine
+        $query = $this->articles()->orderBy('a.id')->getQuery();
+        while (true) {
+            foreach ($query->toIterable() as $article) {
+                yield $article->title;
+            }
+
+            return;
+        }
+        */
+        while (true) {
+            foreach ($this->articles()->orderBy(fn(Article $a) => $a->id) as $article) {
+                yield $article->title;
+            }
+
+            return;
+        }
+    }
+}
+
+/** Queries that other code can change. */
+final class Shared
+{
+    public function __construct(private readonly EntityManagerInterface $em)
+    {
+    }
+
+    private function articles(): QueryBuilder
+    {
+        // TODO eyrie: the code that calls this method still needs its query builder: the query builder is given to other code
+        return $this->em->createQueryBuilder()->select('a')->from(Article::class, 'a');
+    }
+
+    /** @return list<Article> */
+    public function shared(callable $change): array
+    {
+        // TODO eyrie: the query builder is given to other code
+        $qb = $this->articles();
+        $change($qb);
+
+        return $qb->getQuery()->getResult();
+    }
+
+    /** @return list<Article> */
+    public function same(): array
+    {
+        // TODO eyrie: the query builder is given to other code
+        $qb = $this->articles();
+        $other = $qb;
+        $other->setMaxResults(1);
+
+        return $qb->getQuery()->getResult();
+    }
+}
+
+/** Queries that are left to the developer, in whole or in part. */
+final class Left
+{
+    public function __construct(private readonly EntityManagerInterface $em, private readonly Database $db)
+    {
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function selected(bool $withViews): array
+    {
+        // TODO eyrie: what is selected depends on a condition of the code
+        $qb = $this->em->createQueryBuilder()->select('a.title')->from(Article::class, 'a')->orderBy('a.id');
+        if ($withViews) {
+            $qb->addSelect('a.views');
+        }
+
+        return $qb->getQuery()->getArrayResult();
+    }
+
+    /** @return list<Article> */
+    public function cached(): array
+    {
+        /* @doctrine
+        return $this->em->createQuery('SELECT a FROM '.Article::class.' a ORDER BY a.id')->enableResultCache(60)->getResult();
+        */
+        // TODO eyrie: the results are no longer cached: use the cache of the framework
+        return $this->db->from(Article::class)
+            ->orderBy(fn(Article $a) => $a->id)
+            ->toList();
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function executed(): array
+    {
+        // TODO eyrie: execute() receives parameters, or reads the results in another form than objects
+        return $this->em->createQuery('SELECT a.views FROM '.Article::class.' a ORDER BY a.id')->execute(null, Query::HYDRATE_SCALAR);
+    }
+}
+
+/** Reads and changes the collections. */
+final class Collected
+{
+    public function __construct(private readonly EntityManagerInterface $em, private readonly Database $db)
+    {
+    }
+
+    /** @return list<mixed> */
+    public function numbers(int $id): array
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->include(fn(Article $a) => $a->tags)
+            ->first();
+        /* @doctrine
+        $sum = $article->comments->reduce(static fn (int $sum, Comment $comment) => $sum + (int) $comment->rating, 0);
+        */
+        $sum = array_reduce($article->comments, static fn (int $sum, Comment $comment) => $sum + (int) $comment->rating, 0);
+        /* @doctrine
+        $bodies = array_map(static fn (Comment $comment) => $comment->body, array_values($article->comments->slice(1, 2)));
+        */
+        $bodies = array_map(static fn (Comment $comment) => $comment->body, array_values(array_slice($article->comments, 1, 2, true)));
+        /* @doctrine
+        $first = $article->comments->first();
+        */
+        $first = array_first($article->comments) ?? false;
+
+        /* @doctrine
+        return [$sum, $bodies, $article->tags->isEmpty(), false === $first ? null : $first->body, $article->comments instanceof Collection, $article->comments->last()->body, $article->tags->isEmpty() ? 'none' : $article->tags->getKeys()];
+        */
+        return [$sum, $bodies, [] === $article->tags, false === $first ? null : $first->body, is_array($article->comments), (array_last($article->comments) ?? false)->body, [] === $article->tags ? 'none' : array_keys($article->tags)];
+    }
+
+    /** @return list<string> */
+    public function names(int ...$ids): array
+    {
+        /* @doctrine
+        $names = new ArrayCollection();
+        */
+        $names = [];
+        for ($i = 0; $i < \count($ids); ++$i) {
+            /* @doctrine
+            $names->add($this->em->find(Writer::class, $ids[$i])->name);
+            */
+            $names[] = $this->db->from(Writer::class)
+                ->where(fn(Writer $w) => $w->id === $ids[$i])
+                ->first()->name;
+        }
+        $name = 'Bob';
+        /* @doctrine
+        $names->removeElement($name);
+        */
+        $names = array_values(array_filter($names, static fn($item) => $item !== $name));
+
+        /* @doctrine
+        return $names->toArray();
+        */
+        return $names;
+    }
+
+    public function forget(int $id, int $comment): bool
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->first();
+        /* @doctrine
+        $comment = $this->em->find(Comment::class, $comment);
+        */
+        $comment = $this->db->from(Comment::class)
+            ->where(fn(Comment $c) => $c->id === $comment)
+            ->first();
+        /* @doctrine
+        if ($article->comments->removeElement($comment)) {
+            $this->em->flush();
+
+            return true;
+        }
+        */
+        if (array_any($article->comments, static fn(Comment $item) => $item === $comment || isset($item->id, $comment->id) && $item->id === $comment->id)) {
+            $article->comments = array_values(array_filter($article->comments, static fn(Comment $item) => !($item === $comment || isset($item->id, $comment->id) && $item->id === $comment->id)));
+            // TODO eyrie: no change was found for this flush()
+            $this->em->flush();
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public function test(int $id, \Closure $test): bool
+    {
+        /* @doctrine
+        return $this->em->find(Article::class, $id)->comments->exists($test);
+        */
+        // TODO eyrie: the closure receives the element first, then its key
+        return $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->comments)
+            ->first()->comments->exists($test);
+    }
+
+    /** @return array{string|null, string|null} */
+    public function pair(int $a, int $b): array
+    {
+        /* @doctrine
+        [$first, $second] = [$this->em->find(Article::class, $a), $this->em->find(Article::class, $b)];
+        */
+        [$first, $second] = [$this->db->from(Article::class)
+            ->where(fn(Article $article) => $article->id === $a)
+            ->include(fn(Article $a) => $a->author)
+            ->first(), $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $b)
+            ->include(fn(Article $a) => $a->reviewer)
+            ->first()];
+        $i = 0;
+        while ($i < 1) {
+            $names = [$first->author->name, $second->reviewer?->name];
+            ++$i;
+        }
+
+        return $names;
+    }
+}
+
+/** @extends Voter<string, Article> */
+final class ArticleVoter extends Voter
+{
+    protected function supports(string $attribute, mixed $subject): bool
+    {
+        return $subject instanceof Article;
+    }
+
+    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
+    {
+        return $subject instanceof Article && $subject->author->active || $subject instanceof Comment && $subject->article->featured;
+    }
+}
+
+final class Api extends AbstractController
+{
+    public function __construct(private readonly Database $db, private readonly SerializerInterface $serializer, private readonly PropertyAccessorInterface $accessor)
+    {
+    }
+
+    #[Route('/api/{id}')]
+    #[IsGranted('view', subject: 'article')]
+    public function one(#[\Eyrie\Bridge\Symfony\Attribute\MapEntity(include: ['author'])] Article $article): string
+    {
+        // TODO eyrie: the relations are read by the serializer, which reads every relation without groups: include() the ones to serialize
+        return $this->serializer->serialize($article, 'json');
+    }
+
+    #[Route('/api/{id}/check')]
+    public function check(int $id): bool
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->author)
+            ->first();
+
+        return $this->isGranted('view', $article);
+    }
+
+    #[Route('/api/{id}/groups')]
+    public function groups(int $id): string
+    {
+        /* @doctrine
+        return $this->serializer->serialize($this->em->find(Article::class, $id), 'json', ['groups' => ['list']]);
+        */
+        return $this->serializer->serialize($this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first(), 'json', ['groups' => ['list']]);
+    }
+
+    #[Route('/api/{id}/update')]
+    public function update(Article $article, string $json): void
+    {
+        $changes = $this->db->track($article);
+        $this->serializer->deserialize($json, Article::class, 'json', [AbstractNormalizer::OBJECT_TO_POPULATE => $article]);
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+    }
+
+    #[Route('/api/{id}/set')]
+    public function set(int $id, string $property, string $value): void
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->first();
+        $changes = $this->db->track($article);
+        $this->accessor->setValue($article, $property, $value);
+        /* @doctrine
+        $this->em->flush();
+        */
+        $changes->save();
+    }
+
+    #[Route('/list')]
+    public function list(bool $isShort): string
+    {
+        /* @doctrine
+        return $this->renderView($isShort ? 'short.html.twig' : 'long.html.twig', ['articles' => $this->em->getRepository(Article::class)->findAll()]);
+        */
+        return $this->renderView($isShort ? 'short.html.twig' : 'long.html.twig', ['articles' => $this->db->from(Article::class)
+            ->include(fn(Article $a) => $a->author)
+            ->include(fn(Article $a) => $a->comments)
+            ->include(fn(Article $a) => $a->reviewer)
+            ->include(fn(Article $a) => $a->tags)
+            ->toList()]);
+    }
+
+    public function summary(#[\Eyrie\Bridge\Symfony\Attribute\MapEntity(include: ['author', 'comments', 'tags'])] Article $article): string
+    {
+        return $this->renderView('show.html.twig', ['article' => $article]).$this->renderView('broken.html.twig', ['article' => $article]);
+    }
+}
+
+/** What the templates load by themselves. */
+#[AsTwigComponent]
+final class Latest
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /** @return list<Article> */
+    public function getArticles(): array
+    {
+        /* @doctrine
+        return $this->em->getRepository(Article::class)->findBy([], ['id' => 'DESC'], 3);
+        */
+        return $this->db->from(Article::class)
+            ->orderByDescending(fn(Article $a) => $a->id)
+            ->take(3)
+            ->include(fn(Article $a) => $a->author)
+            ->toList();
+    }
+}
+
+#[AsTwigComponent('Card', template: 'author.html.twig')]
+final class AuthorCard
+{
+    public Article $article;
+}
+
+final class Screens extends AbstractController
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    /** @return array<string, mixed> */
+    #[Route('/home/{id}')]
+    #[Template('home.html.twig')]
+    public function home(int $id): array
+    {
+        /* @doctrine
+        return ['article' => $this->em->find(Article::class, $id)];
+        */
+        return ['article' => $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(fn(Article $a) => $a->author)
+            ->include(
+                fn(Article $a) => $a->comments,
+                fn(Comment $c) => $c->article,
+            )
+            ->include(fn(Article $a) => $a->reviewer)
+            ->include(fn(Article $a) => $a->tags)
+            ->first()];
+    }
+
+    public function sidebar(Article $article): string
+    {
+        return $article->reviewer->name ?? '';
+    }
+
+    #[Route('/topics/{id}')]
+    public function topic(int $id, SerializerInterface $serializer): string
+    {
+        /* @doctrine
+        return $serializer->serialize($this->em->find(Topic::class, $id), 'json', ['groups' => 'topic']);
+        */
+        return $serializer->serialize($this->db->from(Topic::class)
+            ->where(fn(Topic $t) => $t->id === $id)
+            ->include(fn(Topic $t) => $t->tags)
+            ->first(), 'json', ['groups' => 'topic']);
+    }
+
+    #[Route('/reference/{id}')]
+    public function reference(int $id): string
+    {
+        /* @doctrine
+        $article = $this->em->getReference(Article::class, $id);
+        */
+        $article = $this->db->reference(Article::class, $id);
+
+        // TODO eyrie: "author" is read from an entity of reference(), which only has its primary key: load it
+        return $article->author->name;
+    }
+
+    /** @return list<string> */
+    #[Route('/callable/{id}')]
+    public function callable(int $id): array
+    {
+        /* @doctrine
+        $article = $this->em->find(Article::class, $id);
+        */
+        $article = $this->db->from(Article::class)
+            ->where(fn(Article $a) => $a->id === $id)
+            ->include(
+                fn(Article $a) => $a->comments,
+                fn(Comment $c) => $c->writer,
+            )
+            ->first();
+
+        /* @doctrine
+        return array_map($this->writer(...), $article->comments->toArray());
+        */
+        return array_map($this->writer(...), $article->comments);
+    }
+
+    private function writer(Comment $comment): string
+    {
+        return $comment->writer->name ?? '';
     }
 }
