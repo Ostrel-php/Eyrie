@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Document\Mapping;
 
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Check;
 use Eyrie\Mapping\Column;
@@ -186,6 +187,31 @@ final class DocumentMetadata
         }
 
         return new self($class, $document->collection ?? self::snake($r->getShortName()), self::checked($class, $fields), $key, $referenced, $special[Version::class] ?? null, $special[SoftDelete::class] ?? null, $special[Tenant::class] ?? null, self::indexes($r, $fields));
+    }
+
+    /**
+     * What include() loads for a property: another document, or several.
+     *
+     * @return array{target: class-string, many: bool, by: Collection|null} `by` is the one of #[ReferencedBy]
+     */
+    public function relation(string $property): array
+    {
+        $by = $this->referenced[$property] ?? null;
+        if (null !== $by) {
+            return ['target' => $by['target'], 'many' => !$by['single'], 'by' => $by];
+        }
+        $type = $this->fields[$property]->type ?? throw new LogicException("{$this->class}::\${$property} is not a stored property");
+        $reference = $type->element ?? $type;
+
+        return FieldType::REFERENCE === $reference->kind
+            ? ['target' => $reference->className(), 'many' => null !== $type->element, 'by' => null]
+            : throw new LogicException("{$this->class}::\${$property} is not a reference to a document: it is always loaded");
+    }
+
+    /** The field of a property, or of a path such as `shipping.city`. */
+    public function path(string $path): string
+    {
+        return self::stored($this->class, explode('.', $path), $this->fields);
     }
 
     /**

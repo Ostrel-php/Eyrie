@@ -31,6 +31,8 @@ final class DocumentHydrator
 {
     /** @var array<class-string, \Closure(array<mixed>): object> bounded by the number of classes */
     private static array $builders = [];
+    /** @var \WeakMap<object, array<string, list<object>>>|null see shorten() */
+    private static ?\WeakMap $shortened = null;
 
     /**
      * An object from its document. The references are left uninitialized: include() loads them.
@@ -209,6 +211,28 @@ final class DocumentHydrator
     }
 
     /**
+     * Notes that a list of references was loaded without the documents that a query cannot read: a write must not remove them.
+     *
+     * @param list<object> $list
+     */
+    public static function shorten(object $document, string $property, array $list): void
+    {
+        self::$shortened ??= new \WeakMap();
+        self::$shortened[$document] = [$property => $list] + (self::$shortened[$document] ?? []);
+    }
+
+    /** Whether a value is a list noted by shorten(), which the application did not change. */
+    private static function isShortened(object $document, string $property, mixed $value): bool
+    {
+        $loaded = self::$shortened[$document][$property] ?? null;
+        if (null === $loaded || null === $value) {
+            return false;
+        }
+
+        return $loaded === $value ?: throw new LogicException($document::class."::\${$property} was loaded without some of its documents, which were deleted or that the query cannot read: change this list with DocumentQuery::update()");
+    }
+
+    /**
      * The fields of an object as they are stored, without the properties that are not initialized.
      *
      * @param array<string, Field> $fields
@@ -219,7 +243,7 @@ final class DocumentHydrator
     {
         $row = [];
         foreach (Hydrator::values($object) as $property => $value) {
-            if (isset($fields[$property]) && !Hydrator::hides($object, $property, $value)) {
+            if (isset($fields[$property]) && !Hydrator::hides($object, $property, $value) && !self::isShortened($object, $property, $value)) {
                 try {
                     $row[$fields[$property]->stored] = self::write($value, $fields[$property]->type);
                 } catch (InvalidArgumentException $e) {

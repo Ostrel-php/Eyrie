@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
+use Eyrie\Document\DocumentQuery;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Exception\LogicException;
@@ -635,13 +636,13 @@ final class Query implements \IteratorAggregate
     }
 
     /**
-     * The query of `in_array($x, $query->toList())`, which the closure around it reads as a subquery.
+     * The query of `in_array($x, $query->toList())`, which the closure around it reads as a subquery, or by its keys.
      *
      * @internal
      */
     public static function lazy(mixed $query): mixed
     {
-        return $query instanceof self ? $query : (\is_object($query) && method_exists($query, 'toList') ? $query->toList() : throw new LogicException('toList() is called on '.get_debug_type($query)));
+        return $query instanceof self || $query instanceof DocumentQuery ? $query : (\is_object($query) && method_exists($query, 'toList') ? $query->toList() : throw new LogicException('toList() is called on '.get_debug_type($query)));
     }
 
     /**
@@ -1278,25 +1279,7 @@ final class Query implements \IteratorAggregate
         $index = $load['relation']['indexBy'];
         foreach ($parents as $i => $parent) {
             $collection = $children[$ids[$i]] ?? [];
-            if (null !== $index) {
-                $indexed = [];
-                foreach ($collection as $child) {
-                    $key = $child;
-                    foreach (explode('.', $index) as $step) { // a property of a value object
-                        $key = \is_object($key) ? Hydrator::read($key, $step) : null;
-                    }
-                    $key = $key instanceof \BackedEnum ? $key->value : $key;
-                    if (!\is_int($key) && !\is_string($key)) {
-                        throw new LogicException("{$load['owner']}::\${$load['property']} is indexed by \${$index}, which holds no int or string");
-                    }
-                    if (isset($indexed[$key])) {
-                        throw new LogicException(\sprintf('%s::$%s is indexed by $%s, and two of its entities have the key %s: make it unique for each %s', $load['owner'], $load['property'], $index, var_export($key, true), $load['owner']));
-                    }
-                    $indexed[$key] = $child;
-                }
-                $collection = $indexed;
-            }
-            Hydrator::assign($parent, $load['property'], $collection);
+            Hydrator::assign($parent, $load['property'], null === $index ? $collection : Hydrator::indexed($collection, $index, $load['owner'], $load['property']));
         }
     }
 

@@ -220,7 +220,7 @@ final class MongoTranslator
         if ($list instanceof E\Captured) {
             $place = $this->field($value, $frame);
 
-            return $place->type->isFree() || FieldType::LIST === $place->type->kind ? throw new NeedsExpression() : self::mark('in', $place->path, $list->slot);
+            return $place->type->isFree() || FieldType::LIST === $place->type->kind ? throw new NeedsExpression() : self::mark('in', $place->path, $list->slot, FieldType::REFERENCE === $place->type->kind ? $place->type->class : null);
         }
         $place = $this->list($this->field($list, $frame));
 
@@ -490,7 +490,7 @@ final class MongoTranslator
             'sum' => ['$sum' => $this->map($n, $this->number(...))],
             'in' => ['$in' => [
                 $this->expression($args[0]),
-                $args[1] instanceof E\Captured ? ['$literal' => self::mark('list', $args[1]->slot)] : $this->list($this->member($args[1]))->expression(),
+                $args[1] instanceof E\Captured ? ['$literal' => self::mark('list', $args[1]->slot, $args[0] instanceof E\Member && FieldType::REFERENCE === $this->place($args[0])->type->kind ? $this->place($args[0])->type->class : null)] : $this->list($this->member($args[1]))->expression(),
             ]],
             'asciiLower' => ['$toLower' => $this->expression($args[0])],
             'lower' => throw new UntranslatableExpression('MongoDB cannot write a text in lower case with its accents: mb_strtolower() can only be compared with a value, or searched. strtolower() changes the letters without accent'),

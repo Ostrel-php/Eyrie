@@ -151,6 +151,34 @@ final class Hydrator
     }
 
     /**
+     * A collection with the values of a property as its keys.
+     *
+     * @param list<object> $collection
+     *
+     * @return array<int|string, object>
+     */
+    public static function indexed(array $collection, string $index, string $owner, string $property): array
+    {
+        $indexed = [];
+        foreach ($collection as $child) {
+            $key = $child;
+            foreach (explode('.', $index) as $step) { // a property of a value object
+                $key = \is_object($key) ? self::read($key, $step) : null;
+            }
+            $key = $key instanceof \BackedEnum ? $key->value : $key;
+            if (!\is_int($key) && !\is_string($key)) {
+                throw new LogicException("{$owner}::\${$property} is indexed by \${$index}, which holds no int or string");
+            }
+            if (isset($indexed[$key])) {
+                throw new LogicException(\sprintf('%s::$%s is indexed by $%s, and two of its entities have the key %s: make it unique for each %s', $owner, $property, $index, var_export($key, true), $owner));
+            }
+            $indexed[$key] = $child;
+        }
+
+        return $indexed;
+    }
+
+    /**
      * Notes that the null of a relation may stand for an entity hidden by a filter or the tenant: the writes then leave its
      * foreign key as it is, as they do for a relation that is not loaded.
      */
