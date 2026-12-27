@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe coverage docs docs-build docs-api docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb test-mongodb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe coverage docs docs-build docs-api docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -65,6 +65,12 @@ test-mariadb: ## Run the test suite on MariaDB (MARIADB_VERSION=10.11|11.4|11.8|
 	$(DC) up --detach --wait mariadb
 	$(DC) exec -T --user $(UID):$(GID) --env DB_DSN='mysql:host=mariadb;dbname=eyrie;charset=utf8mb4' --env DB_USER=root --env DB_PASSWORD=eyrie $(RUNTIME) vendor/bin/phpunit $(TEST_ARGS)
 
+MONGODB_URL = 'mongodb://mongodb:27017/?replicaSet=rs0'
+
+test-mongodb: ## Run the tests of the document mapper (MONGODB_VERSION=8.0|9.0)
+	$(DC) up --detach --wait mongodb
+	$(DC) exec -T --user $(UID):$(GID) --env MONGODB_URL=$(MONGODB_URL) $(RUNTIME) vendor/bin/phpunit tests/Document $(TEST_ARGS)
+
 # The image of Debian 12 has the lowest supported version of SQLite, and no pdo_pgsql extension
 test-sqlite-lowest: ## Run the database tests on SQLite 3.40
 	docker run --rm --user $(UID):$(GID) --volume $(CURDIR):/app --workdir /app --env DB_DSN=sqlite::memory: --env HOME=/tmp php:8.4-cli-bookworm vendor/bin/phpunit --cache-directory=/tmp/phpunit --filter 'IntegrationTest|Sqlite|ConnectionFactoryTest|OstrelBridgeTest'
@@ -114,13 +120,15 @@ COVERAGE_MIN ?= 92
 COVER = $(DC) run --rm --user $(UID):$(GID) $(1) php php -d pcov.enabled=1 vendor/bin/phpunit --no-progress --coverage-php var/coverage/$(2).cov
 MYSQL_ENV = --env DB_USER=root --env DB_PASSWORD=eyrie --env DB_DSN='mysql:host=$(1);dbname=eyrie;charset=utf8mb4'
 
-coverage: ## Measure the code coverage on the four databases: var/coverage/html, and a failure under COVERAGE_MIN percent
+coverage: ## Measure the code coverage on the four databases and MongoDB: var/coverage/html, and a failure under COVERAGE_MIN percent
 	rm -rf var/coverage && mkdir -p var/coverage
 	$(DC) up --detach --wait db mysql mariadb
 	$(call COVER,,pgsql)
 	$(call COVER,--env DB_DSN=sqlite::memory:,sqlite)
 	$(call COVER,$(call MYSQL_ENV,mysql),mysql)
 	$(call COVER,$(call MYSQL_ENV,mariadb),mariadb)
+	$(DC) up --detach --wait mongodb
+	$(call COVER,--env MONGODB_URL=$(MONGODB_URL),mongodb) tests/Document
 	$(DC) run --rm --no-deps --user $(UID):$(GID) php vendor/bin/phpcov merge --html var/coverage/html --clover var/coverage/clover.xml var/coverage
 	$(DC) run --rm --no-deps --user $(UID):$(GID) php php tools/coverage/badge.php var/coverage/clover.xml var/coverage/coverage.json $(COVERAGE_MIN)
 

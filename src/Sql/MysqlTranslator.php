@@ -62,7 +62,7 @@ final class MysqlTranslator extends SqlTranslator
 
     protected function hint(E\Node $n): ?string
     {
-        $isText = $n instanceof E\Binary && E\Op::Concat === $n->op || $n instanceof E\Call && \in_array($n->function, ['lower', 'upper', 'trim', 'ltrim', 'rtrim', 'substring', 'format'], true);
+        $isText = $n instanceof E\Binary && E\Op::Concat === $n->op || $n instanceof E\Call && \in_array($n->function, ['lower', 'asciiLower', 'upper', 'asciiUpper', 'trim', 'ltrim', 'rtrim', 'substring', 'format'], true);
 
         return parent::hint($n) ?? Converter::hint($isText ? 'string' : $this->type($n), null);
     }

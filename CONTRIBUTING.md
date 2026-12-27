@@ -18,7 +18,8 @@ make up                     # PostgreSQL and the runtime: RUNTIME=fpm (default),
 make qa                     # syntax, coding standard, PHPStan, dependencies, tests on PostgreSQL and SQLite
 make test-mysql             # the tests on MySQL (MYSQL_VERSION=8.4 or 9.7)
 make test-mariadb           # the tests on MariaDB (MARIADB_VERSION=10.11, 11.4, 11.8 or 12.3)
-make coverage               # the code coverage on the four databases, in var/coverage/html
+make test-mongodb           # the tests of the document mapper (MONGODB_VERSION=8.0 or 9.0)
+make coverage               # the code coverage on the four databases and MongoDB, in var/coverage/html
 make bc                     # the breaks of the public API since the last tag
 PHP_VERSION=8.6 make up test
 ```

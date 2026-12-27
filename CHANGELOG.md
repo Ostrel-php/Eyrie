@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [Unreleased]
 
+### Added
+
+- **Experimental:** `DocumentStore`, a document mapper for MongoDB 8.0 and later, in `Eyrie\Document`: the classes are described with `#[Document]`, `#[ListOf]` and `#[StoredAs]`, and queried with the same closures as the entities (ADR 0025).
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

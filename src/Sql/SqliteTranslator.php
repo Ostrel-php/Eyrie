@@ -34,6 +34,7 @@ final class SqliteTranslator extends SqlTranslator
             'length' => self::merge('LENGTH(', $subject, ')'),
             'byteLength' => self::merge('LENGTH(CAST(', $subject, ' AS BLOB))'),
             'abs' => self::merge('ABS(', $subject, ')'),
+            'asciiLower', 'asciiUpper' => self::merge('eyrie_'.('asciiLower' === $n->function ? 'lower' : 'upper').'(', $this->arguments($n->args), ')'),
             'lower', 'upper', 'sqrt', 'trim', 'ltrim', 'rtrim', 'substring', 'position' => self::merge('eyrie_'.$n->function.'(', $this->arguments($n->args), ')'),
             'modify', 'setTimezone', 'format', 'days' => $this->dateCall($n),
             default => throw new UntranslatableExpression("Unknown function: {$n->function}"),

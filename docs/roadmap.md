@@ -269,7 +269,7 @@ The porting, see [ADR 0036](adr/0036-porting-from-doctrine.md):
 A document mapper (ODM) for MongoDB, experimental, see [ADR 0025](adr/0025-document-mapper.md):
 
 - [x] The compiler of the closures, independent of SQL
-- [ ] Mapping, connection and conditions
+- [x] Mapping, connection and conditions
 - [ ] Writes, transactions, and lists changed on the server
 - [ ] References with `include()`
 - [ ] Projections, groups and the elements of the lists

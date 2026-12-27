@@ -63,7 +63,7 @@ class SqlTranslator
     protected const string DOUBLE = 'DOUBLE PRECISION';
 
     private const array FUNCTIONS = [
-        'lower' => 'LOWER', 'upper' => 'UPPER', 'abs' => 'ABS', 'sqrt' => 'SQRT',
+        'lower' => 'LOWER', 'asciiLower' => 'LOWER', 'upper' => 'UPPER', 'asciiUpper' => 'UPPER', 'abs' => 'ABS', 'sqrt' => 'SQRT',
         'length' => 'CHAR_LENGTH', 'byteLength' => 'OCTET_LENGTH',
     ];
 
