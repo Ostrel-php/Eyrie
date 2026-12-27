@@ -1,14 +1,14 @@
 ---
 title: Outils de qualité du code
 description: "Vérifier et formater les requêtes avec PHPStan, PHP-CS-Fixer et Rector."
-source_blob: adadb4f94d45
+source_blob: 856abdda50d0
 ---
 
 Eyrie fournit une règle pour PHPStan, une pour PHP-CS-Fixer et une pour Rector. Il n'y a pas d'autre paquet à installer, et chaque règle n'est chargée que par son outil.
 
 | Outil | Ce que fait la règle | Version |
 |---|---|---|
-| [PHPStan](#phpstan) | signale les closures de requête qui ne peuvent pas être traduites en SQL | 2.4 ou plus |
+| [PHPStan](#phpstan) | signale les closures de requête qui ne peuvent pas être traduites | 2.4 ou plus |
 | [PHP-CS-Fixer](#php-cs-fixer) | écrit une requête avec un appel par ligne | 3.95.5 ou plus |
 | [Rector](#rector) | écrit une requête avec un appel par ligne, et corrige des closures | 2.9.3 ou plus |
 
@@ -32,6 +32,7 @@ Les closures sont traduites par le même code que lors de l'exécution de la req
 
 - **Les entités doivent pouvoir être chargées par l'autoloader** de PHPStan : la règle lit leurs attributs par réflexion. C'est le cas lorsque PHPStan utilise l'autoloader de Composer, ce qui est le comportement par défaut.
 - **Comme pour `eyrie:lint`,** la closure doit être écrite dans l'appel, et son paramètre typé avec l'entité : `->where(fn(User $u) => ...)`.
+- **Les requêtes sur les [documents](documents.md)** sont vérifiées aussi, selon ce que MongoDB sait faire.
 - **PHPStan doit savoir que la requête est une requête d'Eyrie.** Un `Database` injecté ou typé suffit. Celui lu depuis un fichier, comme `$db = require __DIR__.'/bootstrap.php'`, est `mixed` pour PHPStan, qui ne vérifie alors rien : typez-le avec `/** @var \Eyrie\Database $db */`.
 - **L'identifiant** des deux types d'erreurs, closures non traduisibles et mappings incorrects, est `eyrie.untranslatable` : utilisez-le pour ignorer une erreur ou dans une baseline.
 

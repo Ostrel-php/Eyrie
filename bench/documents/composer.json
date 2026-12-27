@@ -1,0 +1,16 @@
+{
+    "name": "ostrel-php/eyrie-bench-documents",
+    "description": "Benchmark of Eyrie against Doctrine MongoDB ODM, kept out of the Eyrie dependencies",
+    "type": "project",
+    "license": "MPL-2.0",
+    "repositories": [{ "type": "path", "url": "../.." }],
+    "require": {
+        "php": "~8.4.28 || ~8.5.13 || >=8.6",
+        "doctrine/mongodb-odm": "^2.0",
+        "ext-mongodb": "*",
+        "ostrel-php/eyrie": "@dev",
+        "symfony/cache": "^8.2"
+    },
+    "autoload": { "psr-4": { "Bench\\Documents\\": "src/" } },
+    "config": { "sort-packages": true, "platform": { "php": "8.4.28" } }
+}

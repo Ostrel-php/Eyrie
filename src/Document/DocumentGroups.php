@@ -38,6 +38,7 @@ final class DocumentGroups
         $this->selection = new Selection($store, $class, $groups);
     }
 
+    /** @internal */
     public function __clone()
     {
         $this->selection = clone $this->selection;

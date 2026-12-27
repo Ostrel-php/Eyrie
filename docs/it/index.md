@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 95b0b58cad64
+source_blob: 6deb0799e338
 ---
 
 ```php
@@ -33,6 +33,7 @@ $users = $db->from(User::class)
 
 - **Le query sono PHP:** autocompletamento, refactoring e verifica dell'analisi statica, senza alcun linguaggio di query nelle stringhe.
 - **Quattro database:** PostgreSQL, MySQL 8.4, MariaDB 10.11 e SQLite 3.40, o versioni successive.
+- **Anche i documenti, in via sperimentale:** le stesse closure interrogano [MongoDB](guides/documents.md).
 - **Veloce:** ogni closure viene tradotta una sola volta, poi servita dalla memoria o da opcache.
 - **Errori espliciti:** ciò che non può essere tradotto lancia un'eccezione, con il suo file e la sua riga. Nulla viene valutato in memoria al suo posto.
 - **Caricamento esplicito:** le relazioni vengono caricate solo quando la query lo chiede, quindi nessuna query nascosta viene eseguita per ogni entità (nessun problema "N+1").

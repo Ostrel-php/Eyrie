@@ -1,7 +1,7 @@
 ---
 title: Migraciones
 description: Genera migraciones SQL a partir de las entidades, ejecútalas y comprueba la base de datos en la CI.
-source_blob: 744758cb9458
+source_blob: 9c4dc6fdd357
 ---
 
 Eyrie compara las entidades con la base de datos y escribe la diferencia como una migración SQL. Las entidades son la única descripción del esquema.
@@ -231,6 +231,8 @@ return new Migrations(
 Solo `db`, `directory` y `paths` son obligatorios. La [referencia de configuración](configuration.md#el-objeto-migrations) da el tipo y el valor por defecto de cada parámetro, y las claves correspondientes de Symfony y Laravel.
 
 `paths` también es donde las migraciones buscan las entidades: una entidad en otro directorio es invisible para ellas, y su tabla nunca se crea. Sin `eyrie.php`, o cuando devuelve otra cosa, el comando imprime el contenido esperado y termina con el código 1.
+
+Una aplicación que también guarda [documentos](documents.md#índices) devuelve un array: `return [new Migrations(...), new Indexes(...)];`.
 
 ```bash
 composer require symfony/console

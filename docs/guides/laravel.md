@@ -35,6 +35,7 @@ return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
     'persistent' => env('EYRIE_PERSISTENT', false),        // keeps the connection of each php-fpm process
+    'documents' => env('EYRIE_DOCUMENTS_URL'),             // MongoDB: see Documents of MongoDB below
     'paths' => [app_path()],                              // the entities, and the queries to warm up
     'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
     'migrations' => database_path('eyrie'),               // directory of the SQL migrations
@@ -202,3 +203,20 @@ The service provider sets no [`QueryLogger`](../api/extension.md#querylogger).
 `eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` and `eyrie:schema:check` manage the tables of the entities: see [Migrations](migrations.md). They are separate from the migrations of Laravel, `php artisan migrate`, and keep their files in `database/eyrie` by default.
 
 The service provider also registers `Eyrie\Schema\Migrations` as a singleton, built from the configuration: resolve it to run the migrations from PHP, with `app(Eyrie\Schema\Migrations::class)->run()`.
+
+## Documents of MongoDB
+
+The [document mapper](documents.md), still experimental, has its own connection. Its URL names the database:
+
+```bash
+# .env
+EYRIE_DOCUMENTS_URL="mongodb://user:password@mongodb:27017/shop?replicaSet=rs0"
+```
+
+Inject `Eyrie\Document\DocumentStore` where you need it: a singleton, as `Database`.
+
+- The driver `eyrie` of `config/auth.php` and the rules `Unique` and `Exists` read the attribute of the class, `#[Entity]` or `#[Document]`, to choose the database. Their `db:` accepts a `DocumentStore`, such as the one of a tenant.
+- `eyrie:warm` includes the queries on the documents.
+- `eyrie:indexes:check` and `eyrie:indexes:create` replace the migrations: see [Indexes](documents.md#indexes).
+
+The user and the password of the URL are the ones of the database that it names. When they are defined in `admin`, as in the Docker image of MongoDB, add `authSource=admin` to its options.

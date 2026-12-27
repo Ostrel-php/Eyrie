@@ -25,7 +25,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:indexes:create', description: 'Create the missing indexes of the documents in MongoDB')]
 final class CreateIndexesCommand extends Command
 {
-    /** @param Indexes $indexes the command creates the indexes of the documents of this object */
+    /**
+     * Register it in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Indexes $indexes the command creates the indexes of the documents of this object
+     */
     public function __construct(private readonly Indexes $indexes)
     {
         parent::__construct();

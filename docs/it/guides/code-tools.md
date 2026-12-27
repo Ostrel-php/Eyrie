@@ -1,14 +1,14 @@
 ---
 title: Strumenti di qualità del codice
 description: "Controllare e formattare le query con PHPStan, PHP-CS-Fixer e Rector."
-source_blob: adadb4f94d45
+source_blob: 856abdda50d0
 ---
 
 Eyrie include una regola per PHPStan, una per PHP-CS-Fixer e una per Rector. Non c'è nessun altro pacchetto da installare, e ogni regola viene caricata solo dal suo strumento.
 
 | Strumento | Cosa fa la regola | Versione |
 |---|---|---|
-| [PHPStan](#phpstan) | segnala le closure di query che non possono essere tradotte in SQL | 2.4 o successiva |
+| [PHPStan](#phpstan) | segnala le closure di query che non possono essere tradotte | 2.4 o successiva |
 | [PHP-CS-Fixer](#php-cs-fixer) | scrive una query con una chiamata per riga | 3.95.5 o successiva |
 | [Rector](#rector) | scrive una query con una chiamata per riga, e corregge delle closure | 2.9.3 o successiva |
 
@@ -32,6 +32,7 @@ Le closure vengono tradotte dallo stesso codice usato quando la query viene eseg
 
 - **Le entità devono poter essere caricate dall'autoloader** di PHPStan: la regola legge i loro attributi tramite reflection. Lo sono quando PHPStan usa l'autoloader di Composer, che è il comportamento predefinito.
 - **Come per `eyrie:lint`,** la closure deve essere scritta nella chiamata, e il suo parametro tipizzato con l'entità: `->where(fn(User $u) => ...)`.
+- **Anche le query sui [documenti](documents.md)** vengono verificate, in base a ciò che MongoDB sa fare.
 - **PHPStan deve sapere che la query è di Eyrie.** Basta un `Database` iniettato o tipizzato. Uno letto da un file, come `$db = require __DIR__.'/bootstrap.php'`, è `mixed` per PHPStan, che allora non verifica nulla: tipizzalo con `/** @var \Eyrie\Database $db */`.
 - **L'identificatore** di entrambi i tipi di errore, closure non traducibili e mapping errati, è `eyrie.untranslatable`: usalo per ignorare un errore o in una baseline.
 

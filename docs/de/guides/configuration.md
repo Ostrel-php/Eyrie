@@ -1,7 +1,7 @@
 ---
 title: Konfigurationsreferenz
 description: "Jede Einstellung von Eyrie an einem Ort: die Konstruktoren von Database und Migrations, die Schlüssel für Symfony und Laravel, die Verbindungs-URLs und die Befehle."
-source_blob: 8fbb30fcb684
+source_blob: f5c02a75bc5f
 ---
 
 Diese Seite listet jede Einstellung von Eyrie mit ihrem Typ und ihrem Standardwert auf, für die drei Arten der Verwendung: reines PHP, das Symfony-Bundle und der Laravel-Service-Provider. Die Anleitungen erklären, wann man sie ändert: [Symfony](symfony.md), [Laravel](laravel.md), [Migrationen](migrations.md), [Cache und Laufzeitumgebungen](runtimes.md).
@@ -69,6 +69,8 @@ Die Schlüssel von `config/packages/eyrie.yaml`. `bin/console config:dump-refere
 | `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | Verbindungs-URL: siehe [Verbindungs-URLs](#verbindungs-urls). Sie darf nicht leer sein. |
 | `persistent` | `bool` | `false` | Behält die Verbindung eines php-fpm-Prozesses für seine nächsten Anfragen: siehe [Persistente Verbindungen](runtimes.md#persistente-verbindungen). |
 | `request_database` | `string` | `Eyrie\Database` | Der Service, der den Controller-Argumenten und `#[UniqueEntity]` die Datenbank einer Anfrage gibt: ein `Eyrie\Database` mit `shared: false`. Siehe [Die Datenbank einer Anfrage](symfony.md#die-datenbank-einer-anfrage). |
+| `documents` | `?string` | `null` | URL von MongoDB, die die Datenbank nennt, für den [Dokumenten-Mapper](documents.md). Ohne sie gibt es keinen Service `DocumentStore`. |
+| `request_documents` | `string` | `Eyrie\Document\DocumentStore` | Dasselbe wie `request_database`, für die Dokumente. |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Wo sich die Entitäten befinden, für die Migrationen und die Schemaprüfung, und wo das Aufwärmen des Caches und `eyrie:lint` die Abfragen suchen. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Verzeichnis der SQL-Migrationen. Es darf nicht leer sein. |
 | `ignored_tables` | `list<string>` | `[]` | Siehe `ignoredTables` oben. |
@@ -95,6 +97,7 @@ Die Schlüssel von `config/eyrie.php`, veröffentlicht mit `php artisan vendor:p
 | `url` | `?string` | `env('EYRIE_DATABASE_URL')` | `EYRIE_DATABASE_URL` | Verbindungs-URL: siehe [Verbindungs-URLs](#verbindungs-urls). Wenn leer, wird die folgende Verbindung verwendet. |
 | `connection` | `?string` | `env('EYRIE_CONNECTION')` | `EYRIE_CONNECTION` | Name einer Verbindung aus `config/database.php`. Wenn leer, wird die Standardverbindung (`database.default`) verwendet. |
 | `persistent` | `bool` | `env('EYRIE_PERSISTENT', false)` | `EYRIE_PERSISTENT` | Behält die Verbindung eines php-fpm-Prozesses für seine nächsten Anfragen. `EYRIE_PERSISTENT=true` aktiviert sie: Laravel liest `true` und `false` in einer `.env`-Datei als Booleans. |
+| `documents` | `?string` | `env('EYRIE_DOCUMENTS_URL')` | `EYRIE_DOCUMENTS_URL` | URL von MongoDB, die die Datenbank nennt, für den [Dokumenten-Mapper](documents.md). |
 | `paths` | `list<string>` | `[app_path()]` | | Wo sich die Entitäten befinden, für die Migrationen und die Schemaprüfung, und wo `eyrie:warm` die Abfragen sucht. |
 | `cache_path` | `string` | `storage_path('framework/cache/eyrie')` | | Das `cacheDir` der `Database`. |
 | `migrations` | `string` | `database_path('eyrie')` | | Verzeichnis der SQL-Migrationen. |
@@ -145,7 +148,7 @@ Siehe die [API-Referenz](../api/bridges.md#connectionfactory).
 
 ## Befehle
 
-Dieselben Aufgaben haben in jeder Integration andere Namen. Ohne Framework stellt `vendor/bin/eyrie` nur die Migrationsbefehle bereit und benötigt `symfony/console`.
+Dieselben Aufgaben haben in jeder Integration andere Namen. Ohne Framework stellt `vendor/bin/eyrie` nur die Befehle der Migrationen und der Indizes bereit und benötigt `symfony/console`.
 
 | Aufgabe | Symfony | Laravel | Ohne Framework |
 |---|---|---|---|
@@ -153,6 +156,8 @@ Dieselben Aufgaben haben in jeder Integration andere Namen. Ohne Framework stell
 | Die ausstehenden Migrationen ausführen | `bin/console eyrie:migrations:run` | `php artisan eyrie:migrations:run` | `vendor/bin/eyrie migrations:run` |
 | Die Migrationen und ihren Zustand auflisten | `bin/console eyrie:migrations:status` | `php artisan eyrie:migrations:status` | `vendor/bin/eyrie migrations:status` |
 | Die Datenbank mit den Entitäten abgleichen | `bin/console eyrie:schema:check` | `php artisan eyrie:schema:check` | `vendor/bin/eyrie schema:check` |
+| Die Indizes der [Dokumente](documents.md#indizes) prüfen | `bin/console eyrie:indexes:check` | `php artisan eyrie:indexes:check` | `vendor/bin/eyrie indexes:check` |
+| Die fehlenden Indizes erstellen | `bin/console eyrie:indexes:create` | `php artisan eyrie:indexes:create` | `vendor/bin/eyrie indexes:create` |
 | Prüfen, dass jede Abfrage übersetzt werden kann | `bin/console eyrie:lint` | `php artisan eyrie:warm` | `$db->warm()` in einem Skript: siehe [Cache und Laufzeitumgebungen](runtimes.md#ohne-framework) |
 | Die Abfragen in den Cache übersetzen | `bin/console cache:warmup` (auch von `cache:clear` ausgeführt) | `php artisan eyrie:warm` (auch von `php artisan optimize` ausgeführt) | `$db->warm()` in einem Skript |
 | Die übersetzten Abfragen löschen | `bin/console cache:clear` | `php artisan eyrie:clear` (auch von `php artisan optimize:clear` ausgeführt) | die Dateien des Cache-Verzeichnisses löschen |

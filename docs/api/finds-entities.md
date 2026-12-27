@@ -14,7 +14,8 @@ trait Eyrie\FindsEntities
 ```
 
 The finders of the repositories of Doctrine, for a repository that no longer extends one of its classes. The class
-declares its entity in the constant `ENTITY`, and has a `Eyrie\Database` in its property `$db`:
+declares its entity in the constant `ENTITY`, and has a `Eyrie\Database` in its property `$db`, or the class of a document
+and a `Eyrie\Document\DocumentStore`:
 
     final class ArticleRepository
     {

@@ -231,6 +231,8 @@ Only `db`, `directory` and `paths` are required. The [configuration reference](c
 
 `paths` is also where the migrations look for the entities: an entity in another directory is invisible to them, and its table is never created. Without `eyrie.php`, or when it returns something else, the command prints the expected content and exits with the code 1.
 
+An application that also stores [documents](documents.md#indexes) returns an array: `return [new Migrations(...), new Indexes(...)];`.
+
 ```bash
 composer require symfony/console
 vendor/bin/eyrie migrations:generate add_price

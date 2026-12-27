@@ -1,4 +1,4 @@
-<!-- source_blob: ae832d55c54d -->
+<!-- source_blob: 90f4b9ee074e -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -26,6 +26,7 @@ Eyrie est un ORM pour PHP dans l'esprit de LINQ to Entities : les requêtes sont
 ## Pourquoi Eyrie ?
 
 - **Les requêtes sont du PHP :** aucune chaîne DQL. `fn(User $u) => $u->age >= $min` bénéficie de l'autocomplétion, du refactoring et de la vérification des types.
+- **Les documents aussi :** les mêmes closures interrogent [MongoDB][documents], avec des objets embarqués et des listes (expérimental).
 - **Rapide par défaut :** chaque closure est traduite une seule fois, puis servie depuis la mémoire (mode worker) ou depuis un cache de fichiers adossé à opcache (php-fpm).
 - **Des échecs explicites :** une expression impossible à traduire lève une `UntranslatableExpression` avec son fichier et sa ligne, à la première exécution de la requête ou lors du préchauffage du cache. La règle PHPStan et la commande `eyrie:lint` du bundle Symfony la signalent avant même l'exécution du code. Rien n'est évalué en mémoire à votre insu.
 - **La sémantique de PHP est conservée :** `$u->nickname !== 'ada'` correspond aussi aux lignes dont `nickname` vaut `NULL`, comme en PHP.
@@ -56,6 +57,7 @@ $users = $db->from(User::class)
 
 - PHP 8.4.28 ou supérieur sur la branche 8.4, 8.5.13 ou supérieur sur la branche 8.5, ou PHP 8.6
 - PostgreSQL avec l'extension `pdo_pgsql`, [MySQL][mysql] 8.4 ou MariaDB 10.11 avec `pdo_mysql`, ou [SQLite][sqlite] 3.40 avec `pdo_sqlite`
+- Pour les documents : MongoDB 8.0 avec l'extension `mongodb`
 - L'extension `mbstring`
 - Optionnel : Symfony 8.2, Laravel 13 ou Ostrel 1.0
 
@@ -104,6 +106,7 @@ Eyrie est distribué sous [Mozilla Public License 2.0][license] (MPL-2.0).
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
 [getting-started]: https://ostrel-php.github.io/Eyrie/fr/getting-started/
+[documents]: https://ostrel-php.github.io/Eyrie/fr/guides/documents/
 [mysql]: https://ostrel-php.github.io/Eyrie/fr/guides/mysql/
 [sqlite]: https://ostrel-php.github.io/Eyrie/fr/guides/sqlite/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes

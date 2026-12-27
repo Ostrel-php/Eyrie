@@ -1,7 +1,7 @@
 ---
 title: Laravel
 description: Eyrie in einer Laravel-Anwendung verwenden, einschließlich Octane, mit dem Aufwärmen des Caches in php artisan optimize.
-source_blob: 3494c0c4c557
+source_blob: 1bd3cb49b14e
 ---
 
 Eyrie liefert einen Service-Provider für Laravel 13 mit.
@@ -36,6 +36,7 @@ return [
     'url' => env('EYRIE_DATABASE_URL'),
     'connection' => env('EYRIE_CONNECTION'),
     'persistent' => env('EYRIE_PERSISTENT', false),        // keeps the connection of each php-fpm process
+    'documents' => env('EYRIE_DOCUMENTS_URL'),             // MongoDB: siehe Dokumente in MongoDB weiter unten
     'paths' => [app_path()],                              // the entities, and the queries to warm up
     'cache_path' => storage_path('framework/cache/eyrie'), // translated queries
     'migrations' => database_path('eyrie'),               // directory of the SQL migrations
@@ -203,3 +204,20 @@ Der Service-Provider setzt keinen [`QueryLogger`](../api/extension.md#querylogge
 `eyrie:migrations:generate`, `eyrie:migrations:run`, `eyrie:migrations:status` und `eyrie:schema:check` verwalten die Tabellen der Entitäten: siehe [Migrationen](migrations.md). Sie sind von den Migrationen von Laravel, `php artisan migrate`, getrennt und legen ihre Dateien standardmäßig in `database/eyrie` ab.
 
 Der Service-Provider registriert außerdem `Eyrie\Schema\Migrations` als Singleton, das aus der Konfiguration gebaut wird: Löse es auf, um die Migrationen aus PHP auszuführen, mit `app(Eyrie\Schema\Migrations::class)->run()`.
+
+## Dokumente in MongoDB
+
+Der [Dokumenten-Mapper](documents.md), noch experimentell, hat seine eigene Verbindung. Seine URL nennt die Datenbank:
+
+```bash
+# .env
+EYRIE_DOCUMENTS_URL="mongodb://user:password@mongodb:27017/shop?replicaSet=rs0"
+```
+
+Injiziere `Eyrie\Document\DocumentStore`, wo du ihn brauchst: ein Singleton, wie `Database`.
+
+- Der Driver `eyrie` aus `config/auth.php` und die Regeln `Unique` und `Exists` lesen das Attribut der Klasse, `#[Entity]` oder `#[Document]`, um die Datenbank zu wählen. Ihr `db:` akzeptiert einen `DocumentStore`, etwa den eines Tenants.
+- `eyrie:warm` schließt die Abfragen auf den Dokumenten ein.
+- `eyrie:indexes:check` und `eyrie:indexes:create` ersetzen die Migrationen: siehe [Indizes](documents.md#indizes).
+
+Benutzer und Passwort der URL sind die der Datenbank, die sie nennt. Sind sie in `admin` definiert, wie im Docker-Image von MongoDB, füge ihren Optionen `authSource=admin` hinzu.

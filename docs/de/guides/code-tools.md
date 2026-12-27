@@ -1,14 +1,14 @@
 ---
 title: Werkzeuge für die Codequalität
 description: "Die Abfragen mit PHPStan, PHP-CS-Fixer und Rector prüfen und formatieren."
-source_blob: adadb4f94d45
+source_blob: 856abdda50d0
 ---
 
 Eyrie bringt eine Regel für PHPStan, eine für PHP-CS-Fixer und eine für Rector mit. Es muss kein weiteres Paket installiert werden, und jede Regel wird nur von ihrem Werkzeug geladen.
 
 | Werkzeug | Was die Regel tut | Version |
 |---|---|---|
-| [PHPStan](#phpstan) | meldet die Abfrage-Closures, die nicht in SQL übersetzt werden können | 2.4 oder neuer |
+| [PHPStan](#phpstan) | meldet die Abfrage-Closures, die nicht übersetzt werden können | 2.4 oder neuer |
 | [PHP-CS-Fixer](#php-cs-fixer) | schreibt eine Abfrage mit einem Aufruf pro Zeile | 3.95.5 oder neuer |
 | [Rector](#rector) | schreibt eine Abfrage mit einem Aufruf pro Zeile und korrigiert Closures | 2.9.3 oder neuer |
 
@@ -32,6 +32,7 @@ Die Closures werden vom selben Code übersetzt wie beim Ausführen der Abfrage. 
 
 - **Die Entitäten müssen für PHPStan per Autoload ladbar sein:** Die Regel liest ihre Attribute per Reflection. Das ist der Fall, wenn PHPStan den Autoloader von Composer verwendet, was der Standard ist.
 - **Wie bei `eyrie:lint`** muss die Closure im Aufruf geschrieben und ihr Parameter mit der Entität typisiert sein: `->where(fn(User $u) => ...)`.
+- **Auch die Abfragen auf den [Dokumenten](documents.md)** werden geprüft, danach, was MongoDB kann.
 - **PHPStan muss wissen, dass die Abfrage eine von Eyrie ist.** Ein injiziertes oder typisiertes `Database` genügt. Eines, das aus einer Datei gelesen wird, wie `$db = require __DIR__.'/bootstrap.php'`, ist für PHPStan `mixed`, das dann nichts prüft: Typisiere es mit `/** @var \Eyrie\Database $db */`.
 - **Der Identifier** beider Fehlerarten, nicht übersetzbare Closures und fehlerhafte Mappings, ist `eyrie.untranslatable`: Verwende ihn, um einen Fehler zu ignorieren oder in einer Baseline.
 

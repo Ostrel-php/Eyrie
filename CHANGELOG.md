@@ -6,7 +6,15 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ### Added
 
-- **Experimental:** `DocumentStore`, a document mapper for MongoDB 8.0 and later, in `Eyrie\Document`: the classes are described with `#[Document]`, `#[ListOf]` and `#[StoredAs]`, and queried with the same closures as the entities (ADR 0025).
+- **Experimental:** `DocumentStore`, a document mapper for MongoDB 8.0 and later, in `Eyrie\Document`: the classes are described with `#[Document]`, `#[ListOf]` and `#[StoredAs]`, and queried with the same closures as the entities (ADR 0025). See [Documents of MongoDB](https://github.com/Ostrel-php/Eyrie/blob/main/docs/guides/documents.md).
+- `eyrie:indexes:check` and `eyrie:indexes:create` compare the indexes of the documents with the ones of MongoDB, and create the missing ones, in Symfony, in Laravel and with `vendor/bin/eyrie`. `eyrie.php` can return an `Indexes`, or an array of `Migrations` and `Indexes` (ADR 0025).
+- The PHPStan rule, `eyrie:lint`, `eyrie:warm` and the cache warm-up of Symfony include the queries on the documents (ADR 0025).
+- **Symfony:** the options `documents`, the URL of MongoDB, and `request_documents`. The provider `eyrie` of `security.yaml`, `#[MapEntity]`, `#[UniqueEntity]` and the profiler work with the documents (ADR 0025).
+- **Laravel:** the option `documents`, read from `EYRIE_DOCUMENTS_URL`. The driver `eyrie` of `config/auth.php` and the rules `Unique` and `Exists` work with the documents (ADR 0025).
+
+### Changed
+
+- `eyrie:lint` and `eyrie:warm` print "translated" where they printed "translated to SQL".
 
 ## [1.2.0] - 2026-12-27
 

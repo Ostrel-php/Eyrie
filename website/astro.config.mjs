@@ -49,12 +49,12 @@ export default defineConfig({
                 {
                     label: 'Guides',
                     translations: { fr: 'Guides', es: 'Guías', it: 'Guide', de: 'Anleitungen', 'pt-BR': 'Guias' },
-                    items: ['guides/queries', 'guides/translation', 'guides/relations', 'guides/writes', 'guides/soft-delete-and-tenants', 'guides/types', 'guides/migrations', 'guides/database', 'guides/runtimes', 'guides/testing', 'guides/mysql', 'guides/sqlite', 'guides/code-tools', 'guides/doctrine', 'guides/eyrie-vs-doctrine', 'guides/errors', 'guides/configuration', 'guides/upgrading'],
+                    items: ['guides/queries', 'guides/translation', 'guides/relations', 'guides/writes', 'guides/soft-delete-and-tenants', 'guides/types', 'guides/migrations', 'guides/database', 'guides/runtimes', 'guides/testing', 'guides/mysql', 'guides/sqlite', 'guides/documents', 'guides/code-tools', 'guides/doctrine', 'guides/eyrie-vs-doctrine', 'guides/errors', 'guides/configuration', 'guides/upgrading'],
                 },
                 {
                     label: 'API reference',
                     translations: { fr: 'Référence de l’API', es: 'Referencia de la API', it: 'Riferimento API', de: 'API-Referenz', 'pt-BR': 'Referência da API' },
-                    items: ['api', 'api/database', 'api/query', 'api/groups', 'api/page', 'api/finds-entities', 'api/tracker', 'api/extension', 'api/migrations', 'api/mapping', 'api/exceptions', 'api/bridges'],
+                    items: ['api', 'api/database', 'api/query', 'api/groups', 'api/page', 'api/finds-entities', 'api/tracker', 'api/extension', 'api/migrations', 'api/mapping', 'api/documents', 'api/exceptions', 'api/bridges'],
                 },
                 {
                     label: 'Integrations',

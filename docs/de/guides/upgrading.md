@@ -1,7 +1,7 @@
 ---
 title: Upgrade
 description: "Was nach jedem Update von Eyrie zu tun ist, und die Änderungen, die beim Umstieg von 0.12 oder 1.0 zu prüfen sind."
-source_blob: eb364e2833b5
+source_blob: 5df7806798b0
 ---
 
 Diese Seite beschreibt, was nach einem Update von Eyrie zu tun ist, und listet die Änderungen auf, die eine Anpassung deines Codes erfordern können. Das [Changelog][changelog] listet jede Änderung jeder Version auf.
@@ -21,6 +21,7 @@ Die öffentliche API ist das, was die Dokumentation beschreibt, aufgelistet in [
 
 - **Vor 1.0** konnte eine Minor-Version die öffentliche API brechen. Jeder Bruch wird im Changelog unter „Changed“ oder „Removed“ aufgeführt.
 - **Ab 1.0** bricht eine Minor- oder Patch-Version nichts, abgesehen von einer Abfrage, die einen Mandanten oder einen Filter stillschweigend ignorierte: Sie kann nun stattdessen eine Exception werfen. Eine Funktion ist mindestens eine Minor-Version lang veraltet, bevor sie in einer Major-Version entfernt wird, und jede Major-Version kommt mit einer Datei `UPGRADE-x.0.md`.
+- **Der [Dokumenten-Mapper](documents.md) ist eine Ausnahme:** Er ist experimentell und kann sich in einer Minor-Version ändern.
 
 Fordere `ostrel-php/eyrie:^1.0` an: Composer akzeptiert dann jede 1.x-Version, ohne Bruch.
 

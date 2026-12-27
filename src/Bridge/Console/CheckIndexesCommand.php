@@ -25,7 +25,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'eyrie:indexes:check', description: 'Check that MongoDB has the indexes of the documents')]
 final class CheckIndexesCommand extends Command
 {
-    /** @param Indexes $indexes the command compares the database with the documents of this object */
+    /**
+     * Register it in an application of the Symfony console, as vendor/bin/eyrie does.
+     *
+     * @param Indexes $indexes the command compares the database with the documents of this object
+     */
     public function __construct(private readonly Indexes $indexes)
     {
         parent::__construct();

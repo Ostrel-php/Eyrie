@@ -20,6 +20,7 @@ The public API is what the documentation describes, listed in [ADR 0014][adr-001
 
 - **Before 1.0,** a minor version could break the public API. Each break is listed in the changelog under "Changed" or "Removed".
 - **From 1.0,** a minor or patch version breaks nothing, apart from a query that ignored a tenant or a filter without a word: it may throw instead. A feature is deprecated for at least one minor version before it is removed in a major version, and each major version comes with an `UPGRADE-x.0.md` file.
+- **The [document mapper](documents.md) is an exception:** it is experimental, and may change in a minor version.
 
 Require `ostrel-php/eyrie:^1.0`: Composer then accepts every 1.x version, and no break.
 

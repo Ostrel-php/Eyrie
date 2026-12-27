@@ -1,4 +1,4 @@
-<!-- source_blob: ae832d55c54d -->
+<!-- source_blob: 90f4b9ee074e -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -26,6 +26,7 @@ Eyrie è un ORM per PHP nello spirito di LINQ to Entities: le query sono semplic
 ## Perché Eyrie?
 
 - **Le query sono PHP:** nessuna stringa DQL. `fn(User $u) => $u->age >= $min` ha l'autocompletamento, si può rifattorizzare ed è verificata nei tipi.
+- **Anche i documenti:** le stesse closure interrogano [MongoDB][documents], con oggetti incorporati e liste (sperimentale).
 - **Veloce per impostazione predefinita:** ogni closure viene tradotta una sola volta, poi servita dalla memoria (modalità worker) o da una cache su file sfruttata da opcache (php-fpm).
 - **Errori espliciti:** un'espressione che non può essere tradotta lancia una `UntranslatableExpression` con il suo file e la sua riga, la prima volta che la query viene eseguita o quando la cache viene riscaldata. La regola PHPStan, e il comando `eyrie:lint` del bundle Symfony, la segnalano prima che il codice venga eseguito. Nulla viene valutato in memoria di nascosto.
 - **Semantica di PHP preservata:** `$u->nickname !== 'ada'` trova anche i nickname `NULL`, come in PHP.
@@ -56,6 +57,7 @@ Da PHP 8.5 in poi, anche l'operatore pipe funziona nelle query:
 
 - PHP 8.4.28 o superiore sul ramo 8.4, 8.5.13 o superiore sul ramo 8.5, oppure PHP 8.6
 - PostgreSQL con l'estensione `pdo_pgsql`, [MySQL](https://ostrel-php.github.io/Eyrie/it/guides/mysql/) 8.4 o MariaDB 10.11 con `pdo_mysql`, o [SQLite](https://ostrel-php.github.io/Eyrie/it/guides/sqlite/) 3.40 con `pdo_sqlite`
+- Per i documenti: MongoDB 8.0 con l'estensione `mongodb`
 - L'estensione `mbstring`
 - Opzionale: Symfony 8.2, Laravel 13 oppure Ostrel 1.0
 
@@ -103,6 +105,7 @@ Eyrie è distribuito con licenza [Mozilla Public License 2.0][license] (MPL-2.0)
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[documents]: https://ostrel-php.github.io/Eyrie/it/guides/documents/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes
 [roadmap]: ../roadmap.md
 [adr]: ../adr/

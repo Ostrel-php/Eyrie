@@ -18,6 +18,9 @@ namespace Eyrie\Document\Mapping;
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
 final readonly class StoredAs
 {
+    /**
+     * @param string $name the name of the field in the documents
+     */
     public function __construct(public string $name)
     {
     }
