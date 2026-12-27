@@ -274,6 +274,22 @@ final class TranslationTest extends QueryTestCase
         $this->users()->where(static fn (User $u) => 'X' === ucfirst($u->email))->toSql();
     }
 
+    public function testFunctionsOnTheListsOfADocumentAreRejected(): void
+    {
+        foreach ([
+            static fn (User $u) => 2 === \count(array_filter($u->orders, static fn (Order $o) => $o->amount > 5)),
+            static fn (User $u) => 5 < array_sum(array_column($u->orders, 'amount')),
+            static fn (User $u) => [...$u->orders] === $u->orders,
+        ] as $condition) {
+            try {
+                $this->users()->where($condition)->toSql();
+                self::fail('The database has no list');
+            } catch (UntranslatableExpression $e) {
+                self::assertStringContainsString('in the closure of a document', $e->getMessage());
+            }
+        }
+    }
+
     public function testClosureWithStatementsIsRejected(): void
     {
         $this->expectException(UntranslatableExpression::class);

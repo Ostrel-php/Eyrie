@@ -321,4 +321,35 @@ final class DocumentQuery implements \IteratorAggregate
     {
         return $this->take(1)->toList()[0] ?? null;
     }
+
+    /**
+     * Deletes the matching documents in one command, without loading them:
+     * `$store->from(Session::class)->where(fn(Session $s) => $s->expiresAt < $now)->delete()`.
+     *
+     * @return int number of deleted documents
+     *
+     * @throws LogicException after take() or skip()
+     */
+    public function delete(): int
+    {
+        return $this->selection->delete();
+    }
+
+    /**
+     * Updates the matching documents in one command, without loading them: `update(fn(User $u) => ['age' => $u->age + 1])`.
+     * Each document is changed atomically, lists included: two requests that add an element at the same time both succeed.
+     *
+     * - add elements: `['tags' => [...$a->tags, $tag]]`
+     * - remove some: `['tags' => array_values(array_filter($a->tags, fn(string $t) => $t !== $old))]`
+     *
+     * @param \Closure(D): array<string, mixed> $values new values by property, computed from the document
+     *
+     * @return int number of matching documents
+     *
+     * @throws LogicException after take() or skip()
+     */
+    public function update(\Closure $values): int
+    {
+        return $this->selection->update($values);
+    }
 }

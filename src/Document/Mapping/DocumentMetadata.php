@@ -32,6 +32,7 @@ use MongoDB\BSON\ObjectId;
 /**
  * How a class with #[Document] is stored.
  *
+ * @phpstan-type DocumentIndex array{properties: non-empty-list<string>, fields: non-empty-list<string>, unique: bool}
  * @phpstan-type Collection array{target: class-string, mappedBy: string, single: bool, orderBy: array<string, bool>, indexBy: ?string}
  *
  * @internal
@@ -56,6 +57,7 @@ final class DocumentMetadata
      * @param array<string, Field>      $fields     by property, the key included
      * @param Field                     $key        stored in `_id`
      * @param array<string, Collection> $referenced the properties with #[ReferencedBy]
+     * @param list<DocumentIndex>       $indexes    the ones of #[Index] and #[Unique]
      */
     private function __construct(
         public readonly string $class,
@@ -66,6 +68,7 @@ final class DocumentMetadata
         public readonly ?string $version,
         public readonly ?string $softDelete,
         public readonly ?string $tenant,
+        public readonly array $indexes,
     ) {
     }
 
@@ -182,7 +185,69 @@ final class DocumentMetadata
             throw new MappingException("{$class}::\${$name(Tenant::class)} must be a value or a document to hold the tenant");
         }
 
-        return new self($class, $document->collection ?? self::snake($r->getShortName()), self::checked($class, $fields), $key, $referenced, $special[Version::class] ?? null, $special[SoftDelete::class] ?? null, $special[Tenant::class] ?? null);
+        return new self($class, $document->collection ?? self::snake($r->getShortName()), self::checked($class, $fields), $key, $referenced, $special[Version::class] ?? null, $special[SoftDelete::class] ?? null, $special[Tenant::class] ?? null, self::indexes($r, $fields));
+    }
+
+    /**
+     * The properties that a write gives to a document.
+     *
+     * @param class-string $class
+     *
+     * @return list<string|null>
+     */
+    public static function written(string $class): array
+    {
+        $meta = self::for($class);
+
+        return [$meta->version, $meta->softDelete];
+    }
+
+    /**
+     * @param \ReflectionClass<object> $r
+     * @param array<string, Field>     $fields
+     *
+     * @return list<DocumentIndex>
+     */
+    private static function indexes(\ReflectionClass $r, array $fields): array
+    {
+        $indexes = [];
+        foreach ([$r, ...$r->getProperties()] as $holder) {
+            foreach ([Index::class, Unique::class] as $attribute) {
+                foreach ($holder->getAttributes($attribute) as $definition) {
+                    $name = $r->name.($holder instanceof \ReflectionProperty ? "::\${$holder->name}" : '');
+                    $index = $definition->newInstance();
+                    if (null !== $index->where || null !== $index->using || null !== $index->expression) {
+                        throw new MappingException("$name: the options of an index are written in SQL, and a document has none: create this index with the tools of MongoDB");
+                    }
+                    $properties = $holder instanceof \ReflectionProperty ? [$holder->name] : $index->properties;
+                    if ([] === $properties) {
+                        throw new MappingException("$name: an index on a document gives its properties, such as #[Index('customer', 'createdAt')]");
+                    }
+                    $indexes[] = ['properties' => $properties, 'fields' => array_map(static fn (string $path) => self::stored($name, explode('.', $path), $fields), $properties), 'unique' => Unique::class === $attribute];
+                }
+            }
+        }
+
+        return $indexes;
+    }
+
+    /**
+     * The field of a path of properties, which goes through embedded objects and lists: `lines.sku`.
+     *
+     * @param list<string>         $path
+     * @param array<string, Field> $fields
+     */
+    private static function stored(string $name, array $path, array $fields): string
+    {
+        $field = $fields[$path[0] ?? ''] ?? throw new MappingException("$name: \${$path[0]} is not a stored property");
+        if (1 === \count($path)) {
+            return $field->stored;
+        }
+        $type = $field->type->element ?? $field->type;
+
+        return $field->stored.'.'.(FieldType::OBJECT === $type->kind
+            ? self::stored($name, \array_slice($path, 1), self::embedded($type->className()))
+            : throw new MappingException("$name: \${$path[0]} is not an embedded object, nor a list of them"));
     }
 
     /**

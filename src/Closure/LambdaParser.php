@@ -321,6 +321,64 @@ final class LambdaParser
         return $this->convert($e);
     }
 
+    /** `[...$a->tags, $tag]`: only a document stores lists, the translators of SQL refuse it. */
+    private function newList(Expr\Array_ $e): Expression\ListLiteral
+    {
+        $items = [];
+        foreach ($e->items as $item) {
+            if (null !== $item->key || $item->byRef) {
+                throw $this->untranslatable('A new list has no keys nor references', $e);
+            }
+            $items[] = [$item->unpack, $item->unpack ? $this->list($item->value) : $this->newValue($item->value)];
+        }
+
+        return new Expression\ListLiteral($items);
+    }
+
+    /** A list read by a function: a property, or the elements of it that array_filter() keeps. */
+    private function list(Expr $e): Expression\Node
+    {
+        $name = $e instanceof Expr\FuncCall && $e->name instanceof Node\Name ? $e->name->toLowerString() : '';
+        if (!$e instanceof Expr\FuncCall || !\in_array($name, ['array_values', 'array_filter'], true)) {
+            return $this->convert($e);
+        }
+        $args = $this->plain($e, 'array_values' === $name ? 1 : 2);
+
+        return 'array_values' === $name ? $this->list($args[0]) : new Expression\Call('filter', [$this->list($args[0]), $this->lambda($args[1])]);
+    }
+
+    /**
+     * The arguments of a function, without names nor spread.
+     *
+     * @return list<Expr>
+     */
+    private function plain(Expr\FuncCall $e, int $count): array
+    {
+        $args = [];
+        foreach ($e->getRawArgs() as $arg) {
+            $args[] = $arg instanceof Node\Arg && !$arg->unpack && null === $arg->name ? $arg->value : throw $this->untranslatable('Spread, named and placeholder arguments are not supported', $e);
+        }
+
+        return $count === \count($args) ? $args : throw $this->untranslatable("Expected $count argument".(1 === $count ? '' : 's'), $e);
+    }
+
+    /** `array_sum(array_map(fn(Line $l) => $l->price * $l->quantity, $o->lines))`, or the sum of a column or of the elements. */
+    private function sum(Expr\FuncCall $e): Expression\Call
+    {
+        [$list] = $this->plain($e, 1);
+        $name = $list instanceof Expr\FuncCall && $list->name instanceof Node\Name ? $list->name->toLowerString() : '';
+        if (!$list instanceof Expr\FuncCall || !\in_array($name, ['array_map', 'array_column'], true)) {
+            return new Expression\Call('sum', [$this->list($list), new Expression\Lambda(new Expression\Member(\count($this->params), []))]);
+        }
+        $args = $this->plain($list, 2);
+        if ('array_map' === $name) {
+            return new Expression\Call('sum', [$this->list($args[1]), $this->lambda($args[0])]);
+        }
+        $property = $args[1] instanceof Node\Scalar\String_ ? $args[1]->value : throw $this->untranslatable('The property of array_column() must be a literal', $e);
+
+        return new Expression\Call('sum', [$this->list($args[0]), new Expression\Lambda(new Expression\Member(\count($this->params), [$property]))]);
+    }
+
     /** A new value in update(): `new Money($o->total->amount * 2, $o->total->currency)` is computed by the database. */
     private function newValue(Expr $e): Expression\Node
     {
@@ -383,6 +441,7 @@ final class LambdaParser
             $e instanceof Expr\BooleanNot => new Expression\Not($this->convert($e->expr)),
             $e instanceof Expr\Ternary && null !== $e->if => new Expression\Conditional($this->convert($e->cond), $this->convert($e->if), $this->convert($e->else)),
             $e instanceof Expr\FuncCall => $this->call($e),
+            $e instanceof Expr\Array_ => $this->newList($e),
             default => throw $this->untranslatable('Expression cannot be translated to SQL', $e),
         };
     }
@@ -737,15 +796,25 @@ final class LambdaParser
             if ('count' !== $function && !$this->dependsOnParam($collection)) {
                 return $this->each($function, $collection, ($args[1] ?? null) instanceof Node\Arg ? $args[1]->value : throw $this->untranslatable('Expected a closure', $e));
             }
-            if (!$collection instanceof Expr\PropertyFetch && !$collection instanceof Expr\NullsafePropertyFetch) {
+            $isFiltered = $collection instanceof Expr\FuncCall && $collection->name instanceof Node\Name && \in_array($collection->name->toLowerString(), ['array_filter', 'array_values'], true);
+            if (!$isFiltered && !$collection instanceof Expr\PropertyFetch && !$collection instanceof Expr\NullsafePropertyFetch) {
                 throw $this->untranslatable("The first argument of $name() must be a collection relation", $e);
             }
             $callback = $args[1] ?? null;
 
-            return new Expression\Call($function, null === $callback ? [$this->member($collection)] : [
-                $this->member($collection),
+            return new Expression\Call($function, null === $callback ? [$this->list($collection)] : [
+                $this->list($collection),
                 $this->lambda($callback instanceof Node\Arg ? $callback->value : throw $this->untranslatable('Expected a closure', $e)),
             ]);
+        }
+        if ('array_sum' === $name) {
+            return $this->sum($e);
+        }
+        if ('array_values' === $name) {
+            return $this->list($e);
+        }
+        if ('array_filter' === $name) {
+            throw $this->untranslatable('array_filter() leaves holes in the keys, and a stored list has none: write array_values(array_filter(...))', $e);
         }
         $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable(isset(self::BYTE_FUNCTIONS[$name]) ? "$name() counts bytes, and the database characters: use ".self::BYTE_FUNCTIONS[$name].'()' : 'Function cannot be translated to SQL', $e);
         $list = 'in' === $function ? $e->getRawArgs()[1] ?? null : null;

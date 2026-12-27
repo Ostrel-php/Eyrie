@@ -67,6 +67,7 @@ class SqlTranslator
         'length' => 'CHAR_LENGTH', 'byteLength' => 'OCTET_LENGTH',
     ];
 
+    private const string OF_LISTS = 'A list is only filtered, added up or changed in the closure of a document (Eyrie\Document): use a query on the entities of the collection';
     private const array TRIM = ['trim' => 'BTRIM', 'ltrim' => 'LTRIM', 'rtrim' => 'RTRIM'];
 
     private const array LIKE = ['startsWith' => 'prefix', 'endsWith' => 'suffix', 'contains' => 'contains'];
@@ -378,6 +379,7 @@ class SqlTranslator
             $n instanceof E\Subquery => $this->subquery($n),
             $n instanceof E\NewObject => throw new UntranslatableExpression('new is only translated as the result of select(), or as the new value of a value object in update()'),
             $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
+            $n instanceof E\ListLiteral => throw new UntranslatableExpression(self::OF_LISTS),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
     }
@@ -997,6 +999,9 @@ class SqlTranslator
     /** @return Parts */
     private function call(E\Call $n): array
     {
+        if (\in_array($n->function, ['filter', 'sum'], true) || \in_array($n->function, ['any', 'all', 'count'], true) && !$n->args[0] instanceof E\Member) {
+            throw new UntranslatableExpression(self::OF_LISTS);
+        }
         if (\in_array($n->function, ['any', 'all', 'count'], true)) {
             return $this->collection($n);
         }

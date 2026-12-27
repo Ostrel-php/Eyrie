@@ -87,7 +87,6 @@ final class DocumentHydrator
      */
     private static function embedded(string $class, array $document): object
     {
-        /* @var class-string $class see DocumentMetadata */
         return (self::$builders[$class] ??= self::build($class, DocumentMetadata::embedded($class)))($document);
     }
 
@@ -220,7 +219,7 @@ final class DocumentHydrator
     {
         $row = [];
         foreach (Hydrator::values($object) as $property => $value) {
-            if (isset($fields[$property])) {
+            if (isset($fields[$property]) && !Hydrator::hides($object, $property, $value)) {
                 try {
                     $row[$fields[$property]->stored] = self::write($value, $fields[$property]->type);
                 } catch (InvalidArgumentException $e) {
@@ -285,14 +284,25 @@ final class DocumentHydrator
     /** An embedded object: a cast, as an array without any field would be stored as a list. */
     private static function object(object $value): object
     {
-        $fields = DocumentMetadata::embedded($value::class);
-        $row = self::row($value, $fields);
+        return (object) self::complete($value, DocumentMetadata::embedded($value::class));
+    }
+
+    /**
+     * A new object as it is stored: a null is not written, and each other property needs a value.
+     *
+     * @param array<string, Field> $fields
+     *
+     * @return array<string, mixed>
+     */
+    public static function complete(object $object, array $fields): array
+    {
+        $row = self::row($object, $fields);
         foreach ($fields as $property => $field) {
             if (!$field->type->nullable && !isset($row[$field->stored])) {
-                throw new InvalidArgumentException($value::class."::\${$property} is not initialized");
+                throw new InvalidArgumentException($object::class."::\${$property} is not initialized");
             }
         }
 
-        return (object) array_filter($row, static fn (mixed $value) => null !== $value);
+        return array_filter($row, static fn (mixed $value) => null !== $value);
     }
 }

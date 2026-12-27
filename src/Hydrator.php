@@ -89,21 +89,34 @@ final class Hydrator
      * The properties that a write gives to each entity (its version, its date of deletion, its values computed by the
      * database), to put back with restore() when the transaction fails. A reference keeps nothing.
      *
-     * @param list<object> $entities
+     * @param list<object>                                     $entities
+     * @param (\Closure(class-string): list<string|null>)|null $written  the properties of a class that a write gives, the ones of an entity by default
      *
      * @return list<array<string, mixed>>
      */
-    public static function snapshot(array $entities): array
+    public static function snapshot(array $entities, ?\Closure $written = null): array
     {
-        return array_map(static function (object $entity): array {
+        $written ??= self::writtenProperties(...);
+
+        return array_map(static function (object $entity) use ($written): array {
             if (new \ReflectionClass($entity)->isUninitializedLazyObject($entity)) {
                 return [];
             }
-            $meta = Metadata::for($entity::class);
-            $written = array_flip(array_filter([$meta->version, $meta->softDelete, ...$meta->generated]));
 
-            return array_intersect_key(self::values($entity), $written);
+            return array_intersect_key(self::values($entity), array_flip(array_filter($written($entity::class))));
         }, $entities);
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @return list<string|null>
+     */
+    private static function writtenProperties(string $class): array
+    {
+        $meta = Metadata::for($class);
+
+        return [$meta->version, $meta->softDelete, ...$meta->generated];
     }
 
     /**
