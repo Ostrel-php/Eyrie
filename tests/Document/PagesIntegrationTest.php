@@ -38,23 +38,24 @@ final class PagesIntegrationTest extends DocumentTestCase
         return self::$store->from(Order::class);
     }
 
-    /** @return iterable<string, array{\Closure(): DocumentQuery<Order, Order>}> */
+    /** @return iterable<string, array{0: \Closure(): DocumentQuery<Order, Order>, 1?: true}> */
     public static function orderings(): iterable
     {
         yield 'key' => [static fn () => self::orders()];
         yield 'key, descending' => [static fn () => self::orders()->orderByDescending(static fn (Order $o) => $o->id)];
         yield 'equal values' => [static fn () => self::orders()->orderBy(static fn (Order $o) => $o->total)];
-        yield 'null values' => [static fn () => self::orders()->orderBy(static fn (Order $o) => $o->discount)->orderByDescending(static fn (Order $o) => $o->paidAt)];
-        yield 'null values, descending' => [static fn () => self::orders()->orderByDescending(static fn (Order $o) => $o->billing?->zip)];
+        yield 'null values' => [static fn () => self::orders()->orderBy(static fn (Order $o) => $o->discount)->orderByDescending(static fn (Order $o) => $o->paidAt), true];
+        yield 'null values, descending' => [static fn () => self::orders()->orderByDescending(static fn (Order $o) => $o->billing?->zip), true];
         yield 'computed value' => [static fn () => self::orders()->where(static fn (Order $o) => $o->paid)->orderByDescending(static fn (Order $o) => $o->total * 2 + \count($o->lines))->orderBy(static fn (Order $o) => $o->createdAt)];
     }
 
     /** @param \Closure(): DocumentQuery<Order, Order> $order */
     #[DataProvider('orderings')]
-    public function testThePagesFollowEachOther(\Closure $order): void
+    public function testThePagesFollowEachOther(\Closure $order, bool $isDescending = false): void
     {
         $query = $order();
-        $all = array_column($query->orderBy(static fn (Order $o) => $o->id)->toList(), 'id');
+        $byKey = $isDescending ? $query->orderByDescending(static fn (Order $o) => $o->id) : $query->orderBy(static fn (Order $o) => $o->id);
+        $all = array_column($byKey->toList(), 'id');
         $pages = $cursors = [];
         $cursor = null;
         do {

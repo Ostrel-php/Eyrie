@@ -524,8 +524,9 @@ final class DocumentQuery implements \IteratorAggregate
 
     /**
      * One page of the results, by cursor: it starts after the last document of the previous page, which MongoDB finds in an
-     * index, however far it is. The key ends the order, so that pages do not overlap on equal values. The cursor holds the
-     * sorted values of a document, readable by the client.
+     * index, however far it is: `#[Index('createdAt', 'id')]` for an order by date, in both directions. The key ends the
+     * order, so that pages do not overlap on equal values. The cursor holds the sorted values of a document, readable by the
+     * client.
      *
      * @param int         $size   number of documents, at least one
      * @param string|null $cursor next or previous of another page of this query, null for the first page

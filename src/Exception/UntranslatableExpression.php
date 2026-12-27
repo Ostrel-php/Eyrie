@@ -11,9 +11,10 @@ declare(strict_types=1);
 namespace Eyrie\Exception;
 
 /**
- * A closure that Eyrie cannot translate to SQL, thrown when the query is first translated: when it runs, by toSql(), or
- * by warm(). The message gives the expression, its file and its line. Eyrie never evaluates a part of a query in PHP
- * instead (lesson learned from EF Core 3). The PHPStan rule reports these closures before they run.
+ * A closure that Eyrie cannot translate to SQL, or to MongoDB for the documents, thrown when the query is first translated:
+ * when it runs, by toSql() or toCommand(), or by warm(). The message gives the expression, its file and its line. Eyrie
+ * never evaluates a part of a query in PHP instead (lesson learned from EF Core 3). The PHPStan rule reports these closures
+ * before they run.
  */
 final class UntranslatableExpression extends \LogicException implements EyrieException
 {

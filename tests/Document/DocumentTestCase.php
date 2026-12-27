@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 #[RequiresPhpExtension('mongodb')]
 abstract class DocumentTestCase extends TestCase
 {
-    private const string DATABASE = 'eyrie_tests';
+    protected const string DATABASE = 'eyrie_tests';
 
     protected static function cacheDir(): string
     {

@@ -12,9 +12,7 @@ namespace Eyrie\Bridge\PhpStan;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
-use Eyrie\Database;
-use Eyrie\Groups;
-use Eyrie\Query;
+use Eyrie\Document\Mongo\MongoLanguage;
 use Eyrie\Sql\Postgres;
 use Eyrie\Sql\SqlLanguage;
 use PhpParser\Node;
@@ -24,7 +22,7 @@ use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 
 /**
- * Reports the query closures that cannot be translated to SQL, with the engine that translates them at run time.
+ * Reports the query closures that cannot be translated to SQL, or to MongoDB for the documents, with the engine that translates them at run time.
  *
  * @implements Rule<Expr\MethodCall>
  */
@@ -47,12 +45,12 @@ final class QueryClosureRule implements Rule
         }
         $closures = array_filter(array_map(static fn ($arg) => $arg instanceof Node\Arg ? $arg->value : null, $node->args), static fn ($value) => $value instanceof Expr\ArrowFunction || $value instanceof Expr\Closure);
         // a where() of another library is not a query: only the types tell them apart
-        if ([] === $closures || [] === array_intersect([Query::class, Groups::class, Database::class], $scope->getType($node->var)->getObjectClassNames())) {
+        if ([] === $closures || [] === array_intersect(Warmer::QUERIES, $scope->getType($node->var)->getObjectClassNames())) {
             return [];
         }
         $file = $scope->getTraitReflection()?->getFileName() ?? $scope->getFile();
         if ($file !== $this->file) {
-            $this->closures = iterator_to_array(new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null))->translate($file));
+            $this->closures = iterator_to_array(new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null), new LambdaCompiler(new MongoLanguage(), null))->translate($file));
             $this->file = $file;
         }
         $errors = [];

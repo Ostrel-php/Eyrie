@@ -118,17 +118,25 @@ final class LambdaCompiler
      * @param class-string                           $class
      * @param array{LambdaSource, LambdaSource}|null $grouping the closures of its groupBy(), or of the one before it
      * @param bool                                   $single   whether it gives the value of an aggregate
+     * @param LambdaSource|null                      $elements the closure of the elements() before it
      */
-    public function warm(LambdaSource $source, string $purpose, string $class, ?array $grouping = null, bool $single = false): void
+    public function warm(LambdaSource $source, string $purpose, string $class, ?array $grouping = null, bool $single = false, ?LambdaSource $elements = null): void
     {
         $results = null;
+        if (null !== $elements) {
+            $list = $this->artifact($elements, 'select', $class)['compiled'];
+            if (null === $list) {
+                return;
+            }
+            $results = $this->language::elements($list);
+        }
         if (null !== $grouping) {
-            $result = $this->artifact($grouping[1], 'group', $class)['compiled'];
-            $key = $this->artifact($grouping[0], 'select', $class)['compiled'];
+            $result = $this->artifact($grouping[1], 'group', $class, $results)['compiled'];
+            $key = $this->artifact($grouping[0], 'select', $class, $results)['compiled'];
             if (null === $key || null === $result) {
                 return; // several closures that only the query tells apart
             }
-            $results = 'group' === $purpose ? null : $this->language::results($key, $result);
+            $results = 'group' === $purpose ? $results : $this->language::results($key, $result);
         }
         ['compiled' => $compiled, 'chain' => $chain] = $this->artifact($source, $purpose, $class, $results);
         if ($single && null !== $compiled) {
@@ -205,7 +213,7 @@ final class LambdaCompiler
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
         try {
-            $lambda = new LambdaParser()->parse($source, 'filter' === $purpose ? 'where' : $purpose, $this->language::hasDocument($results));
+            $lambda = new LambdaParser('mongodb' === $this->language->name() ? 'MongoDB' : 'SQL')->parse($source, 'filter' === $purpose ? 'where' : $purpose, $this->language::hasDocument($results));
         } catch (AmbiguousLambda $e) {
             return ['lambda' => new ParsedLambda(new ArrayLiteral([]), [], false), 'compiled' => null, 'chain' => $e->count];
         }

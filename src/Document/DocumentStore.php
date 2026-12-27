@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Document;
 
 use Eyrie\Closure\LambdaCompiler;
+use Eyrie\Closure\Warmer;
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mongo\Connection;
 use Eyrie\Document\Mongo\DocumentHydrator;
@@ -405,6 +406,20 @@ final class DocumentStore
         $tracker->track(...$documents);
 
         return $tracker;
+    }
+
+    /**
+     * Translates the closures on the documents of the given files or directories into the cache, so that no request
+     * translates them. Run it on deployment, after clearing the cache directory: the Symfony and Laravel commands do it.
+     *
+     * @param iterable<string> $paths the files or directories of the code that holds queries
+     *
+     * @return array{compiled: int, errors: list<string>} the number of closures translated, and the errors of those that cannot
+     *                                                    be: fail the deployment when there are some
+     */
+    public function warm(iterable $paths): array
+    {
+        return new Warmer(null, $this->compiler)->warm($paths);
     }
 
     /**
