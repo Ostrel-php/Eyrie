@@ -12,6 +12,8 @@ namespace Eyrie\Document;
 
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mongo\DocumentHydrator;
+use Eyrie\Document\Mongo\Includer;
+use Eyrie\Document\Mongo\Inclusion;
 use Eyrie\Document\Mongo\Selection;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
@@ -40,6 +42,10 @@ final class DocumentQuery implements \IteratorAggregate
     private const int BATCH = 1000;
 
     private Selection $selection;
+    /** @var list<non-empty-list<\Closure|string>> the calls of include(), each one with its next steps */
+    private array $includes = [];
+    /** @var list<\Closure> their closures, in the order of the source */
+    private array $navigations = [];
 
     /**
      * Created by DocumentStore::from().
@@ -187,6 +193,47 @@ final class DocumentQuery implements \IteratorAggregate
         return $q;
     }
 
+    /**
+     * Loads references with the documents: `include(fn(Order $o) => $o->customer)`, or several paths with
+     * `include(fn(Order $o) => [$o->customer->country, $o->warehouse])`. Each reference of a path is loaded with a second
+     * query, whatever the number of documents. The collections of #[ReferencedBy] and the lists of references are loaded in
+     * the same way:
+     * - the next closures start from the documents of a collection: `include(fn(Customer $c) => $c->orders, fn(Order $o) => $o->warehouse)`
+     * - array_filter() loads a part of it: `include(fn(Customer $c) => array_filter($c->orders, fn(Order $o) => $o->total > 100))`.
+     *
+     * A reference that is not included stays uninitialized: reading it throws an Error of PHP. A reference to a document that
+     * no longer exists is null, or throws a LogicException when its property cannot be null; it is left out of a list. Ignored
+     * with select().
+     *
+     * @param \Closure(D): mixed $navigation receives the document, returns a reference, a path of references, or an array of them
+     * @param \Closure           ...$then    the next steps, from the documents of the collection reached before
+     *
+     * @return self<D, R>
+     */
+    public function include(\Closure $navigation, \Closure ...$then): self
+    {
+        $q = clone $this;
+        $q->includes[] = [$navigation, ...array_values($then)];
+        array_push($q->navigations, $navigation, ...array_values($then));
+
+        return $q;
+    }
+
+    /**
+     * include() of a reference, or of a path such as `lines.product`, whose name is known at run time.
+     *
+     * @internal
+     *
+     * @return self<D, R>
+     */
+    public function includePath(string $path): self
+    {
+        $q = clone $this;
+        $q->includes[] = explode('.', $path);
+
+        return $q;
+    }
+
     /** Number of matching documents, after take() and skip(). */
     public function count(): int
     {
@@ -289,11 +336,21 @@ final class DocumentQuery implements \IteratorAggregate
     public function getIterator(): \Generator
     {
         $i = 0;
-        foreach ($this->selection->run($this->selection->stages(), self::BATCH) as $document) {
-            /** @var array<string, mixed> $document see Connection::TYPES */
-            /** @var list<R> $results */
-            $results = [DocumentHydrator::document($this->class, $document)];
-            yield $i++ => $results[0];
+        /** @var list<array<string, mixed>> $rows see Connection::TYPES */
+        $rows = [];
+        /** @var array<string, mixed> $row */
+        foreach ($this->selection->run($this->selection->stages(), self::BATCH) as $row) {
+            /* @var array<string, mixed> $row see Connection::TYPES */
+            $rows[] = $row;
+            if (self::BATCH === \count($rows)) {
+                foreach ($this->results($rows) as $result) {
+                    yield $i++ => $result;
+                }
+                $rows = [];
+            }
+        }
+        foreach ($this->results($rows) as $result) {
+            yield $i++ => $result;
         }
     }
 
@@ -306,10 +363,41 @@ final class DocumentQuery implements \IteratorAggregate
      */
     public function toList(): array
     {
-        /** @var list<R> $results */
-        $results = array_map(fn (array $document) => DocumentHydrator::document($this->class, $document), $this->selection->rows($this->selection->stages()));
+        return $this->results($this->selection->rows($this->selection->stages()));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<R>
+     */
+    private function results(array $rows): array
+    {
+        $documents = array_map(fn (array $row) => DocumentHydrator::document($this->class, $row), $rows);
+        if ([] !== $this->includes) {
+            $includer = new Includer($this->store);
+            $tree = new Inclusion();
+            foreach ($this->includes as $steps) {
+                $includer->add($tree, $this->class, $steps, $this->navigations);
+            }
+            $includer->load($this->class, $documents, $rows, $tree);
+        }
+        /** @var list<R> $results the documents without select() */
+        $results = $documents;
 
         return $results;
+    }
+
+    /**
+     * The keys of the documents as they are stored, for `in_array($o->customer, $query->toList())`.
+     *
+     * @internal
+     *
+     * @return list<mixed>
+     */
+    public function keys(): array
+    {
+        return array_column($this->selection->rows([...$this->selection->stages(), ['$project' => ['_id' => 1]]]), '_id');
     }
 
     /**

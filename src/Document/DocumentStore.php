@@ -127,8 +127,9 @@ final class DocumentStore
      * @param \Closure(T): mixed $key          the property of the key, or an array of them for several properties
      * @param T                  ...$documents documents of a single class
      *
-     * @throws LogicException           when the key is not a unique key of the class, or when the class has a #[Version]
-     * @throws InvalidArgumentException when the documents are not of the same class, or two of them have the same key
+     * @throws LogicException                      when the key is not a unique key of the class, or when the class has a #[Version]
+     * @throws InvalidArgumentException            when the documents are not of the same class, or two of them have the same key
+     * @throws \MongoDB\Driver\Exception\Exception when MongoDB refuses the command
      */
     public function upsert(\Closure $key, object ...$documents): void
     {
@@ -145,8 +146,9 @@ final class DocumentStore
      * @param \Closure(T): mixed $key          the property of the key, or an array of them for several properties
      * @param T                  ...$documents documents of a single class
      *
-     * @throws LogicException           as upsert()
-     * @throws InvalidArgumentException as upsert()
+     * @throws LogicException                      as upsert()
+     * @throws InvalidArgumentException            as upsert()
+     * @throws \MongoDB\Driver\Exception\Exception as upsert()
      */
     public function insertMissing(\Closure $key, object ...$documents): void
     {
@@ -172,8 +174,10 @@ final class DocumentStore
      *
      * @param object ...$documents the documents to update
      *
-     * @throws StaleEntityException   when a document with a #[Version] was changed since it was loaded
-     * @throws WriteConflictException when another transaction changes one of the documents at the same time
+     * @throws StaleEntityException                when a document with a #[Version] was changed since it was loaded
+     * @throws WriteConflictException              when another transaction changes one of the documents at the same time
+     * @throws LogicException                      when a list of references was not loaded entirely, and changed
+     * @throws \MongoDB\Driver\Exception\Exception when MongoDB refuses the command
      */
     public function update(object ...$documents): void
     {
@@ -188,8 +192,9 @@ final class DocumentStore
      *
      * @param object ...$documents the documents to delete
      *
-     * @throws StaleEntityException   when a document with a #[Version] was changed since it was loaded
-     * @throws WriteConflictException when another transaction changes one of the documents at the same time
+     * @throws StaleEntityException                when a document with a #[Version] was changed since it was loaded
+     * @throws WriteConflictException              when another transaction changes one of the documents at the same time
+     * @throws \MongoDB\Driver\Exception\Exception when MongoDB refuses the command
      */
     public function delete(object ...$documents): void
     {

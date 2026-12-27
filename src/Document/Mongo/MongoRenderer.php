@@ -10,11 +10,13 @@ declare(strict_types=1);
 
 namespace Eyrie\Document\Mongo;
 
+use Eyrie\Document\DocumentQuery;
 use Eyrie\Document\Mapping\FieldType;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Expression\Duration;
 use Eyrie\Mapping\Converter;
+use Eyrie\Query;
 use MongoDB\BSON\Regex;
 
 /**
@@ -83,7 +85,7 @@ final class MongoRenderer
             'choose' => self::render(self::captured($a, $values) ? $b : $c, $values),
             'each' => self::each((bool) $a, self::captured($b, $values), $c, (bool) $d),
             'compare' => self::compare(self::text($a), self::text($b), self::render($c, $values)),
-            'in' => self::field(self::text($a), ['$in' => self::list($b, $values)]),
+            'in' => self::field(self::text($a), ['$in' => self::list($b, $values, $c)]),
             'regex' => self::regex(self::text($a), self::text($b), self::captured($c, $values), (bool) $d),
             'elements' => \is_bool($condition = self::render($b, $values)) ? self::elements(self::text($a), $condition) : [self::text($a) => ['$elemMatch' => $condition]],
             'operators' => self::operators(\is_array($a) ? $a : [], (bool) $b, $values),
@@ -91,7 +93,7 @@ final class MongoRenderer
             // values
             'value' => self::value(self::captured($a, $values), \is_string($b) ? $b : null),
             'write' => self::write(self::captured($a, $values), \is_array($b) ? FieldType::import($b) : throw new LogicException('A mark has a type here'), self::text($c)),
-            'list' => self::list($a, $values),
+            'list' => self::list($a, $values, $b),
             'zone' => self::zone(null === $a ? null : self::captured($a, $values)),
             'shift' => self::shift(self::render($a, $values), self::captured($b, $values), self::zone(null === $c ? null : self::captured($c, $values))),
             'substring' => self::substring(self::render($a, $values), self::render($b, $values), self::render($c, $values)),
@@ -250,13 +252,19 @@ final class MongoRenderer
     }
 
     /**
+     * The values of in_array().
+     *
      * @param list<mixed> $values
+     * @param mixed       $class  the one of the reference compared with them, if any
      *
      * @return list<mixed>
      */
-    private static function list(mixed $slot, array $values): array
+    private static function list(mixed $slot, array $values, mixed $class): array
     {
         $list = self::captured($slot, $values);
+        if ($list instanceof DocumentQuery || $list instanceof Query) {
+            $list = $list instanceof DocumentQuery && $class === $list->document() ? $list->keys() : $list->toList();
+        }
 
         // a field compared here holds a single value: it never equals an array, that `$in` refuses
         return \is_array($list) ? array_map(DocumentHydrator::value(...), array_values(array_filter($list, static fn (mixed $value) => !\is_array($value)))) : throw new InvalidArgumentException('in_array() needs a list, '.get_debug_type($list).' given');

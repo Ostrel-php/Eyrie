@@ -13,6 +13,7 @@ namespace Eyrie\Document;
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mongo\DocumentHydrator;
 use Eyrie\Document\Mongo\Writer;
+use Eyrie\Exception\LogicException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Exception\WriteConflictException;
 use MongoDB\BSON\Document;
@@ -64,8 +65,10 @@ final class DocumentTracker
      *
      * @return int number of updated documents
      *
-     * @throws StaleEntityException   when a document with a #[Version] was changed since it was loaded
-     * @throws WriteConflictException when another transaction changes one of the documents at the same time
+     * @throws StaleEntityException                when a document with a #[Version] was changed since it was loaded
+     * @throws WriteConflictException              when another transaction changes one of the documents at the same time
+     * @throws LogicException                      when a list of references was not loaded entirely, and changed
+     * @throws \MongoDB\Driver\Exception\Exception when MongoDB refuses the command
      */
     public function save(): int
     {
