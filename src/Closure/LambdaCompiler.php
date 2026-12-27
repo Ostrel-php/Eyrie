@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Closure;
 
 use Eyrie\Database;
+use Eyrie\Document\DocumentQuery;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\RuntimeException;
 use Eyrie\Expression\ArrayLiteral;
@@ -84,7 +85,7 @@ final class LambdaCompiler
         $values = ($extract ?? throw new LogicException('The value extractor cannot be bound to the closure scope'))($used);
         if ($artifact['queries']) {
             array_walk_recursive($values, function (mixed &$value): void {
-                if ($value instanceof Query && $value->compiler() !== $this) {
+                if (($value instanceof Query || $value instanceof DocumentQuery) && $value->compiler() !== $this) {
                     $value = $value->toList(); // another database: its list is sent
                 } elseif ($value instanceof Database && $value->compiler !== $this) {
                     throw new LogicException('A query that depends on the entity must read the same database');
@@ -204,7 +205,7 @@ final class LambdaCompiler
     {
         // parser not kept: in worker mode, its file ASTs would stay in memory for nothing
         try {
-            $lambda = new LambdaParser()->parse($source, 'filter' === $purpose ? 'where' : $purpose);
+            $lambda = new LambdaParser()->parse($source, 'filter' === $purpose ? 'where' : $purpose, $this->language::hasDocument($results));
         } catch (AmbiguousLambda $e) {
             return ['lambda' => new ParsedLambda(new ArrayLiteral([]), [], false), 'compiled' => null, 'chain' => $e->count];
         }

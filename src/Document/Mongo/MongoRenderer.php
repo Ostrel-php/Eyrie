@@ -263,7 +263,7 @@ final class MongoRenderer
     {
         $list = self::captured($slot, $values);
         if ($list instanceof DocumentQuery || $list instanceof Query) {
-            $list = $list instanceof DocumentQuery && $class === $list->document() ? $list->keys() : $list->toList();
+            $list = $list instanceof DocumentQuery && $class === $list->document() ? $list->keys() ?? $list->toList() : $list->toList();
         }
 
         // a field compared here holds a single value: it never equals an array, that `$in` refuses

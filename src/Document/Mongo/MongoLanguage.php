@@ -18,16 +18,19 @@ use Eyrie\Exception\LogicException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\ArrayLiteral;
 use Eyrie\Expression\Call;
+use Eyrie\Expression\GroupKey;
 use Eyrie\Expression\Lambda;
 use Eyrie\Expression\Member;
+use Eyrie\Expression\NewObject;
 use Eyrie\Expression\Node;
 
 /**
  * The closures as conditions and expressions of MongoDB, which MongoRenderer completes with the captured values.
  *
- * @phpstan-type Argument array{'field', array{FieldType::*, string, bool, array<mixed>|null}|null}|array{'slot', int}
+ * @phpstan-type Argument array{'field', string, array{FieldType::*, string, bool, array<mixed>|null}|null}|array{'slot', int}|array{'key', string|int|null}
  * @phpstan-type Plan array{shape: 'new'|'array'|'scalar', class: class-string|null, args: array<int|string, Argument>}
- * @phpstan-type Compiled array{condition?: mixed, path?: string|null, value?: mixed, fields?: array<string, mixed>, plan?: Plan, set?: array<string, mixed>, paths?: list<non-empty-list<string>>, filters?: array<int, mixed>}
+ * @phpstan-type Context array<int|string, array{path: string|null, type: array{FieldType::*, string, bool, array<mixed>|null}|null}>
+ * @phpstan-type Compiled array{condition?: mixed, before?: mixed, accumulators?: array<string, mixed>, path?: string|null, value?: mixed, fields?: array<string, mixed>, plan?: Plan, set?: array<string, mixed>, paths?: list<non-empty-list<string>>, filters?: array<int, mixed>}
  *
  * @implements Language<Compiled>
  *
@@ -35,6 +38,9 @@ use Eyrie\Expression\Node;
  */
 final readonly class MongoLanguage implements Language
 {
+    /** The field that holds an element of a list, next to the ones of its document. */
+    public const string ELEMENT = '__element';
+
     public function name(): string
     {
         return 'mongodb';
@@ -42,16 +48,23 @@ final readonly class MongoLanguage implements Language
 
     public function translate(ParsedLambda $lambda, string $purpose, string $class, ?array $results, string $alias): array
     {
-        $translator = MongoTranslator::of(DocumentMetadata::for($class));
+        /** @var Context|null $context see results() and Selection::elements() */
+        $context = $results;
+        $translator = MongoTranslator::of(DocumentMetadata::for($class), $context);
 
         return match ($purpose) {
-            'where', 'filter' => ['condition' => $translator->predicate($lambda->body)],
+            'where', 'filter' => ['condition' => $translator->predicate($lambda->body)] + (isset($context[self::ELEMENT]) ? ['before' => $translator->before($lambda->body, $context[self::ELEMENT]['path'])] : []),
             'order' => $translator->order($lambda->body),
             'select' => $translator->select($lambda->body),
             'update' => ['set' => $translator->assignments($lambda->body)],
             'include' => self::include($lambda->body, $class),
-            default => throw new UntranslatableExpression("$purpose is not supported by the document mapper"),
+            'group' => $translator->group($lambda->body),
         };
+    }
+
+    public static function hasDocument(?array $results): bool
+    {
+        return isset($results[self::ELEMENT]);
     }
 
     /**
@@ -82,15 +95,62 @@ final readonly class MongoLanguage implements Language
         return ['paths' => $paths, 'filters' => $filters];
     }
 
+    /**
+     * The plan of the results of a groupBy(), whose documents hold the values of the key, `k0`, `k1`..., and the ones of the result.
+     *
+     * @param Compiled $key
+     * @param Compiled $result
+     *
+     * @return Plan
+     */
+    public static function grouped(array $key, array $result): array
+    {
+        $plan = $result['plan'] ?? throw new LogicException('groupBy() has a result');
+        $keyPlan = $key['plan'] ?? throw new LogicException('groupBy() has a key');
+        if ('new' === $keyPlan['shape'] || [] === $keyPlan['args']) {
+            throw new UntranslatableExpression('The key of groupBy() is a value, or an array of values');
+        }
+        $isArray = 'array' === $keyPlan['shape'];
+        $keys = [];
+        foreach ($keyPlan['args'] as $name => $value) {
+            if ('field' !== $value[0]) {
+                throw new UntranslatableExpression('The key of groupBy() must be read from the document');
+            }
+            if (null !== $value[2] && FieldType::VALUE !== $value[2][0]) {
+                throw new UntranslatableExpression('An object or a list cannot be the key of groupBy(): use its properties');
+            }
+            $keys[$isArray ? $name : ''] = ['field', 'k'.substr($value[1], 1), $value[2]];
+        }
+        $plan['args'] = array_map(static fn (array $value) => 'key' === $value[0] ? $keys[$value[1] ?? ''] ?? throw GroupKey::unknown($value[1], $isArray ? array_keys($keys) : null) : $value, $plan['args']);
+
+        return $plan;
+    }
+
+    /** @return Context */
     public static function results(array $key, array $result): array
     {
-        throw new UntranslatableExpression('groupBy() is not supported by the document mapper');
+        $plan = self::grouped($key, $result);
+        // an argument is read back from the property that the constructor promotes
+        $names = 'new' === $plan['shape'] ? NewObject::promoted($plan['class'] ?? throw new LogicException('A projection into an object has no class')) : null;
+        $results = [];
+        foreach ($plan['args'] as $name => $argument) {
+            $name = match (true) {
+                'scalar' === $plan['shape'] => '',
+                null === $names => $name,
+                default => $names[$name] ?? null,
+            };
+            if (null !== $name && 'field' === $argument[0]) {
+                $results[$name] = ['path' => $argument[1], 'type' => $argument[2]];
+            }
+        }
+
+        return $results;
     }
 
     public static function valueType(array $compiled): ?string
     {
         $value = $compiled['plan']['args'][0] ?? null;
 
-        return 'field' === ($value[0] ?? null) && \is_array($value[1]) ? $value[1][1] : null;
+        return 'field' === ($value[0] ?? null) ? $value[2][1] ?? null : null;
     }
 }

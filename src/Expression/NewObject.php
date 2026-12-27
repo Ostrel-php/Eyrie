@@ -24,4 +24,23 @@ final readonly class NewObject implements Node
     public function __construct(public string $class, public array $args)
     {
     }
+
+    /**
+     * The properties that the arguments of a constructor give, by position and by name: the ones that it promotes.
+     *
+     * @param class-string $class
+     *
+     * @return array<int|string, string>
+     */
+    public static function promoted(string $class): array
+    {
+        $names = [];
+        foreach (new \ReflectionClass($class)->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
+            if ($parameter->isPromoted()) {
+                $names[$i] = $names[$parameter->name] = $parameter->name;
+            }
+        }
+
+        return $names;
+    }
 }

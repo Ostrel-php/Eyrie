@@ -26,6 +26,7 @@ use Eyrie\Mapping\Converter;
  * otherwise, which computes and compares fields, but uses no index.
  *
  * @phpstan-import-type Plan from MongoLanguage
+ * @phpstan-import-type Context from MongoLanguage
  *
  * @internal
  */
@@ -45,14 +46,24 @@ final class MongoTranslator
         'F' => '%B', 'M' => '%b',
     ];
 
+    /** @var array<string, mixed> the aggregates of a groupBy(), which `$group` computes */
+    private array $accumulators = [];
+
     /** @param non-empty-list<Variable> $variables the parameters of the closure and of the ones nested in it, outermost first */
     public function __construct(private array $variables)
     {
     }
 
-    public static function of(DocumentMetadata $document): self
+    /** @param Context|null $context what the closure receives instead of a document: an element of a list, or the result of a group */
+    public static function of(DocumentMetadata $document, ?array $context = null): self
     {
-        return new self([new Variable($document, null, 0)]);
+        if (null !== $context && !isset($context[MongoLanguage::ELEMENT])) {
+            return new self([new Variable(null, null, 0, results: $context)]);
+        }
+        $root = new Variable($document, null, 0);
+        $element = $context[MongoLanguage::ELEMENT]['type'] ?? null;
+
+        return new self(null === $element ? [$root] : [new Variable(null, FieldType::import($element), 0, path: MongoLanguage::ELEMENT), $root]);
     }
 
     /**
@@ -90,14 +101,14 @@ final class MongoTranslator
      *
      * @return array<string, mixed>|null
      */
-    private function choice(E\Node $n, \Closure $translate): ?array
+    private function choice(E\Node $n, \Closure $translate, mixed $true = true, mixed $false = false): ?array
     {
         if (!$n instanceof E\Binary || (Op::And !== $n->op && Op::Or !== $n->op)) {
             return null;
         }
         foreach ([[$n->left, $n->right], [$n->right, $n->left]] as [$local, $other]) {
             if ($local instanceof E\Captured) {
-                return Op::Or === $n->op ? self::mark('choose', $local->slot, true, $translate($other)) : self::mark('choose', $local->slot, $translate($other), false);
+                return Op::Or === $n->op ? self::mark('choose', $local->slot, $true, $translate($other)) : self::mark('choose', $local->slot, $translate($other), $false);
             }
         }
 
@@ -339,6 +350,30 @@ final class MongoTranslator
     }
 
     /**
+     * What a condition on the elements of a list tells of the documents: an index finds the ones that have such an element.
+     *
+     * @param string|null $path the field of the list, null when it is computed
+     *
+     * @return array<string, mixed>
+     */
+    public function before(E\Node $n, ?string $path): array
+    {
+        // the element is the one of `$elemMatch`, and no longer next to the document
+        $translator = new self([new Variable(null, $this->variables[0]->element, 1, 'v1'), new Variable($this->variables[1]->document ?? null, null, 0)]);
+        $conditions = [$translator->necessary($n, 0)];
+        if (null !== $path) {
+            try {
+                $element = $translator->element($n, 1, false);
+            } catch (NeedsExpression) {
+                $element = $translator->necessary($n, 1);
+            }
+            $conditions[] = null === $element ? null : self::mark('elements', $path, $element);
+        }
+
+        return self::mark('and', array_values(array_filter($conditions)));
+    }
+
+    /**
      * A key of the order: a field, which an index sorts, or a computed value.
      *
      * @return array{path: ?string, value: mixed}
@@ -356,7 +391,7 @@ final class MongoTranslator
     /**
      * A projection: the fields that the server computes, and how to build each result from them.
      *
-     * @return array{fields: array<string, mixed>, plan: Plan}
+     * @return array{path: ?string, fields: array<string, mixed>, plan: Plan}
      */
     public function select(E\Node $n): array
     {
@@ -371,15 +406,20 @@ final class MongoTranslator
                 $args[$name] = ['slot', $item->slot];
                 continue;
             }
+            if ($item instanceof E\GroupKey) {
+                $args[$name] = ['key', $item->name];
+                continue;
+            }
             $type = $this->type($item);
-            if (FieldType::REFERENCE === $type?->kind || FieldType::REFERENCE === $type?->element?->kind) {
+            if (FieldType::REFERENCE === $type?->kind || FieldType::REFERENCE === $type?->element?->kind && $item !== $n) { // alone, it can be the list of elements()
                 throw new UntranslatableExpression('A document cannot be selected in another one: select its key, or load it with include()');
             }
-            $args[$name] = ['field', $type?->export()];
-            $fields['c'.\count($fields)] = $this->expression($item);
+            $field = 'c'.\count($fields);
+            $args[$name] = ['field', $field, $type?->export()];
+            $fields[$field] = $this->expression($item);
         }
 
-        return ['fields' => $fields, 'plan' => [
+        return ['path' => $n instanceof E\Member ? $this->place($n)->path : null, 'fields' => $fields, 'plan' => [
             'shape' => match (true) {
                 $n instanceof E\NewObject => 'new', $n instanceof E\ArrayLiteral => 'array', default => 'scalar',
             },
@@ -388,10 +428,53 @@ final class MongoTranslator
         ]];
     }
 
+    /**
+     * The result of a groupBy(), with the aggregates that it uses.
+     *
+     * @return array{accumulators: array<string, mixed>, path: ?string, fields: array<string, mixed>, plan: Plan}
+     */
+    public function group(E\Node $n): array
+    {
+        $this->variables = [$this->variables[0]]; // the closures of array_map() only receive a row
+        $this->accumulators = [];
+        $result = $this->select($n);
+
+        return ['accumulators' => $this->accumulators] + $result;
+    }
+
+    /** An aggregate of a groupBy(): the field where `$group` writes it. */
+    private function accumulator(E\Aggregate $n): string
+    {
+        $this->type($n); // refuses what cannot be aggregated
+        $name = 'a'.\count($this->accumulators);
+        $this->accumulators[$name] = null === $n->value ? ['$sum' => 1] : ['$'.$n->function => $this->expression($n->value)];
+
+        return '$'.$name;
+    }
+
+    /**
+     * The type of an aggregate over a value.
+     *
+     * @param 'sum'|'avg'|'min'|'max' $function
+     */
+    public static function aggregated(string $function, ?FieldType $type): ?FieldType
+    {
+        $needsNumber = 'sum' === $function || 'avg' === $function;
+        if (null !== $type && (FieldType::VALUE !== $type->kind || $needsNumber && !$type->isNumber())) {
+            throw new UntranslatableExpression(\sprintf('MongoDB cannot compute the %s of a %s', $function, FieldType::VALUE === $type->kind ? $type->class : $type->kind));
+        }
+
+        return match ($function) {
+            'sum' => FieldType::value($type->class ?? Converter::NUMBER, false),
+            'avg' => FieldType::value('float'),
+            default => $type,
+        };
+    }
+
     /** An expression of an aggregation. */
     public function expression(E\Node $n): mixed
     {
-        $choice = $this->choice($n, $this->expression(...));
+        $choice = $this->choice($n, $this->expression(...), ['$literal' => true], ['$literal' => false]);
         if (null !== $choice) {
             return $choice;
         }
@@ -406,6 +489,8 @@ final class MongoTranslator
             $n instanceof E\Binary => $this->binary($n),
             $n instanceof E\Each => self::mark('each', 'any' === $n->function, $n->slot, $this->expression($n->condition), true),
             $n instanceof E\Call => $this->call($n),
+            $n instanceof E\Aggregate => $this->accumulator($n),
+            $n instanceof E\GroupKey => throw new UntranslatableExpression('The key of a group can only be returned as is in the result of groupBy()'),
             $n instanceof E\Subquery => throw new UntranslatableExpression('MongoDB cannot run a query for each document: query the other documents first, then use in_array() with their list'),
             $n instanceof E\DatabaseFunction => throw new UntranslatableExpression("{$n->callable}() is a function of an SQL database"),
             $n instanceof E\ListLiteral => $this->written($n, $this->type($n) ?? throw new UntranslatableExpression('A new list starts from a list of the document: [...$a->tags, $tag]'), 'The list'),
@@ -791,6 +876,9 @@ final class MongoTranslator
         if ($n instanceof E\Literal) {
             return null === $n->value ? null : FieldType::value(get_debug_type($n->value), false);
         }
+        if ($n instanceof E\Aggregate) {
+            return 'count' === $n->function ? FieldType::value('int', false) : self::aggregated($n->function, null === $n->value ? null : $this->type($n->value));
+        }
         if ($n instanceof E\Conditional) {
             return self::common($this->type($n->then), $this->type($n->else));
         }
@@ -863,16 +951,24 @@ final class MongoTranslator
     private function place(E\Member $m): Place
     {
         $variable = $this->variables[$m->scope];
-        $type = $variable->element ?? new FieldType(FieldType::REFERENCE, ($variable->document ?? throw new LogicException('A variable is a document or an element'))->class, false);
         $fields = $variable->document?->fields;
-        $path = null === $fields ? '' : '_id';
+        $path = null === $fields ? $variable->path : '_id';
+        $steps = $m->path;
+        if (null !== $variable->results) {
+            $name = array_shift($steps) ?? '';
+            $result = $variable->results[$name] ?? throw new UntranslatableExpression(('' === $name ? 'This result' : $name).' is not computed by the server in the result of groupBy(): only the values given to the keys of an array, or to the promoted parameters of a constructor, can be used after it');
+            $path = $result['path'] ?? '';
+            $type = null === $result['type'] ? FieldType::value('mixed') : FieldType::import($result['type']);
+        } else {
+            $type = $variable->element ?? new FieldType(FieldType::REFERENCE, ($variable->document ?? throw new LogicException('A variable is a document, an element or a result'))->class, false);
+        }
         $isOptional = false;
-        foreach ($m->path as $i => $property) {
+        foreach ($steps as $i => $property) {
             if (null === $fields) {
                 if (FieldType::REFERENCE === $type->kind) {
                     $target = DocumentMetadata::for($type->className());
-                    if ($property !== $target->key->property || $i < \count($m->path) - 1) {
-                        throw self::otherDocument($target, implode('->', \array_slice($m->path, 0, $i)), $property);
+                    if ($property !== $target->key->property || $i < \count($steps) - 1) {
+                        throw self::otherDocument($target, implode('->', \array_slice($steps, 0, $i)), $property);
                     }
 
                     return new Place($variable, $path, new FieldType(FieldType::VALUE, $target->key->type->class, $isOptional || $type->nullable));
@@ -887,8 +983,8 @@ final class MongoTranslator
             if (isset($owner->referenced[$property])) {
                 throw self::otherDocument(DocumentMetadata::for($owner->referenced[$property]['target']), $property, null);
             }
-            $field = $fields[$property] ?? throw new UntranslatableExpression('$'.implode('->', \array_slice($m->path, 0, $i + 1)).' is not a property stored in the document');
-            $path = 0 === $i || '' === $path ? $field->stored : "$path.{$field->stored}";
+            $field = $fields[$property] ?? throw new UntranslatableExpression('$'.implode('->', \array_slice($steps, 0, $i + 1)).' is not a property stored in the document');
+            $path = null !== $owner || '' === $path ? $field->stored : "$path.{$field->stored}";
             $type = $field->type;
             $fields = null;
         }

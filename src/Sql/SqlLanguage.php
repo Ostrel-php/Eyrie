@@ -60,6 +60,11 @@ final readonly class SqlLanguage implements Language
         return $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached(), 'inner' => $translator->inner(), 'joined' => $translator->joined(), 'required' => $translator->required()];
     }
 
+    public static function hasDocument(?array $results): bool
+    {
+        return false;
+    }
+
     /** @return array<int|string, array{sql: string, type: ?string}> */
     public static function results(array $key, array $result): array
     {

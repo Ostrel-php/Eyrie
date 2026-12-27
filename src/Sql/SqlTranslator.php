@@ -112,9 +112,7 @@ class SqlTranslator
         }
         foreach ($plan['args'] as $name => $value) {
             $plan['args'][$name] = match ($value[0]) {
-                'k' => $columns[$value[1] ?? ''] ?? throw new UntranslatableExpression(match (true) {
-                    null === $value[1] => 'The key of the group is an array: return its values, such as $key['.var_export(array_key_first($columns), true).']', 'array' === $key['shape'] => 'The key of the group has no value '.var_export($value[1], true), default => 'The key of the group is a single value, and not an array',
-                }),
+                'k' => $columns[$value[1] ?? ''] ?? throw E\GroupKey::unknown($value[1], 'array' === $key['shape'] ? array_keys($columns) : null),
                 'c' => ['c', $value[1] + \count($columns), $value[2]],
                 'o' => throw new UntranslatableExpression('A value object of several columns cannot be aggregated: use one of its properties'),
                 'v' => $value,
@@ -133,16 +131,8 @@ class SqlTranslator
      */
     public static function results(array $plan): array
     {
-        $names = null;
-        if ('new' === $plan['shape']) {
-            // an argument is read back from the property that the constructor promotes
-            $names = [];
-            foreach (new \ReflectionClass($plan['class'] ?? throw new LogicException('A projection into an object has no class'))->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
-                if ($parameter->isPromoted()) {
-                    $names[$i] = $names[$parameter->name] = $parameter->name;
-                }
-            }
-        }
+        // an argument is read back from the property that the constructor promotes
+        $names = 'new' === $plan['shape'] ? E\NewObject::promoted($plan['class'] ?? throw new LogicException('A projection into an object has no class')) : null;
         $columns = [];
         foreach ($plan['args'] as $key => $argument) {
             $name = match (true) {
