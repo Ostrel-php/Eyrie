@@ -4,5 +4,7 @@
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="tools/bc-check/vendor/roave/backward-compatibility-check/Resources/schema.xsd">
     <baseline>
+        <!-- A private method of a trait: it still returns a Query for an entity, and a DocumentQuery for a document -->
+        <ignored-regex>#Eyrie\\FindsEntities\#matching\(\)#</ignored-regex>
     </baseline>
 </roave-bc-check>
