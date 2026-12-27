@@ -127,6 +127,29 @@ final readonly class MongoLanguage implements Language
     }
 
     /** @return Context */
+    public static function elements(array $list): array
+    {
+        [, $type] = self::value($list);
+        $element = null === $type ? null : FieldType::import($type)->element;
+
+        return [self::ELEMENT => ['type' => null === $element ? throw new UntranslatableExpression('elements() needs a list with #[ListOf], such as fn(Order $o) => $o->lines') : $element->export(), 'path' => $list['path'] ?? null]];
+    }
+
+    /**
+     * The single value of a projection: its field, and its type.
+     *
+     * @param Compiled $compiled
+     *
+     * @return array{string, array{FieldType::*, string, bool, array<mixed>|null}|null}
+     */
+    public static function value(array $compiled): array
+    {
+        $value = $compiled['plan']['args'][0] ?? null;
+
+        return 'scalar' === ($compiled['plan']['shape'] ?? null) && 'field' === ($value[0] ?? null) ? [$value[1], $value[2]] : throw new UntranslatableExpression('An aggregate or elements() needs a single value of the document, such as fn(Order $o) => $o->total');
+    }
+
+    /** @return Context */
     public static function results(array $key, array $result): array
     {
         $plan = self::grouped($key, $result);
@@ -149,8 +172,6 @@ final readonly class MongoLanguage implements Language
 
     public static function valueType(array $compiled): ?string
     {
-        $value = $compiled['plan']['args'][0] ?? null;
-
-        return 'field' === ($value[0] ?? null) ? $value[2][1] ?? null : null;
+        return self::value($compiled)[1][1] ?? null;
     }
 }

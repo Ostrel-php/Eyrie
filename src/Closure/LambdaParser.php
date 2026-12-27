@@ -106,7 +106,8 @@ final class LambdaParser
     private bool $needsBind = false;
     private bool $hasQueries = false;
 
-    public function __construct()
+    /** @param string $language what the messages say that a closure is translated to */
+    public function __construct(private readonly string $language = 'SQL')
     {
         $this->parser = new ParserFactory()->createForHostVersion();
         $this->printer = new Standard();
@@ -446,7 +447,7 @@ final class LambdaParser
             $e instanceof Expr\Ternary && null !== $e->if => new Expression\Conditional($this->convert($e->cond), $this->convert($e->if), $this->convert($e->else)),
             $e instanceof Expr\FuncCall => $this->call($e),
             $e instanceof Expr\Array_ => $this->newList($e),
-            default => throw $this->untranslatable('Expression cannot be translated to SQL', $e),
+            default => throw $this->untranslatable('Expression cannot be translated to '.$this->language, $e),
         };
     }
 
@@ -584,7 +585,7 @@ final class LambdaParser
         $scope = $variable instanceof Expr\Variable ? array_search($variable->name, array_reverse($this->params, true), true) : false;
         $key = $e instanceof Expr\ArrayDimFetch ? $e->dim : null;
         if (false === $scope || ($e instanceof Expr\ArrayDimFetch && !$key instanceof Node\Scalar\String_ && !$key instanceof Node\Scalar\Int_)) {
-            throw $this->untranslatable('Expression cannot be translated to SQL', $e);
+            throw $this->untranslatable('Expression cannot be translated to '.$this->language, $e);
         }
 
         return new Expression\Member($scope, $key instanceof Node\Scalar\String_ || $key instanceof Node\Scalar\Int_ ? [(string) $key->value] : []);
@@ -652,7 +653,7 @@ final class LambdaParser
         $args = $e->getRawArgs();
         $arg = 1 === \count($args) && $args[0] instanceof Node\Arg ? $args[0]->value : null;
         if (null === $arg || !\in_array($name, ['modify', 'setTimezone', 'format'], true)) {
-            throw $this->untranslatable('Expression cannot be translated to SQL', $e);
+            throw $this->untranslatable('Expression cannot be translated to '.$this->language, $e);
         }
         if ('format' === $name) {
             if (!$arg instanceof Node\Scalar\String_) {
@@ -820,7 +821,7 @@ final class LambdaParser
         if ('array_filter' === $name) {
             throw $this->untranslatable('array_filter() leaves holes in the keys, and a stored list has none: write array_values(array_filter(...))', $e);
         }
-        $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable(isset(self::BYTE_FUNCTIONS[$name]) ? "$name() counts bytes, and the database characters: use ".self::BYTE_FUNCTIONS[$name].'()' : 'Function cannot be translated to SQL', $e);
+        $function = self::FUNCTIONS[$name] ?? throw $this->untranslatable(isset(self::BYTE_FUNCTIONS[$name]) ? "$name() counts bytes, and the database characters: use ".self::BYTE_FUNCTIONS[$name].'()' : 'Function cannot be translated to '.$this->language, $e);
         $list = 'in' === $function ? $e->getRawArgs()[1] ?? null : null;
         if ($list instanceof Node\Arg && self::isMethod($list->value, 'toList') && $list->value instanceof Expr\MethodCall && !$this->dependsOnParam($list->value)) {
             // the list of another query: a subquery, when it reads the same database

@@ -65,6 +65,11 @@ final readonly class SqlLanguage implements Language
         return false;
     }
 
+    public static function elements(array $list): array
+    {
+        throw new UntranslatableExpression('elements() reads the list of a document (Eyrie\Document): query the entities of the collection');
+    }
+
     /** @return array<int|string, array{sql: string, type: ?string}> */
     public static function results(array $key, array $result): array
     {

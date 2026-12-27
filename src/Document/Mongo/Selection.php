@@ -284,7 +284,7 @@ final class Selection
         }
         $source = $this->source();
         [$computed, $sort] = $this->keys($source);
-        $sort += ['_id' => 1];
+        $sort += ['_id' => array_last($sort) ?? 1]; // the direction that a single index gives
         $order = substr(hash('xxh128', serialize([$this->class, $computed, $sort])), 0, 16);
         [$position, $isBackward] = null === $cursor ? [null, false] : Cursor::decode($cursor, $order);
         $sort = $isBackward ? array_map(static fn (int $direction) => -$direction, $sort) : $sort;
@@ -500,12 +500,9 @@ final class Selection
         }
         $source = $this->source();
         [$compiled, $values] = $this->compile($selector, 'select', $source);
-        $argument = $compiled['plan']['args'][0] ?? null;
-        if ('scalar' !== ($compiled['plan']['shape'] ?? null) || 'field' !== ($argument[0] ?? null)) {
-            throw new LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->total');
-        }
-        $type = MongoTranslator::aggregated(['$sum' => 'sum', '$avg' => 'avg', '$min' => 'min', '$max' => 'max'][$operator], null === $argument[2] ? null : FieldType::import($argument[2]))?->optional();
-        $value = MongoRenderer::render($compiled['fields'][$argument[1]] ?? null, $values);
+        [$field, $exported] = MongoLanguage::value($compiled);
+        $type = MongoTranslator::aggregated(['$sum' => 'sum', '$avg' => 'avg', '$min' => 'min', '$max' => 'max'][$operator], null === $exported ? null : FieldType::import($exported))?->optional();
+        $value = MongoRenderer::render($compiled['fields'][$field] ?? null, $values);
         $result = $this->rows([...$this->stages($source, false), ['$group' => ['_id' => null, 'value' => [$operator => $value]]]])[0]['value'] ?? null;
 
         return DocumentHydrator::read($result, $type ?? FieldType::value('mixed'));
@@ -519,18 +516,14 @@ final class Selection
         }
         $source = $this->source();
         [$compiled, $values] = $this->compile($list, 'select', $source);
-        $argument = $compiled['plan']['args'][0] ?? null;
-        $element = 'scalar' === ($compiled['plan']['shape'] ?? null) && 'field' === ($argument[0] ?? null) && null !== $argument[2] ? FieldType::import($argument[2])->element : null;
-        if (null === $element) {
-            throw new UntranslatableExpression('elements() needs a list with #[ListOf], such as fn(Order $o) => $o->lines');
-        }
-        $path = $compiled['path'] ?? null;
+        $context = MongoLanguage::elements($compiled);
+        $element = $context[MongoLanguage::ELEMENT]['type'] ?? throw new LogicException('An element has a type');
 
         return new Source(
             $this->stages($source), // the elements come in the order of their documents
             [['$set' => [MongoLanguage::ELEMENT => MongoRenderer::render($compiled['fields']['c0'] ?? null, $values)]], ['$unwind' => '$'.MongoLanguage::ELEMENT]],
-            [MongoLanguage::ELEMENT => ['type' => $element->export(), 'path' => $path]],
-            plan: FieldType::REFERENCE === $element->kind ? null : ['shape' => 'scalar', 'class' => null, 'args' => [['field', 'c0', $element->export()]]],
+            $context,
+            plan: FieldType::REFERENCE === $element[0] ? null : ['shape' => 'scalar', 'class' => null, 'args' => [['field', 'c0', $element]]],
         );
     }
 

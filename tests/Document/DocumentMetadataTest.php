@@ -58,9 +58,9 @@ final class DocumentMetadataTest extends DocumentTestCase
     public function testReadsTheIndexes(): void
     {
         self::assertSame([
-            ['properties' => ['author', 'title'], 'fields' => ['author', 'title'], 'unique' => false],
-            ['properties' => ['lines.sku'], 'fields' => ['lines.sku'], 'unique' => false],
-            ['properties' => ['title'], 'fields' => ['title'], 'unique' => true],
+            ['properties' => ['author', 'title'], 'fields' => ['author', 'title'], 'optional' => ['author'], 'unique' => false],
+            ['properties' => ['lines.sku'], 'fields' => ['lines.sku'], 'optional' => [], 'unique' => false],
+            ['properties' => ['title'], 'fields' => ['title'], 'optional' => [], 'unique' => true],
         ], DocumentMetadata::for(Article::class)->indexes);
     }
 

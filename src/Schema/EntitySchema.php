@@ -10,9 +10,9 @@ declare(strict_types=1);
 
 namespace Eyrie\Schema;
 
-use Eyrie\Closure\Warmer;
 use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Check;
+use Eyrie\Mapping\ClassFinder;
 use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\ForeignKey;
 use Eyrie\Mapping\Generated;
@@ -20,11 +20,6 @@ use Eyrie\Mapping\Index;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Mapping\Trigger;
 use Eyrie\Mapping\Unique;
-use PhpParser\Node;
-use PhpParser\NodeFinder;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor\NameResolver;
-use PhpParser\ParserFactory;
 
 /**
  * The tables described by the entities.
@@ -43,34 +38,7 @@ final class EntitySchema
      */
     public static function fromPaths(iterable $paths): array
     {
-        $classes = [];
-        foreach ($paths as $path) {
-            foreach (Warmer::files($path) as $file) {
-                $classes = [...$classes, ...self::entities($file)];
-            }
-        }
-        sort($classes);
-
-        return new self()->build($classes);
-    }
-
-    /** @return list<class-string> */
-    private static function entities(string $file): array
-    {
-        $code = (string) file_get_contents($file);
-        if (!str_contains($code, 'Entity')) {
-            return [];
-        }
-        $ast = new NodeTraverser(new NameResolver())->traverse(new ParserFactory()->createForHostVersion()->parse($code) ?? []);
-        $classes = [];
-        foreach (new NodeFinder()->findInstanceOf($ast, Node\Stmt\Class_::class) as $node) {
-            $class = (string) $node->namespacedName;
-            if (class_exists($class) && [] !== new \ReflectionClass($class)->getAttributes(Entity::class)) {
-                $classes[] = $class;
-            }
-        }
-
-        return $classes;
+        return new self()->build(ClassFinder::find(Entity::class, $paths));
     }
 
     /**

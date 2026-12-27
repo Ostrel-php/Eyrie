@@ -9,12 +9,15 @@
 
 declare(strict_types=1);
 
-// The migration commands, without a framework: vendor/bin/eyrie migrations:run
+// The commands of Eyrie without a framework: vendor/bin/eyrie migrations:run
 
+use Eyrie\Bridge\Console\CheckIndexesCommand;
 use Eyrie\Bridge\Console\CheckSchemaCommand;
+use Eyrie\Bridge\Console\CreateIndexesCommand;
 use Eyrie\Bridge\Console\GenerateMigrationCommand;
 use Eyrie\Bridge\Console\MigrationStatusCommand;
 use Eyrie\Bridge\Console\RunMigrationsCommand;
+use Eyrie\Document\Indexes;
 use Eyrie\Schema\Migrations;
 use Symfony\Component\Console\Application;
 
@@ -33,15 +36,23 @@ if (!is_file($config)) {
     fwrite(\STDERR, 'No eyrie.php in '.getcwd().": run the commands from the directory of this file, which ends with $example\n");
     exit(1);
 }
-$migrations = require $config;
-if (!$migrations instanceof Migrations) {
-    fwrite(\STDERR, "$config must return the migrations: $example\n");
+$commands = [];
+$returned = require $config;
+foreach (is_array($returned) ? $returned : [$returned] as $tool) {
+    array_push($commands, ...match (true) {
+        $tool instanceof Migrations => [new GenerateMigrationCommand($tool), new RunMigrationsCommand($tool), new MigrationStatusCommand($tool), new CheckSchemaCommand($tool)],
+        $tool instanceof Indexes => [new CheckIndexesCommand($tool), new CreateIndexesCommand($tool)],
+        default => [],
+    });
+}
+if ([] === $commands) {
+    fwrite(\STDERR, "$config must return the migrations: $example\nFor the indexes of MongoDB, return an Eyrie\\Document\\Indexes, or a list of both\n");
     exit(1);
 }
 
 $version = class_exists(Composer\InstalledVersions::class) ? Composer\InstalledVersions::getPrettyVersion('ostrel-php/eyrie') : null;
 $application = new Application('Eyrie', $version ?? 'UNKNOWN');
-foreach ([new GenerateMigrationCommand($migrations), new RunMigrationsCommand($migrations), new MigrationStatusCommand($migrations), new CheckSchemaCommand($migrations)] as $command) {
+foreach ($commands as $command) {
     $command->setName(str_replace('eyrie:', '', (string) $command->getName()));
     $application->addCommands([$command]);
 }

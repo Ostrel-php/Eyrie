@@ -291,7 +291,7 @@ final readonly class Writer
             $properties[] = 1 === \count($path) ? $path[0] : throw new LogicException('The key of an upsert is made of properties of the document, such as fn(Product $p) => $p->sku');
         }
         sort($properties);
-        foreach ([['properties' => [$meta->key->property], 'fields' => ['_id'], 'unique' => true], ...$meta->indexes] as $index) {
+        foreach ([['properties' => [$meta->key->property], 'fields' => ['_id'], 'optional' => [], 'unique' => true], ...$meta->indexes] as $index) {
             $sorted = $index['properties'];
             sort($sorted);
             if ($index['unique'] && $sorted === $properties) {

@@ -11,9 +11,6 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Rector;
 
 use Eyrie\Closure\Warmer;
-use Eyrie\Database;
-use Eyrie\Groups;
-use Eyrie\Query;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
@@ -46,7 +43,7 @@ final class TranslatableClosureRector extends AbstractRector
     /** @param Expr\MethodCall $node */
     public function refactor(Node $node): ?Node
     {
-        if (!$node->name instanceof Identifier || !isset(Warmer::OPERATORS[$node->name->toString()]) || [] === array_intersect([Query::class, Groups::class, Database::class], $this->getType($node->var)->getObjectClassNames())) {
+        if (!$node->name instanceof Identifier || !isset(Warmer::OPERATORS[$node->name->toString()]) || [] === array_intersect(Warmer::QUERIES, $this->getType($node->var)->getObjectClassNames())) {
             return null;
         }
         $changed = false;

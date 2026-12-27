@@ -38,6 +38,9 @@ parameters:
       paths:
         - tests/DatabaseCodeTest.php
         - tests/DatabaseFunctionsIntegrationTest.php
+        - tests/Document/MongoTranslationTest.php
+        - tests/Document/ReferencesIntegrationTest.php
+        - tests/Document/ResultsIntegrationTest.php
         - tests/Fixtures/Untranslatable/BrokenQuery.php
         - tests/QueriesIntegrationTest.php
         - tests/RelationTranslationTest.php

@@ -46,6 +46,17 @@ interface Language
     public static function hasDocument(?array $results): bool;
 
     /**
+     * What the closures after elements() receive.
+     *
+     * @param C $list the translation of its closure
+     *
+     * @return Results
+     *
+     * @throws UntranslatableExpression when it does not give a list
+     */
+    public static function elements(array $list): array;
+
+    /**
      * What the closures after groupBy() receive.
      *
      * @param C $key    the translation of its first closure

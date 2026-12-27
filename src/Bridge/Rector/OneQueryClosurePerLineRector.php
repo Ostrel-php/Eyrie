@@ -11,9 +11,6 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Rector;
 
 use Eyrie\Closure\Warmer;
-use Eyrie\Database;
-use Eyrie\Groups;
-use Eyrie\Query;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
@@ -78,6 +75,6 @@ final class OneQueryClosurePerLineRector extends AbstractRector
         }
         $closure = array_find($call->args, static fn ($arg) => $arg instanceof Node\Arg && ($arg->value instanceof Expr\ArrowFunction || $arg->value instanceof Expr\Closure));
 
-        return $closure instanceof Node\Arg && [] !== array_intersect([Query::class, Groups::class, Database::class], $this->getType($call->var)->getObjectClassNames()) ? $closure->value : null;
+        return $closure instanceof Node\Arg && [] !== array_intersect(Warmer::QUERIES, $this->getType($call->var)->getObjectClassNames()) ? $closure->value : null;
     }
 }
