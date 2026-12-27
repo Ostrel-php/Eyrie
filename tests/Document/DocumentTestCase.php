@@ -40,6 +40,12 @@ abstract class DocumentTestCase extends TestCase
         return getenv('MONGODB_URL') ?: self::markTestSkipped('MONGODB_URL missing: run with make test-mongodb');
     }
 
+    /** The URL of an application, which names its database. */
+    protected static function databaseUrl(): string
+    {
+        return preg_replace('#^(mongodb://[^/]+)/?#', '$1/'.self::DATABASE, self::url()) ?? '';
+    }
+
     protected static function mongo(?QueryLogger $logger = null): DocumentStore
     {
         return new DocumentStore(new Manager(self::url()), self::DATABASE, self::cacheDir(), logger: $logger);

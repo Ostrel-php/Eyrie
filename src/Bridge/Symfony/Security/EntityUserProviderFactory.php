@@ -10,11 +10,14 @@ declare(strict_types=1);
 
 namespace Eyrie\Bridge\Symfony\Security;
 
+use Eyrie\Document\DocumentStore;
+use Eyrie\Document\Mapping\DocumentMetadata;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\UserProvider\UserProviderFactoryInterface;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeDefinition;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * The provider `eyrie` of `security.yaml`: `providers: { users: { eyrie: { class: App\Entity\User, property: email } } }`.
@@ -26,7 +29,12 @@ final class EntityUserProviderFactory implements UserProviderFactoryInterface
     /** @param array{class: string, property: string, password_property: string|null} $config */
     public function create(ContainerBuilder $container, string $id, array $config): void
     {
-        $container->setDefinition($id, new ChildDefinition('eyrie.security.user_provider'))
+        $provider = new ChildDefinition('eyrie.security.user_provider');
+        $container->getReflectionClass($config['class'], false); // the container is built again when the class changes
+        if (DocumentMetadata::isDocument($config['class'])) {
+            $provider->replaceArgument(0, new Reference(DocumentStore::class));
+        }
+        $container->setDefinition($id, $provider)
             ->addArgument($config['class'])
             ->addArgument($config['property'])
             ->addArgument($config['password_property']);
@@ -43,7 +51,7 @@ final class EntityUserProviderFactory implements UserProviderFactoryInterface
         $builder
             ->children()
                 ->scalarNode('class')
-                    ->info('The entity of the users.')
+                    ->info('The entity, or the document, of the users.')
                     ->isRequired()
                     ->cannotBeEmpty()
                 ->end()

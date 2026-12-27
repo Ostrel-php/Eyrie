@@ -67,7 +67,7 @@ final class EyrieBundleTest extends TestCase
         $tester = new CommandTester(new Application(self::boot([self::QUERIES, self::BROKEN]))->find('eyrie:lint'));
 
         self::assertSame(1, $tester->execute([]));
-        self::assertStringContainsString('1 query closure(s) cannot be translated to SQL', $tester->getDisplay());
+        self::assertStringContainsString('1 query closure(s) cannot be translated', $tester->getDisplay());
         self::assertStringContainsString('$u->fullName()', $tester->getDisplay());
     }
 

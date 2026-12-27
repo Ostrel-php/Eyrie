@@ -12,9 +12,9 @@ namespace Eyrie\Bridge\Symfony\Security;
 
 use Eyrie\Bridge\Entities;
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
 use Eyrie\Exception\LogicException;
 use Eyrie\Hydrator;
-use Eyrie\Mapping\Metadata;
 use Symfony\Component\Security\Core\Exception\UnsupportedUserException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
@@ -23,8 +23,8 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 
 /**
- * Loads the user of the application from its entity: the provider `eyrie` of `security.yaml`. It reads the users of every
- * tenant, since the tenant usually comes from the user.
+ * Loads the user of the application from its entity, or its document: the provider `eyrie` of `security.yaml`. It reads the
+ * users of every tenant, since the tenant usually comes from the user.
  *
  * @template T of UserInterface
  *
@@ -32,18 +32,18 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
  */
 final readonly class EntityUserProvider implements UserProviderInterface, PasswordUpgraderInterface
 {
-    private Database $db;
+    private Database|DocumentStore $db;
 
     /**
      * Created from `security.yaml`, or by a provider of the application that calls this one.
      *
-     * @param Database        $db               read for every tenant
-     * @param class-string<T> $class            the entity of the users
-     * @param string          $property         the property holding their identifier, such as `email`
-     * @param string|null     $passwordProperty the property holding the hash of their password, to write a new one when the
-     *                                          algorithm changes: null to keep the previous hash
+     * @param Database|DocumentStore $db               read for every tenant
+     * @param class-string<T>        $class            the entity, or the document, of the users
+     * @param string                 $property         the property holding their identifier, such as `email`
+     * @param string|null            $passwordProperty the property holding the hash of their password, to write a new one when the
+     *                                                 algorithm changes: null to keep the previous hash
      */
-    public function __construct(Database $db, private string $class, private string $property, private ?string $passwordProperty = null)
+    public function __construct(Database|DocumentStore $db, private string $class, private string $property, private ?string $passwordProperty = null)
     {
         $this->db = $db->allTenants();
         if (null !== $passwordProperty && !Entities::isWritable($class, $passwordProperty)) {
@@ -84,7 +84,7 @@ final readonly class EntityUserProvider implements UserProviderInterface, Passwo
             throw new UnsupportedUserException(\sprintf('%s does not load %s', self::class, $user::class));
         }
         $key = [];
-        foreach (Metadata::for($this->class)->keys as $property) {
+        foreach (Entities::keys($this->class) as $property) {
             $key[$property] = Hydrator::read($user, $property) ?? throw new LogicException("The {$this->class} of the session has no \${$property}: its __serialize() must keep the primary key");
         }
 

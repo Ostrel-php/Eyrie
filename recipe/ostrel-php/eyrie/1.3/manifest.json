@@ -1,0 +1,12 @@
+{
+    "bundles": {
+        "Eyrie\\Bridge\\Symfony\\EyrieBundle": ["all"]
+    },
+    "copy-from-recipe": {
+        "config/": "%CONFIG_DIR%/"
+    },
+    "env": {
+        "#1": "Eyrie connects to the database of DATABASE_URL: PostgreSQL, MySQL, MariaDB or SQLite. Define it, unless another package already does:",
+        "#2": "DATABASE_URL=\"postgresql://app:!ChangeMe!@127.0.0.1:5432/app\""
+    }
+}

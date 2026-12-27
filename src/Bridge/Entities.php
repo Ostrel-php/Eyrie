@@ -11,8 +11,9 @@ declare(strict_types=1);
 namespace Eyrie\Bridge;
 
 use Eyrie\Database;
+use Eyrie\Document\DocumentQuery;
+use Eyrie\Document\DocumentStore;
 use Eyrie\Document\Mapping\DocumentMetadata;
-use Eyrie\Document\Mapping\FieldType;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Hydrator;
@@ -25,7 +26,7 @@ use Eyrie\Schema\ColumnType;
 use MongoDB\BSON\ObjectId;
 
 /**
- * What the integrations of the frameworks share: entities found by values that come from a request.
+ * What the integrations of the frameworks share: entities, or documents, found by values that come from a request.
  *
  * @internal
  */
@@ -34,9 +35,10 @@ final class Entities
     /** The columns whose values MySQL compares with a text as numbers: "abc" is 0. */
     private const string NUMBERS = '/^(numeric|decimal|smallint|integer|bigint|real|double|float|tinyint|mediumint|int)\b/';
 
+    /** Whether a class is an entity or a document. */
     public static function isEntity(string $class): bool
     {
-        return class_exists($class) && [] !== new \ReflectionClass($class)->getAttributes(Entity::class);
+        return class_exists($class) && ([] !== new \ReflectionClass($class)->getAttributes(Entity::class) || DocumentMetadata::isDocument($class));
     }
 
     /**
@@ -54,7 +56,7 @@ final class Entities
         $field = self::field($class, $property) ?? throw new MappingException("{$class}::\${$property} is not a property stored in a column, nor a relation to an entity whose primary key has a single one");
         $type = $field['type'];
         if (\is_object($value)) {
-            if ($value instanceof $type || $value instanceof \DateTimeInterface || !$value instanceof \Stringable || self::isEntity($value::class) || DocumentMetadata::isDocument($value::class)) {
+            if ($value instanceof $type || $value instanceof \DateTimeInterface || !$value instanceof \Stringable || self::isEntity($value::class)) {
                 return $value;
             }
             $value = (string) $value; // such as the text given by $request->string() in Laravel
@@ -145,9 +147,9 @@ final class Entities
     public static function field(string $class, string $property): ?array
     {
         if (DocumentMetadata::isDocument($class)) {
-            $type = (DocumentMetadata::for($class)->fields[$property] ?? null)?->type->stored();
+            $type = Documents::field($class, $property);
 
-            return FieldType::VALUE === $type?->kind ? ['type' => $type->class, 'sqlType' => null] : null;
+            return null === $type ? null : ['type' => $type, 'sqlType' => null];
         }
         $meta = Metadata::for($class);
         if (isset($meta->fields[$property])) {
@@ -164,17 +166,20 @@ final class Entities
      *
      * @template T of object
      *
-     * @param Query<T, T>          $query
-     * @param array<string, mixed> $values by property, null for none
+     * @param Query<T, T>|DocumentQuery<T, T> $query
+     * @param array<string, mixed>            $values by property, null for none
      *
      * @return list<T>
      */
-    public static function find(Database $db, Query $query, array $values, int $limit = 1): array
+    public static function find(Database|DocumentStore $db, Query|DocumentQuery $query, array $values, int $limit = 1): array
     {
         foreach ($values as $property => $value) {
             $query = $query->wherePath($property, '=', $value);
         }
         $run = static fn (): array => $query->take($limit)->toList();
+        if ($db instanceof DocumentStore) {
+            return $run();
+        }
         try {
             return $db->pdo->inTransaction() ? $db->transaction($run) : $run(); // PostgreSQL cancels the transaction of an error
         } catch (\PDOException $e) {
@@ -195,8 +200,11 @@ final class Entities
      *
      * @return list<T>
      */
-    public static function duplicates(Database $db, string $class, array $values, ?object $entity): array
+    public static function duplicates(Database|DocumentStore $db, string $class, array $values, ?object $entity): array
     {
+        if ($db instanceof DocumentStore) {
+            return Documents::duplicates($db, $class, $values, $entity);
+        }
         $db = $db->withoutFilters();
         $meta = Metadata::for($class);
         $query = $db->from($class);
@@ -221,13 +229,25 @@ final class Entities
     }
 
     /**
+     * The properties of the primary key.
+     *
+     * @param class-string $class
+     *
+     * @return list<string>
+     */
+    public static function keys(string $class): array
+    {
+        return DocumentMetadata::isDocument($class) ? [DocumentMetadata::for($class)->key->property] : Metadata::for($class)->keys;
+    }
+
+    /**
      * The property of a primary key of one column, null for the others.
      *
      * @param class-string $class
      */
     public static function id(string $class): ?string
     {
-        $keys = Metadata::for($class)->keys;
+        $keys = self::keys($class);
 
         return 1 === \count($keys) && null !== self::field($class, $keys[0]) ? $keys[0] : null;
     }
@@ -242,7 +262,7 @@ final class Entities
      *
      * @return list<T>
      */
-    public static function users(Database $db, string $class, array $values, int $limit = 1): array
+    public static function users(Database|DocumentStore $db, string $class, array $values, int $limit = 1): array
     {
         return self::find($db, self::userQuery($db, $class), $values, $limit);
     }
@@ -252,10 +272,13 @@ final class Entities
      *
      * @param class-string<T> $class
      *
-     * @return Query<T, T>
+     * @return Query<T, T>|DocumentQuery<T, T>
      */
-    public static function userQuery(Database $db, string $class): Query
+    public static function userQuery(Database|DocumentStore $db, string $class): Query|DocumentQuery
     {
+        if ($db instanceof DocumentStore) {
+            return Documents::userQuery($db, $class);
+        }
         $meta = Metadata::for($class);
 
         return null !== $meta->tenant && isset($meta->relations[$meta->tenant]) ? $db->from($class)->includePath($meta->tenant) : $db->from($class);
@@ -264,6 +287,10 @@ final class Entities
     /** Whether write() can write a property: one in a column, outside of a value object. */
     public static function isWritable(string $class, string $property): bool
     {
+        if (DocumentMetadata::isDocument($class)) {
+            return class_exists($class) && Documents::isWritable($class, $property);
+        }
+
         return class_exists($class) && isset(Metadata::for($class)->fields[$property]) && !str_contains($property, '.');
     }
 
@@ -272,12 +299,17 @@ final class Entities
      * its version are written, so that a login does not depend on them. A readonly property keeps its value, in the database
      * too: the session of the user holds the previous one, and would be refused.
      */
-    public static function write(Database $db, object $user, string $property, #[\SensitiveParameter] string $value): void
+    public static function write(Database|DocumentStore $db, object $user, string $property, #[\SensitiveParameter] string $value): void
     {
         if (!self::isWritable($user::class, $property)) {
             throw new LogicException(\sprintf('%s::$%s is not a property stored in a column: it cannot hold a password nor a token', $user::class, $property));
         }
         if (new \ReflectionProperty($user, $property)->isReadOnly()) {
+            return;
+        }
+        if ($db instanceof DocumentStore) {
+            Hydrator::assign($user, $property, Documents::write($db, $user, $property, $value));
+
             return;
         }
         $meta = Metadata::for($user::class);

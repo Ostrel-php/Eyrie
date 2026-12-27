@@ -72,7 +72,7 @@ final class EyrieServiceProviderTest extends TestCase
 
         [$code, $output] = self::artisan($app, WarmCommand::class);
         self::assertSame(0, $code, $output);
-        self::assertStringContainsString('7 query closure(s) translated to SQL', $output);
+        self::assertStringContainsString('7 query closure(s) translated.', $output);
         self::assertCount(7, glob($this->cachePath.'/*.php') ?: []);
 
         self::assertSame(0, self::artisan($app, ClearCommand::class)[0]);
