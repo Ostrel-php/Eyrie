@@ -13,7 +13,11 @@ return [
     // Keep the connection of a php-fpm process for its next requests: the database then holds one for each process.
     'persistent' => env('EYRIE_PERSISTENT', false),
 
-    // Directories or files holding the entities, and the queries translated into the cache by php artisan eyrie:warm (and optimize).
+    // Experimental: URL of MongoDB for the document mapper, which names the database:
+    // "mongodb://user:password@host:27017/database?replicaSet=rs0".
+    'documents' => env('EYRIE_DOCUMENTS_URL'),
+
+    // Directories or files holding the entities and the documents, and the queries translated into the cache by php artisan eyrie:warm (and optimize).
     'paths' => [app_path()],
 
     // Compiled query closures.

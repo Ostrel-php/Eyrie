@@ -13,6 +13,8 @@ namespace Eyrie\Bridge\Symfony\ValueResolver;
 use Eyrie\Bridge\Entities;
 use Eyrie\Bridge\Symfony\Attribute\MapEntity;
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
+use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Exception\LogicException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\ValueResolver;
@@ -30,10 +32,11 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final readonly class EntityValueResolver implements ValueResolverInterface
 {
     /**
-     * @param \Closure(): Database $database the database of the request, read for each argument
-     * @param bool                 $guess    whether the attribute `id` is the primary key of an argument that has no #[MapEntity]
+     * @param \Closure(): Database             $database  the database of the request, read for each argument
+     * @param bool                             $guess     whether the attribute `id` is the primary key of an argument that has no #[MapEntity]
+     * @param (\Closure(): DocumentStore)|null $documents the same for the documents, null without MongoDB
      */
-    public function __construct(private \Closure $database, private bool $guess = false)
+    public function __construct(private \Closure $database, private bool $guess = false, private ?\Closure $documents = null)
     {
     }
 
@@ -58,7 +61,9 @@ final readonly class EntityValueResolver implements ValueResolverInterface
             $values[$property] = Entities::value($class, $property, $value);
         }
         // a value of another type than the one of its property matches nothing
-        $db = ($this->database)();
+        $db = DocumentMetadata::isDocument($class)
+            ? ($this->documents ?? throw new LogicException("$class is a document: set eyrie.documents to the URL of MongoDB"))()
+            : ($this->database)();
         $query = $db->from($class);
         foreach ($options->include ?? [] as $path) {
             $query = $query->includePath($path);

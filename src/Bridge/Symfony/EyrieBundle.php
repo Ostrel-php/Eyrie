@@ -11,10 +11,13 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Symfony;
 
 use Eyrie\Bridge\ConnectionFactory;
+use Eyrie\Bridge\Console\CheckIndexesCommand;
 use Eyrie\Bridge\Console\CheckSchemaCommand;
+use Eyrie\Bridge\Console\CreateIndexesCommand;
 use Eyrie\Bridge\Console\GenerateMigrationCommand;
 use Eyrie\Bridge\Console\MigrationStatusCommand;
 use Eyrie\Bridge\Console\RunMigrationsCommand;
+use Eyrie\Bridge\DocumentStoreFactory;
 use Eyrie\Bridge\Symfony\CacheWarmer\QueryCacheWarmer;
 use Eyrie\Bridge\Symfony\Command\LintCommand;
 use Eyrie\Bridge\Symfony\Profiler\EyrieDataCollector;
@@ -24,6 +27,8 @@ use Eyrie\Bridge\Symfony\Security\EntityUserProviderFactory;
 use Eyrie\Bridge\Symfony\Validator\UniqueEntityValidator;
 use Eyrie\Bridge\Symfony\ValueResolver\EntityValueResolver;
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
+use Eyrie\Document\Indexes;
 use Eyrie\Schema\Migrations;
 use Eyrie\Sql\Dialect;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
@@ -39,7 +44,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 /**
- * Registers Eyrie in a Symfony application: the Database service, the warm-up of the query cache,
+ * Registers Eyrie in a Symfony application: the Database service, the DocumentStore one with a URL of MongoDB, the warm-up of the query cache,
  * the eyrie:lint and migration commands and, in debug, a profiler panel.
  */
 final class EyrieBundle extends AbstractBundle
@@ -62,8 +67,17 @@ final class EyrieBundle extends AbstractBundle
                     ->defaultValue(Database::class)
                     ->cannotBeEmpty()
                 ->end()
+                ->scalarNode('documents')
+                    ->info('Experimental: URL of MongoDB for the document mapper, which names the database: "mongodb://user:password@host:27017/database?replicaSet=rs0".')
+                    ->defaultNull()
+                ->end()
+                ->scalarNode('request_documents')
+                    ->info('The same as request_database for the documents: an Eyrie\\Document\\DocumentStore.')
+                    ->defaultValue(DocumentStore::class)
+                    ->cannotBeEmpty()
+                ->end()
                 ->arrayNode('paths')
-                    ->info('Directories or files holding the entities, and the queries translated into the cache when it is warmed up.')
+                    ->info('Directories or files holding the entities and the documents, and the queries translated into the cache when it is warmed up.')
                     ->defaultValue(['%kernel.project_dir%/src'])
                     ->scalarPrototype()->end()
                 ->end()
@@ -91,7 +105,7 @@ final class EyrieBundle extends AbstractBundle
             ->end();
     }
 
-    /** @param array{url: string, persistent: bool, request_database: string, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>, functions: string|null, ignored_functions: list<string>} $config */
+    /** @param array{url: string, persistent: bool, request_database: string, documents: string|null, request_documents: string, paths: list<string>, migrations: string, ignored_tables: list<string>, ignored_columns: list<string>, functions: string|null, ignored_functions: list<string>} $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $services = $container->services();
@@ -113,15 +127,28 @@ final class EyrieBundle extends AbstractBundle
             ->args([service_closure('eyrie.connection'), service_closure('eyrie.dialect'), param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
         $services->alias('eyrie', Database::class)->public();
 
+        if (null !== $config['documents']) {
+            $services->set(DocumentStore::class)
+                ->public()
+                ->factory([DocumentStoreFactory::class, 'fromUrl'])
+                ->args([$config['documents'], param('kernel.cache_dir').'/eyrie', $debug, $debug ? service(QueryLog::class) : null]);
+            $services->set(Indexes::class)->args([service(DocumentStore::class), $config['paths']]);
+            foreach ([CheckIndexesCommand::class, CreateIndexesCommand::class] as $command) {
+                $services->set($command)->args([service(Indexes::class)])->tag('console.command');
+            }
+        }
+        // the application can also define the store itself
+        $documents = null === $config['documents'] && DocumentStore::class === $config['request_documents'] ? null : service_closure($config['request_documents']);
+
         $services->set(EntityValueResolver::class)
-            ->args([service_closure($config['request_database'])])
+            ->args([service_closure($config['request_database']), false, $documents])
             ->tag('controller.argument_value_resolver', ['priority' => 110, 'name' => EntityValueResolver::class]); // before the attributes of the request
         $services->set('eyrie.id_value_resolver', EntityValueResolver::class)
-            ->args([service_closure($config['request_database']), true])
+            ->args([service_closure($config['request_database']), true, $documents])
             ->tag('controller.argument_value_resolver', ['priority' => -10, 'name' => 'eyrie.id']); // after the resolvers of the application
         if (class_exists(Constraint::class)) {
             $services->set(UniqueEntityValidator::class)
-                ->args([service_closure($config['request_database'])])
+                ->args([service_closure($config['request_database']), $documents])
                 ->tag('validator.constraint_validator');
         }
         if (interface_exists(UserProviderInterface::class)) {
@@ -144,7 +171,7 @@ final class EyrieBundle extends AbstractBundle
         if ($debug) {
             $services->set(QueryLog::class)->tag('kernel.reset', ['method' => 'reset']);
             $services->set(EyrieDataCollector::class)
-                ->args([service(QueryLog::class), service(Database::class)])
+                ->args([service(QueryLog::class), service(Database::class), null === $config['documents'] ? null : service(DocumentStore::class)])
                 ->tag('data_collector', ['id' => 'eyrie', 'template' => '@Eyrie/collector.html.twig']);
         }
     }

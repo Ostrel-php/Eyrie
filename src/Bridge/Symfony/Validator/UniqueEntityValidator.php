@@ -12,6 +12,8 @@ namespace Eyrie\Bridge\Symfony\Validator;
 
 use Eyrie\Bridge\Entities;
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
+use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Exception\LogicException;
 use Eyrie\Hydrator;
 use Eyrie\Mapping\Metadata;
@@ -26,8 +28,11 @@ use Symfony\Component\Validator\Exception\UnexpectedValueException;
 /** @internal see UniqueEntity */
 final class UniqueEntityValidator extends ConstraintValidator
 {
-    /** @param \Closure(): Database $database the database of the request, read for each validation */
-    public function __construct(private readonly \Closure $database)
+    /**
+     * @param \Closure(): Database             $database  the database of the request, read for each validation
+     * @param (\Closure(): DocumentStore)|null $documents the same for the documents, null without MongoDB
+     */
+    public function __construct(private readonly \Closure $database, private readonly ?\Closure $documents = null)
     {
     }
 
@@ -42,9 +47,10 @@ final class UniqueEntityValidator extends ConstraintValidator
         if (!\is_object($value) || !Entities::isEntity($value::class)) {
             throw new UnexpectedValueException($value, 'entity of Eyrie');
         }
-        $meta = Metadata::for($value::class);
-        self::check($meta, $constraint->fields);
-        $db = ($this->database)();
+        $isDocument = DocumentMetadata::isDocument($value::class);
+        self::check($value::class, $constraint->fields, $isDocument);
+        $tenant = $isDocument ? DocumentMetadata::for($value::class)->tenant : Metadata::for($value::class)->tenant;
+        $db = $isDocument ? ($this->documents ?? throw new LogicException($value::class.' is a document: set eyrie.documents to the URL of MongoDB'))() : ($this->database)();
         $db = $constraint->allTenants ? $db->allTenants() : $db;
 
         $values = [];
@@ -54,9 +60,9 @@ final class UniqueEntityValidator extends ConstraintValidator
                 $values[$property] = array_reduce(explode('.', $property), static fn (mixed $object, string $step): mixed => \is_object($object) ? Hydrator::read($object, $step) : null, $value);
             } elseif (\array_key_exists($property, $known) && !Hydrator::hides($value, $property, $known[$property])) {
                 $values[$property] = $known[$property];
-            } elseif (null !== $stored = self::stored($db, $value, $meta, $property)) {
+            } elseif ($db instanceof Database && null !== $stored = self::stored($db, $value, Metadata::for($value::class), $property)) {
                 $values[$property] = $stored;
-            } elseif ($property === $meta->tenant && !$constraint->allTenants) {
+            } elseif ($property === $tenant && !$constraint->allTenants) {
                 continue; // given by insert(), and by the database to this check
             } else {
                 $values[$property] = null;
@@ -78,16 +84,21 @@ final class UniqueEntityValidator extends ConstraintValidator
             ->addViolation();
     }
 
-    /** @param list<string> $fields */
-    private static function check(Metadata $meta, array $fields): void
+    /**
+     * @param class-string $class
+     * @param list<string> $fields
+     */
+    private static function check(string $class, array $fields, bool $isDocument): void
     {
+        $meta = $isDocument ? null : Metadata::for($class);
         foreach ($fields as $property) {
-            if (!isset($meta->fields[$property]) && !isset($meta->objects[$property]) && 'many-to-one' !== ($meta->relations[$property]['kind'] ?? null)) {
-                throw new ConstraintDefinitionException("#[UniqueEntity] of {$meta->class} names \${$property}, which is not a property stored in its table");
+            $isStored = null === $meta ? null !== Entities::field($class, $property) : isset($meta->fields[$property]) || isset($meta->objects[$property]) || 'many-to-one' === ($meta->relations[$property]['kind'] ?? null);
+            if (!$isStored) {
+                throw new ConstraintDefinitionException("#[UniqueEntity] of $class names \${$property}, which is not a property stored in ".($isDocument ? 'its documents' : 'its table'));
             }
         }
-        if ([] === $fields || [] === array_diff($meta->keys, $fields)) {
-            throw new ConstraintDefinitionException("#[UniqueEntity] of {$meta->class} needs at least one property, and cannot check the whole primary key: it tells the entity from the others");
+        if ([] === $fields || [] === array_diff(Entities::keys($class), $fields)) {
+            throw new ConstraintDefinitionException("#[UniqueEntity] of $class needs at least one property, and cannot check the whole primary key: it tells the entity from the others");
         }
     }
 

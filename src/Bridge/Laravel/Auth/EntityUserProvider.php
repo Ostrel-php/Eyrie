@@ -12,6 +12,7 @@ namespace Eyrie\Bridge\Laravel\Auth;
 
 use Eyrie\Bridge\Entities;
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -20,22 +21,22 @@ use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Contracts\Support\Arrayable;
 
 /**
- * Loads the user of the application from its entity: the driver `eyrie` of the providers of `config/auth.php`. The entity
- * implements Authenticatable, whose names are the ones of its properties. It reads the users of every tenant, since the
- * tenant usually comes from the user.
+ * Loads the user of the application from its entity, or its document: the driver `eyrie` of the providers of
+ * `config/auth.php`. The class implements Authenticatable, whose names are the ones of its properties. It reads the users of
+ * every tenant, since the tenant usually comes from the user.
  */
 final readonly class EntityUserProvider implements UserProvider
 {
-    private Database $db;
+    private Database|DocumentStore $db;
 
     /**
      * Created from `config/auth.php`, or by a provider of the application that calls this one.
      *
-     * @param Database                      $db     read for every tenant
+     * @param Database|DocumentStore        $db     read for every tenant
      * @param Hasher                        $hasher the hasher of Laravel, which checks the passwords
-     * @param class-string<Authenticatable> $class  the entity of the users
+     * @param class-string<Authenticatable> $class  the entity, or the document, of the users
      */
-    public function __construct(Database $db, private Hasher $hasher, private string $class)
+    public function __construct(Database|DocumentStore $db, private Hasher $hasher, private string $class)
     {
         $this->db = $db->allTenants();
     }

@@ -14,6 +14,7 @@ use Eyrie\Bridge\Laravel\EyrieServiceProvider;
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
 use Eyrie\Database;
+use Eyrie\Document\Mongo\MongoLanguage;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Sql\SqlLanguage;
 use Illuminate\Console\Command;
@@ -36,7 +37,7 @@ final class WarmCommand extends Command
         if (!\is_array($paths) || !\is_string($cachePath)) {
             throw new InvalidArgumentException('The configuration eyrie.paths must be an array and eyrie.cache_path a string');
         }
-        $result = new Warmer(new LambdaCompiler(new SqlLanguage(Database::dialect(EyrieServiceProvider::driver($config))), $cachePath, (bool) $config->get('app.debug')))
+        $result = new Warmer(new LambdaCompiler(new SqlLanguage(Database::dialect(EyrieServiceProvider::driver($config))), $cachePath, $debug = (bool) $config->get('app.debug')), new LambdaCompiler(new MongoLanguage(), $cachePath, $debug))
             ->warm(array_values(array_filter($paths, static fn (mixed $path) => \is_string($path) && file_exists($path))));
 
         foreach ($result['errors'] as $error) {
@@ -45,7 +46,7 @@ final class WarmCommand extends Command
         if ([] !== $result['errors']) {
             return self::FAILURE;
         }
-        $this->components->info(\sprintf('%d query closure(s) translated to SQL.', $result['compiled']));
+        $this->components->info(\sprintf('%d query closure(s) translated.', $result['compiled']));
 
         return self::SUCCESS;
     }

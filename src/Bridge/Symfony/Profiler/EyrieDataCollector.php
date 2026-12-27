@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Bridge\Symfony\Profiler;
 
 use Eyrie\Database;
+use Eyrie\Document\DocumentStore;
 use Symfony\Bundle\FrameworkBundle\DataCollector\AbstractDataCollector;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,17 +29,21 @@ final class EyrieDataCollector extends AbstractDataCollector
         return 'eyrie';
     }
 
-    public function __construct(private readonly QueryLog $log, private readonly Database $database)
+    public function __construct(private readonly QueryLog $log, private readonly Database $database, private readonly ?DocumentStore $documents = null)
     {
     }
 
     public function collect(Request $request, Response $response, ?\Throwable $exception = null): void
     {
+        $cache = $this->database->compiler->stats;
+        foreach ($this->documents->compiler->stats ?? [] as $origin => $closures) {
+            $cache[$origin] += $closures;
+        }
         $this->data = [
             'queries' => array_map(static fn (array $query) => ['sql' => $query['sql'], 'params' => array_map(self::export(...), $query['params']), 'milliseconds' => $query['milliseconds']], $this->log->queries()),
             'count' => $this->log->count(),
             'milliseconds' => array_sum(array_column($this->log->queries(), 'milliseconds')),
-            'cache' => $this->database->compiler->stats,
+            'cache' => $cache,
         ];
     }
 
