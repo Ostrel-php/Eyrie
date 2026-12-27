@@ -12,6 +12,8 @@ namespace Eyrie\Tests\Bridge\Rector;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Sql\Postgres;
+use Eyrie\Sql\SqlLanguage;
 use PHPUnit\Framework\TestCase;
 
 /** Runs Rector itself: its classes replace the ones of PHP-Parser, which the other tests use. */
@@ -32,7 +34,7 @@ final class TranslatableClosureRectorTest extends TestCase
 
             // what is left has no equivalent: the engine of Eyrie refuses it, and nothing else
             require_once $file;
-            $errors = new Warmer(new LambdaCompiler(null))->warm([$file])['errors'];
+            $errors = new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null))->warm([$file])['errors'];
             self::assertCount(1, $errors, implode("\n", $errors));
             self::assertStringContainsString('$c->getLabel()', $errors[0]);
         } finally {

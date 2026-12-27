@@ -13,6 +13,8 @@ namespace Eyrie\Tests\Bridge\PhpCsFixer;
 use Eyrie\Bridge\PhpCsFixer\OneQueryClosurePerLineFixer;
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Sql\Postgres;
+use Eyrie\Sql\SqlLanguage;
 use PhpCsFixer\Tokenizer\Tokens;
 use PhpCsFixer\WhitespacesFixerConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -113,7 +115,7 @@ final class OneQueryClosurePerLineFixerTest extends TestCase
     {
         $code = 'namespace App; function counts(\Eyrie\Database $db): array { return [$db->from(User::class)->where(fn (User $u) => $u->age > 18)->count(), $db->from(User::class)->where(fn (User $u) => $u->age < 18)->count()]; }';
         $file = (string) tempnam(sys_get_temp_dir(), 'eyrie');
-        $warmer = new Warmer(new LambdaCompiler(null));
+        $warmer = new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null));
         try {
             file_put_contents($file, "<?php\n$code");
             self::assertCount(2, $warmer->warm([$file])['errors']);
