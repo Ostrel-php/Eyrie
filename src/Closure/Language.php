@@ -39,6 +39,13 @@ interface Language
     public function translate(ParsedLambda $lambda, string $purpose, string $class, ?array $results, string $alias): array;
 
     /**
+     * Whether a closure can take the document as a second parameter, after the element of one of its lists.
+     *
+     * @param Results|null $results
+     */
+    public static function hasDocument(?array $results): bool;
+
+    /**
      * What the closures after groupBy() receive.
      *
      * @param C $key    the translation of its first closure

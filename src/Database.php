@@ -12,7 +12,6 @@ namespace Eyrie;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
-use Eyrie\Document\DocumentQuery;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LockNotAvailableException;
 use Eyrie\Exception\LogicException;
@@ -380,10 +379,7 @@ final class Database
         $compiled = $this->compiler->compile($closure, $purpose, $class, $results, $siblings, $alias);
         if ($compiled[2]) {
             $entities = $compiled[0]['inner'] ?? [];
-            array_walk_recursive($compiled[1], function (mixed &$value) use ($entities): void {
-                if ($value instanceof DocumentQuery) {
-                    $value = $value->toList(); // another database
-                }
+            array_walk_recursive($compiled[1], function (mixed $value) use ($entities): void {
                 if ($value instanceof self && $value !== $this) {
                     $this->checkInner($value, $entities);
                 }

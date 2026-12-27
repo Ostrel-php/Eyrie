@@ -87,7 +87,7 @@ final class LambdaParser
 
     /** Query operator => lambda purpose, to tell apart several lambdas on the same line. */
     private const array OPERATORS = ['where' => 'where', 'orderBy' => 'order', 'orderByDescending' => 'order', 'select' => 'select', 'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'upsert' => 'include', 'insertMissing' => 'include', 'update' => 'update',
-        'any' => 'where', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select'];
+        'elements' => 'select', 'any' => 'where', 'sum' => 'select', 'min' => 'select', 'max' => 'select', 'average' => 'select'];
 
     private Parser $parser;
     private Standard $printer;
@@ -113,10 +113,13 @@ final class LambdaParser
         $this->finder = new NodeFinder();
     }
 
-    /** @param 'where'|'order'|'select'|'include'|'update'|'group' $purpose */
-    public function parse(LambdaSource $source, string $purpose): ParsedLambda
+    /**
+     * @param 'where'|'order'|'select'|'include'|'update'|'group' $purpose
+     * @param bool                                                $hasDocument see Language::hasDocument()
+     */
+    public function parse(LambdaSource $source, string $purpose, bool $hasDocument = false): ParsedLambda
     {
-        $lambda = $this->locate($source, $purpose);
+        $lambda = $this->locate($source, $purpose, $hasDocument);
         $body = $this->body($lambda);
 
         if ('group' === $purpose) {
@@ -124,7 +127,8 @@ final class LambdaParser
             $this->params = [];
             $this->group = ['key' => self::name($lambda->params[0]), 'rows' => self::name($lambda->params[1])];
         } else {
-            $this->params = [self::name($lambda->params[0])];
+            // the scope of the document is kept when the closure does not take it
+            $this->params = [self::name($lambda->params[0]), ...($hasDocument ? [isset($lambda->params[1]) ? self::name($lambda->params[1]) : ''] : [])];
             $this->group = null;
         }
         $this->slots = [];
@@ -140,7 +144,7 @@ final class LambdaParser
     }
 
     /** Finds the closure node in its source file from reflection. */
-    private function locate(LambdaSource $source, string $purpose): Expr\ArrowFunction|Expr\Closure
+    private function locate(LambdaSource $source, string $purpose, bool $hasDocument): Expr\ArrowFunction|Expr\Closure
     {
         $file = $this->file = $source->file;
         if ($source->partial) {
@@ -151,7 +155,7 @@ final class LambdaParser
         }
 
         $expected = 'group' === $purpose ? 2 : 1;
-        if ($expected !== \count($source->params)) {
+        if ($expected !== \count($source->params) && !($hasDocument && 2 === \count($source->params))) {
             throw new UntranslatableExpression(\sprintf('The lambda must have exactly %d parameter%s (%s:%d)', $expected, 1 === $expected ? '' : 's', $file, $source->startLine));
         }
         $used = $source->used;
@@ -783,7 +787,7 @@ final class LambdaParser
     private function call(Expr\FuncCall $e): Expression\Node
     {
         $name = $e->name instanceof Node\Name ? ltrim($e->name->toLowerString(), '\\') : '';
-        if (null !== $this->group && \in_array($name, ['count', 'array_sum', 'min', 'max'], true)) {
+        if (null !== $this->group && [] === $this->params && \in_array($name, ['count', 'array_sum', 'min', 'max'], true)) {
             return $this->aggregate($name, $e);
         }
         if (isset(self::COLLECTION_FUNCTIONS[$name])) {

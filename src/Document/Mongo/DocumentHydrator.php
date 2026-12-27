@@ -25,6 +25,8 @@ use MongoDB\BSON\UTCDateTime;
 /**
  * Documents <-> objects.
  *
+ * @phpstan-import-type Plan from MongoLanguage
+ *
  * @internal
  */
 final class DocumentHydrator
@@ -56,6 +58,44 @@ final class DocumentHydrator
         }
 
         return $object;
+    }
+
+    /**
+     * The results of a projection: objects, arrays or values.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param Plan                       $plan
+     * @param list<mixed>                $slots
+     *
+     * @return list<mixed>
+     */
+    public static function project(array $rows, array $plan, array $slots): array
+    {
+        $types = array_map(static fn (array $argument) => 'field' !== $argument[0] || null === $argument[2] ? null : FieldType::import($argument[2]), $plan['args']);
+        $results = [];
+        foreach ($rows as $row) {
+            $values = [];
+            foreach ($plan['args'] as $name => $argument) {
+                $type = $types[$name];
+                try {
+                    $values[$name] = match (true) {
+                        'slot' === $argument[0] => $slots[$argument[1]],
+                        'key' === $argument[0] => throw new LogicException('The key of a group is a field of its plan'),
+                        null === $type => self::free($row[$argument[1]] ?? null),
+                        default => self::read($row[$argument[1]] ?? null, $type),
+                    };
+                } catch (MappingException|\ValueError $e) {
+                    throw new MappingException('A selected value'.('scalar' === $plan['shape'] ? '' : ', '.var_export($name, true).',')." {$e->getMessage()}", previous: $e);
+                }
+            }
+            $results[] = match ($plan['shape']) {
+                'new' => new ($plan['class'] ?? throw new LogicException('A projection into an object has no class'))(...$values),
+                'array' => $values,
+                default => $values[0],
+            };
+        }
+
+        return $results;
     }
 
     /** A stored value as a property holds it. */

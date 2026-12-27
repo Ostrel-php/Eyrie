@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Document;
 
+use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mongo\DocumentHydrator;
 use Eyrie\Document\Mongo\Includer;
@@ -38,9 +39,6 @@ use Eyrie\Expression\PathCondition;
  */
 final class DocumentQuery implements \IteratorAggregate
 {
-    /** Number of documents that a `foreach` reads at once. */
-    private const int BATCH = 1000;
-
     private Selection $selection;
     /** @var list<non-empty-list<\Closure|string>> the calls of include(), each one with its next steps */
     private array $includes = [];
@@ -161,6 +159,85 @@ final class DocumentQuery implements \IteratorAggregate
         $q->selection->orders[] = [new Member(0, explode('.', $path)), $direction];
 
         return $q;
+    }
+
+    /**
+     * Returns something else than the documents: a value, an array or an object built from their fields, such as
+     * `select(fn(Order $o) => ['number' => $o->number, 'city' => $o->shipping->city])` or
+     * `select(fn(Order $o) => new OrderSummary($o->number, count($o->lines)))`. The server only sends the fields used, and
+     * include() is ignored.
+     *
+     * @template S
+     *
+     * @param \Closure(D): S $projection receives the document, returns the result
+     *
+     * @return self<D, S>
+     */
+    public function select(\Closure $projection): self
+    {
+        $q = clone $this;
+        $q->selection->projection = $projection;
+
+        return $q;
+    }
+
+    /**
+     * Keeps a single one of the equal results: `select(fn(Order $o) => $o->shipping->country)->distinct()`.
+     *
+     * @return self<D, R>
+     */
+    public function distinct(): self
+    {
+        $q = clone $this;
+        $q->selection->isDistinct = true;
+
+        return $q;
+    }
+
+    /**
+     * Groups the documents by a key, and turns each group into a result with the native PHP functions:
+     * `count($rows)`, `array_sum(array_column($rows, 'total'))`, `min()` and `max()` of `array_map(fn(...) => ..., $rows)`.
+     * `groupBy(fn(Order $o) => $o->shipping->city, fn(string $city, array $orders) => ['city' => $city, 'total' => array_sum(array_column($orders, 'total'))])`.
+     * An array groups by several values: `groupBy(fn(Order $o) => [$o->status, $o->paid], fn(array $key, array $orders) => ...)`,
+     * where `$key[0]` is the status. The documents without a value are one group, whose key is null.
+     * What follows applies to the groups: see DocumentGroups.
+     *
+     * @template K
+     * @template S
+     *
+     * @param \Closure(D): K                    $key    receives the document, returns the key of its group: a value, or an array of values
+     * @param \Closure(K, non-empty-list<D>): S $result receives the key and the rows of a group, which always has rows
+     *
+     * @return DocumentGroups<S>
+     *
+     * @throws LogicException when the query runs, if orderBy(), take(), skip() or distinct() come before it
+     */
+    public function groupBy(\Closure $key, \Closure $result): DocumentGroups
+    {
+        /** @var DocumentGroups<S> $groups */
+        $groups = new DocumentGroups($this->store, $this->class, fn () => $this->selection->groups($key, $result));
+
+        return $groups;
+    }
+
+    /**
+     * Starts a query on the elements of a list, one result for each: `elements(fn(Order $o) => $o->lines)`. The closures
+     * that follow receive an element, and can take its document as a second parameter:
+     * `->where(fn(Line $l, Order $o) => $l->sku === $sku && $o->paid)`. A condition on the elements uses an index of the
+     * list, as array_any() does.
+     *
+     * @template E
+     *
+     * @param \Closure(D): iterable<E> $list receives the document, returns the list: a property with #[ListOf], or a part of it with array_filter()
+     *
+     * @return DocumentElements<E, D>
+     */
+    public function elements(\Closure $list): DocumentElements
+    {
+        /** @var DocumentElements<E, D> $elements */
+        $elements = new DocumentElements($this->store, $this->class, fn () => $this->selection->elements($list));
+
+        return $elements;
     }
 
     /**
@@ -323,7 +400,7 @@ final class DocumentQuery implements \IteratorAggregate
      */
     public function toCommand(): array
     {
-        return ['aggregate' => DocumentMetadata::for($this->class)->collection, 'pipeline' => $this->selection->stages()];
+        return ['aggregate' => DocumentMetadata::for($this->class)->collection, 'pipeline' => $this->selection->query()[0]];
     }
 
     /**
@@ -335,23 +412,10 @@ final class DocumentQuery implements \IteratorAggregate
      */
     public function getIterator(): \Generator
     {
-        $i = 0;
-        /** @var list<array<string, mixed>> $rows see Connection::TYPES */
-        $rows = [];
-        /** @var array<string, mixed> $row */
-        foreach ($this->selection->run($this->selection->stages(), self::BATCH) as $row) {
-            /* @var array<string, mixed> $row see Connection::TYPES */
-            $rows[] = $row;
-            if (self::BATCH === \count($rows)) {
-                foreach ($this->results($rows) as $result) {
-                    yield $i++ => $result;
-                }
-                $rows = [];
-            }
-        }
-        foreach ($this->results($rows) as $result) {
-            yield $i++ => $result;
-        }
+        /** @var \Generator<int, R> $results */
+        $results = $this->selection->iterate($this->documents(...));
+
+        return $results;
     }
 
     /**
@@ -363,15 +427,18 @@ final class DocumentQuery implements \IteratorAggregate
      */
     public function toList(): array
     {
-        return $this->results($this->selection->rows($this->selection->stages()));
+        /** @var list<R> $results */
+        $results = $this->selection->results($this->documents(...));
+
+        return $results;
     }
 
     /**
      * @param list<array<string, mixed>> $rows
      *
-     * @return list<R>
+     * @return list<D>
      */
-    private function results(array $rows): array
+    private function documents(array $rows): array
     {
         $documents = array_map(fn (array $row) => DocumentHydrator::document($this->class, $row), $rows);
         if ([] !== $this->includes) {
@@ -382,22 +449,32 @@ final class DocumentQuery implements \IteratorAggregate
             }
             $includer->load($this->class, $documents, $rows, $tree);
         }
-        /** @var list<R> $results the documents without select() */
-        $results = $documents;
 
-        return $results;
+        return $documents;
     }
 
     /**
-     * The keys of the documents as they are stored, for `in_array($o->customer, $query->toList())`.
+     * The compiler of its store: a query that reads another database is sent as a list.
      *
      * @internal
      *
-     * @return list<mixed>
+     * @return LambdaCompiler<covariant array<string, mixed>>
      */
-    public function keys(): array
+    public function compiler(): LambdaCompiler
     {
-        return array_column($this->selection->rows([...$this->selection->stages(), ['$project' => ['_id' => 1]]]), '_id');
+        return $this->store->compiler;
+    }
+
+    /**
+     * The keys of the documents as they are stored, for `in_array($o->customer, $query->toList())`: null with select().
+     *
+     * @internal
+     *
+     * @return list<mixed>|null
+     */
+    public function keys(): ?array
+    {
+        return $this->selection->keysOfDocuments();
     }
 
     /**
