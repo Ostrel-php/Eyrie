@@ -40,6 +40,13 @@ abstract class DocumentTestCase extends TestCase
         return getenv('MONGODB_URL') ?: self::markTestSkipped('MONGODB_URL missing: run with make test-mongodb');
     }
 
+    private static function manager(): Manager
+    {
+        $url = self::url(); // first: without a server, the test is skipped even if the extension is missing
+
+        return new Manager($url);
+    }
+
     /** The URL of an application, which names its database. */
     protected static function databaseUrl(): string
     {
@@ -48,18 +55,18 @@ abstract class DocumentTestCase extends TestCase
 
     protected static function mongo(?QueryLogger $logger = null): DocumentStore
     {
-        return new DocumentStore(new Manager(self::url()), self::DATABASE, self::cacheDir(), logger: $logger);
+        return new DocumentStore(self::manager(), self::DATABASE, self::cacheDir(), logger: $logger);
     }
 
     protected static function emptyDatabase(): void
     {
-        new Manager(self::url())->executeCommand(self::DATABASE, new Command(['dropDatabase' => 1]));
+        self::manager()->executeCommand(self::DATABASE, new Command(['dropDatabase' => 1]));
     }
 
     /** Faster than a new database, and keeps the indexes. */
     protected static function emptyCollections(string ...$collections): void
     {
-        $manager = new Manager(self::url());
+        $manager = self::manager();
         foreach ($collections as $collection) {
             $bulk = new BulkWrite();
             $bulk->delete([]);
