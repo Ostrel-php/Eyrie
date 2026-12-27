@@ -32,6 +32,7 @@ $users = $db->from(User::class)
 
 - **Queries are PHP:** autocompleted, refactorable and checked by static analysis, with no query language in strings.
 - **Four databases:** PostgreSQL, MySQL 8.4, MariaDB 10.11 and SQLite 3.40, or later.
+- **Documents too, experimental:** the same closures query [MongoDB](guides/documents.md).
 - **Fast:** each closure is translated once, then served from memory or from opcache.
 - **Explicit failures:** what cannot be translated throws, with its file and line. Nothing is evaluated in memory instead.
 - **Explicit loading:** relations are loaded only when the query asks for them, so no hidden query runs per entity (no "N+1" problem).

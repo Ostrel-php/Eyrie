@@ -60,6 +60,7 @@ final class DocumentQuery implements \IteratorAggregate
         $this->selection = new Selection($store, $class, pipeline: $pipeline);
     }
 
+    /** @internal */
     public function __clone()
     {
         $this->selection = clone $this->selection;

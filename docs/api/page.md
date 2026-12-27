@@ -13,7 +13,7 @@ A `Page` holds the entities of a page, and the cursors of the next and previous 
 final class Eyrie\Page
 ```
 
-A page of `Query::page()`. Its cursors lead to the next and previous pages, null at the ends of the results.
+A page of `Query::page()` or `DocumentQuery::page()`. Its cursors lead to the next and previous pages, null at the ends of the results.
 
 ### $items
 
@@ -59,14 +59,14 @@ The results of a page, and the number of results of the query without its limits
 ### Constructor
 
 ```php
-public function __construct(\Eyrie\Query $query, int $offset = 0, ?int $limit = null)
+public function __construct(\Eyrie\Query|\Eyrie\Document\DocumentQuery $query, int $offset = 0, ?int $limit = null)
 ```
 
 The results of a query, whose limits are given apart.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$query` | `Query<*, T>` |  | without skip() nor take() |
+| `$query` | `Query<*, T>\|DocumentQuery<*, T>` |  | without skip() nor take() |
 | `$offset` | `int` | `0` | the number of results before the page |
 | `$limit` | `int\|null` | `null` | the size of the page, null for all the results |
 

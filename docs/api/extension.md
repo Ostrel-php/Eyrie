@@ -13,7 +13,7 @@ Eyrie calls these interfaces, which the application implements.
 interface Eyrie\Filter
 ```
 
-Conditions added to the queries of a Database::filtered(), such as the tenant of the request or the rows not deleted.
+Conditions added to the queries of Database::filtered() or DocumentStore::filtered(), such as the tenant of the request or the rows not deleted.
 
 ### condition()
 
@@ -21,13 +21,13 @@ Conditions added to the queries of a Database::filtered(), such as the tenant of
 public function condition(string $class): ?\Closure
 ```
 
-The condition that the rows of an entity must match, such as `fn(Invoice $i) => $i->region === $this->region`, or
+The condition that the rows of an entity, or the documents of a class, must match, such as `fn(Invoice $i) => $i->region === $this->region`, or
 null when this filter does not apply to the entity. The closure is translated as the one of where(): it may use the
 properties of the filter, sent as parameters.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$class` | `class-string` |  | the entity queried |
+| `$class` | `class-string` |  | the entity or the document queried |
 
 ## QueryLogger
 

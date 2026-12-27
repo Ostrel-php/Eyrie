@@ -43,7 +43,7 @@ return [
 
 ### Configuration
 
-By default, Eyrie connects to the PostgreSQL, [MySQL](mysql.md), MariaDB or [SQLite](sqlite.md) database of `DATABASE_URL`. Every key is optional; the values below are the defaults, apart from the examples of `url`, `ignored_tables` and `ignored_columns`:
+By default, Eyrie connects to the PostgreSQL, [MySQL](mysql.md), MariaDB or [SQLite](sqlite.md) database of `DATABASE_URL`. Every key is optional; the values below are the defaults, apart from the examples of `url`, `documents`, `ignored_tables` and `ignored_columns`:
 
 ```yaml
 # config/packages/eyrie.yaml
@@ -51,6 +51,8 @@ eyrie:
     url: '%env(EYRIE_DATABASE_URL)%'             # default: '%env(resolve:DATABASE_URL)%'
     persistent: false                            # true: keeps the connection of each php-fpm process
     request_database: Eyrie\Database             # the database of controller arguments and of UniqueEntity
+    documents: '%env(MONGODB_URL)%'              # default: null, see Documents of MongoDB below
+    request_documents: Eyrie\Document\DocumentStore
     paths: ['%kernel.project_dir%/src']          # the entities, and the queries to warm up and lint
     migrations: '%kernel.project_dir%/migrations' # directory of the SQL migrations
     ignored_tables: ['messenger_*']              # default: []
@@ -278,6 +280,26 @@ final readonly class Deployer
 ```
 
 The `Database` service is also available as the public service `eyrie`, an alias of `Eyrie\Database`.
+
+## Documents of MongoDB
+
+The [document mapper](documents.md), still experimental, has its own connection. Its URL names the database:
+
+```yaml
+# config/packages/eyrie.yaml
+eyrie:
+    documents: '%env(MONGODB_URL)%'   # mongodb://user:password@mongodb:27017/shop?replicaSet=rs0
+```
+
+Inject `Eyrie\Document\DocumentStore` where you need it. An application that only uses MongoDB does not have to define `DATABASE_URL`.
+
+What this page describes for the entities also applies to the documents:
+
+- `#[MapEntity]`, `#[UniqueEntity]` and the provider `eyrie` read the attribute of the class, `#[Entity]` or `#[Document]`, to choose the database. `request_documents` is the counterpart of `request_database`, with a service of the class `Eyrie\Document\DocumentStore`.
+- `cache:warmup`, `eyrie:lint` and the profiler panel include the queries on the documents.
+- `eyrie:indexes:check` and `eyrie:indexes:create` replace the migrations: see [Indexes](documents.md#indexes).
+
+The user and the password of the URL are the ones of the database that it names. When they are defined in `admin`, as in the Docker image of MongoDB, add `authSource=admin` to its options.
 
 [flex]: https://symfony.com/doc/current/setup/flex.html
 [route-mapping]: https://symfony.com/doc/current/routing.html#parameter-conversion

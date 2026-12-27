@@ -107,3 +107,28 @@ The first run of this application showed Eyrie 17 times slower than Doctrine to 
 - Eyrie from `main` after 0.12.2, on 25 December 2026, and Doctrine ORM 3 (`^3.8`) with DBAL 4, with the production setup of their Flex recipes. PHP 8.5 with opcache, FrankenPHP 1.14.1, PostgreSQL 18 with `synchronous_commit` off, on a standard runner of GitHub Actions for public repositories (4 processors).
 
 Reproduce it with `make shop`, then `make shop-bench`, or with the **Benchmark** workflow of the repository, which runs both benchmarks on a runner of GitHub Actions: by hand, and for each release.
+
+## Documents of MongoDB
+
+The [document mapper](guides/documents.md) and Doctrine MongoDB ODM run the same scenarios on the same collections: 10,000 orders, with an embedded address and 3 lines each, and 2,000 customers. Reproduce it with `make bench-documents`.
+
+Median time of one run, and peak memory of one run, measured on 27 December 2026:
+
+| Scenario | Eyrie | Doctrine | Ratio | Eyrie memory | Doctrine memory |
+|---|---:|---:|---:|---:|---:|
+| Build a query (no database) | 0.004 ms | 0.002 ms | 0.5x | 5.8 KB | 4.0 KB |
+| Read 1,000 documents | 7.1 ms | 17.3 ms | 2.4x | 4.0 MB | 7.4 MB |
+| Read 1,000 DTOs (Doctrine: arrays, mapped by hand) | 2.7 ms | 1.8 ms | 0.7x | 633 KB | 1.0 MB |
+| Read 1,000 orders with their customer | 10.1 ms | 22.5 ms | 2.2x | 5.8 MB | 6.5 MB |
+| Filter on the elements of a list | 1.5 ms | 2.8 ms | 1.8x | 517 KB | 957 KB |
+| Ten best sellers | 16.6 ms | 14.8 ms | 0.9x | 25.2 KB | 8.0 KB |
+| Insert 1,000 documents | 6.9 ms | 7.1 ms | 1.0x | 1.5 MB | 3.2 MB |
+| Update 1,000 documents: both in one command | 9.0 ms | 8.0 ms | 0.9x | 6.9 KB | 4.8 KB |
+| Change 10 of 1,000 loaded documents, then save | 11.3 ms | 16.2 ms | 1.4x | 4.0 MB | 6.0 MB |
+
+- **Reading documents is 1.8 to 2.4 times faster:** Doctrine keeps an identity map and a collection object for each list, Eyrie returns plain objects and arrays.
+- **DTOs are slower, by 0.9 ms for 1,000 results.** Eyrie sends an aggregation whose fields are computed by the server, and most of the difference is there: the same `find` command, sent without any mapper, takes 1.6 ms with computed fields and 1.3 ms with plain ones, against 2.1 ms for the aggregation.
+- **The best sellers are 12% slower:** Eyrie copies the list in each document before unwinding it, so that the closures can still read the whole document.
+- **Writes take about the same time.** Both send one command for 1,000 insertions. Eyrie runs it in a transaction, Doctrine does not by default.
+
+The method is the one of the ORM above, with Doctrine MongoDB ODM 2.17 (metadata cache, hydrators generated once, native lazy objects), `mongodb/mongodb` 2.6, the `mongodb` extension 2.5 and MongoDB 9.0, as a replica set of one server whose data is in memory.

@@ -68,6 +68,8 @@ The keys of `config/packages/eyrie.yaml`. `bin/console config:dump-reference eyr
 | `url` | `string` | `'%env(resolve:DATABASE_URL)%'` | Connection URL: see [Connection URLs](#connection-urls). It cannot be empty. |
 | `persistent` | `bool` | `false` | Keeps the connection of a php-fpm process for its next requests: see [Persistent connections](runtimes.md#persistent-connections). |
 | `request_database` | `string` | `Eyrie\Database` | The service giving the database of a request to the controller arguments and to `#[UniqueEntity]`: an `Eyrie\Database` with `shared: false`. See [The database of a request](symfony.md#the-database-of-a-request). |
+| `documents` | `?string` | `null` | URL of MongoDB, which names the database, for the [document mapper](documents.md). Without it, there is no `DocumentStore` service. |
+| `request_documents` | `string` | `Eyrie\Document\DocumentStore` | The same as `request_database`, for the documents. |
 | `paths` | `list<string>` | `['%kernel.project_dir%/src']` | Where the entities are, for the migrations and the schema check, and where the cache warm-up and `eyrie:lint` search the queries. |
 | `migrations` | `string` | `'%kernel.project_dir%/migrations'` | Directory of the SQL migrations. It cannot be empty. |
 | `ignored_tables` | `list<string>` | `[]` | See `ignoredTables` above. |
@@ -94,6 +96,7 @@ The keys of `config/eyrie.php`, published with `php artisan vendor:publish --tag
 | `url` | `?string` | `env('EYRIE_DATABASE_URL')` | `EYRIE_DATABASE_URL` | Connection URL: see [Connection URLs](#connection-urls). When empty, the connection below is used. |
 | `connection` | `?string` | `env('EYRIE_CONNECTION')` | `EYRIE_CONNECTION` | Name of a connection of `config/database.php`. When empty, the default connection (`database.default`) is used. |
 | `persistent` | `bool` | `env('EYRIE_PERSISTENT', false)` | `EYRIE_PERSISTENT` | Keeps the connection of a php-fpm process for its next requests. `EYRIE_PERSISTENT=true` enables it: Laravel reads `true` and `false` in a `.env` file as booleans. |
+| `documents` | `?string` | `env('EYRIE_DOCUMENTS_URL')` | `EYRIE_DOCUMENTS_URL` | URL of MongoDB, which names the database, for the [document mapper](documents.md). |
 | `paths` | `list<string>` | `[app_path()]` | | Where the entities are, for the migrations and the schema check, and where `eyrie:warm` searches the queries. |
 | `cache_path` | `string` | `storage_path('framework/cache/eyrie')` | | The `cacheDir` of the `Database`. |
 | `migrations` | `string` | `database_path('eyrie')` | | Directory of the SQL migrations. |
@@ -144,7 +147,7 @@ See the [API reference](../api/bridges.md#connectionfactory).
 
 ## Commands
 
-The same tasks have different names in each integration. Without a framework, `vendor/bin/eyrie` only provides the migration commands, and needs `symfony/console`.
+The same tasks have different names in each integration. Without a framework, `vendor/bin/eyrie` only provides the commands of the migrations and of the indexes, and needs `symfony/console`.
 
 | Task | Symfony | Laravel | Without a framework |
 |---|---|---|---|
@@ -152,6 +155,8 @@ The same tasks have different names in each integration. Without a framework, `v
 | Run the pending migrations | `bin/console eyrie:migrations:run` | `php artisan eyrie:migrations:run` | `vendor/bin/eyrie migrations:run` |
 | List the migrations and their state | `bin/console eyrie:migrations:status` | `php artisan eyrie:migrations:status` | `vendor/bin/eyrie migrations:status` |
 | Check the database against the entities | `bin/console eyrie:schema:check` | `php artisan eyrie:schema:check` | `vendor/bin/eyrie schema:check` |
+| Check the indexes of the [documents](documents.md#indexes) | `bin/console eyrie:indexes:check` | `php artisan eyrie:indexes:check` | `vendor/bin/eyrie indexes:check` |
+| Create the missing indexes | `bin/console eyrie:indexes:create` | `php artisan eyrie:indexes:create` | `vendor/bin/eyrie indexes:create` |
 | Check that every query can be translated | `bin/console eyrie:lint` | `php artisan eyrie:warm` | `$db->warm()` in a script: see [Cache and runtimes](runtimes.md#without-a-framework) |
 | Translate the queries into the cache | `bin/console cache:warmup` (also run by `cache:clear`) | `php artisan eyrie:warm` (also run by `php artisan optimize`) | `$db->warm()` in a script |
 | Clear the translated queries | `bin/console cache:clear` | `php artisan eyrie:clear` (also run by `php artisan optimize:clear`) | delete the files of the cache directory |

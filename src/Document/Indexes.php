@@ -30,6 +30,9 @@ final class Indexes
     private const int NO_COLLECTION = 26;
 
     /**
+     * The indexes of the documents found in the given paths: `new Indexes($store, [__DIR__.'/src'])`. The `eyrie.php` of
+     * vendor/bin/eyrie returns it.
+     *
      * @param DocumentStore    $store the database to compare or to change
      * @param iterable<string> $paths the files or directories that hold the documents
      */

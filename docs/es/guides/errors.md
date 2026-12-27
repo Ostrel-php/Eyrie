@@ -1,7 +1,7 @@
 ---
 title: Errores y resolución de problemas
 description: Cada excepción que lanza Eyrie, cuándo se lanza y qué hacer, y las soluciones a los problemas frecuentes.
-source_blob: d91d724ac453
+source_blob: 6bbf9acca551
 ---
 
 Eyrie falla pronto y de forma visible: una closure que no se puede traducir, un mapeo incorrecto o un mal uso lanza una excepción con un mensaje que nombra la clase, la propiedad o la línea responsable. Nada se evalúa en PHP de forma silenciosa en su lugar, y nada se carga a tus espaldas.
@@ -27,7 +27,7 @@ try {
 }
 ```
 
-Los errores de la propia base de datos no se envuelven: son la `\PDOException` de PDO (consulta [Errores de la base de datos](#errores-de-la-base-de-datos)). Dos excepciones de Eyrie también extienden `\PDOException`, `LockNotAvailableException` y `TransactionCancelledException`: pon su `catch` antes del de `\PDOException`.
+Los errores de la propia base de datos no se envuelven: son la `\PDOException` de PDO (consulta [Errores de la base de datos](#errores-de-la-base-de-datos)), y la `MongoDB\Driver\Exception\Exception` de la extensión para los [documentos](documents.md). Dos excepciones de Eyrie también extienden `\PDOException`, `LockNotAvailableException` y `TransactionCancelledException`: pon su `catch` antes del de `\PDOException`.
 
 ## Clases de excepciones
 
@@ -35,11 +35,12 @@ Todas las clases están en el namespace `Eyrie\Exception`.
 
 | Excepción | Extiende | Se lanza cuando | Qué hacer |
 |---|---|---|---|
-| `UntranslatableExpression` | `\LogicException` | Una closure de consulta no se puede traducir a SQL: cuando la consulta se ejecuta por primera vez, con `toSql()`, o con `warm()`. El mensaje da la expresión, su archivo y su línea. | Reescribe la expresión con lo que [admite la traducción](translation.md). La [regla de PHPStan y `eyrie:lint`](code-tools.md#phpstan) la señalan antes de que se ejecute el código. |
+| `UntranslatableExpression` | `\LogicException` | Una closure de consulta no se puede traducir a SQL, o para MongoDB: cuando la consulta se ejecuta por primera vez, con `toSql()` o `toCommand()`, o con `warm()`. El mensaje da la expresión, su archivo y su línea. | Reescribe la expresión con lo que [admite la traducción](translation.md). La [regla de PHPStan y `eyrie:lint`](code-tools.md#phpstan) la señalan antes de que se ejecute el código. |
 | `MappingException` | `\LogicException` | Los atributos o los tipos de una entidad no son válidos, como una clave primaria que falta, un tipo de propiedad que no se puede almacenar, un `#[Version]` que no es un `int`, dos propiedades sobre una columna. Se lanza cuando la entidad se usa por primera vez. También se lanza cuando una columna contiene un valor que no se puede leer en su propiedad (no es JSON, un objeto de valor incompleto). | Corrige la entidad: el mensaje nombra la clase y la propiedad. Consulta [Tipos de propiedades](types.md) y [Relaciones](relations.md). |
 | `StaleEntityException` | `\RuntimeException` | `update()`, `delete()`, `softDelete()`, `restore()` o `Tracker::save()` no han encontrado ninguna fila para una entidad con un `#[Version]` (modificada o eliminada desde que se cargó), o para una entidad con un `#[Tenant]` (fila de otro tenant, o inexistente). Su propiedad pública `$entity` es la entidad rechazada. | Vuelve a cargar la entidad y aplica de nuevo el cambio, o muestra el conflicto. Consulta [Detectar cambios concurrentes](writes.md#detectar-cambios-concurrentes). |
 | `LockNotAvailableException` | `\PDOException` | Una consulta con `forUpdate(noWait: true)` o `forShare(noWait: true)` ha encontrado filas bloqueadas por otra transacción. | Vuelve a intentarlo más tarde, o indica al usuario que las filas se están editando. Consulta [Bloquear filas](queries.md#bloquear-filas). |
 | `TransactionCancelledException` | `\PDOException` | MySQL o MariaDB han cancelado la transacción entera después de un deadlock: la lanza la sentencia que lo ha sufrido, con el SQLSTATE `40001`, y cualquier sentencia enviada después en la misma transacción. | Vuelve a ejecutar la transacción entera desde su inicio. Consulta [Deadlocks](writes.md#deadlocks-en-mysql-y-mariadb). |
+| `WriteConflictException` | `\RuntimeException` | En [MongoDB](documents.md#transacciones), otra transacción cambió el mismo documento: se cancela toda la transacción. | Ejecuta de nuevo toda la transacción desde el principio, con los documentos cargados otra vez. |
 | `InvalidCursorException` | `\InvalidArgumentException` | El cursor pasado a `Query::page()` está mal formado, o se construyó para una consulta con otro orden: `The cursor is invalid, or was built for another sort.` | El cursor suele venir de una URL: responde con un HTTP 400, o vuelve a empezar desde la primera página. |
 | `MigrationException` | `\RuntimeException` | Una migración no se puede generar o ejecutar: una migración modificada después de ejecutarse, una migración aún no ejecutada al comparar, una sentencia fallida, una migración con solo comentarios, ninguna entidad encontrada. | Lee el mensaje: nombra la migración y la solución. Consulta [Migraciones](migrations.md). |
 | `LogicException` | `\LogicException` | Un mal uso de Eyrie, que hay que corregir en el código: una consulta sin su tenant, `forUpdate()` fuera de una transacción, leer una referencia, una relación desconocida, el `include()` de una relación que no puede ser nula cuya fila pertenece a otro tenant, una consulta dentro de una closure sobre otra copia de la base de datos, `upsert()` en una entidad con `#[Version]`, una función que la base de datos no tiene. | Corrige el código: el mensaje dice lo que se espera. |

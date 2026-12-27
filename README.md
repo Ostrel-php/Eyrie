@@ -25,6 +25,7 @@ Eyrie is an ORM for PHP in the spirit of LINQ to Entities: queries are plain PHP
 ## Why Eyrie?
 
 - **Queries are PHP:** no DQL strings. `fn(User $u) => $u->age >= $min` is autocompleted, refactorable and type-checked.
+- **Documents too:** the same closures query [MongoDB][documents], with embedded objects and lists (experimental).
 - **Fast by default:** each closure is translated once, then served from memory (worker mode) or from an opcache-backed file cache (php-fpm).
 - **Explicit failures:** an expression that cannot be translated throws an `UntranslatableExpression` with its file and line, the first time the query runs or when the cache is warmed up. The PHPStan rule, and the `eyrie:lint` command of the Symfony bundle, report it before the code runs. Nothing is silently evaluated in memory.
 - **PHP semantics kept:** `$u->nickname !== 'ada'` also matches `NULL` nicknames, as it does in PHP.
@@ -55,6 +56,7 @@ On PHP 8.5 and later, the pipe operator works inside queries too:
 
 - PHP 8.4.28 or higher on the 8.4 branch, 8.5.13 or higher on the 8.5 branch, or PHP 8.6
 - PostgreSQL with the `pdo_pgsql` extension, [MySQL][mysql] 8.4 or MariaDB 10.11 with `pdo_mysql`, or [SQLite][sqlite] 3.40 with `pdo_sqlite`
+- For the documents: MongoDB 8.0 with the `mongodb` extension
 - The `mbstring` extension
 - Optional: Symfony 8.2, Laravel 13 or Ostrel 1.0
 
@@ -103,6 +105,7 @@ Eyrie is released under the [Mozilla Public License 2.0][license] (MPL-2.0).
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
 [getting-started]: https://ostrel-php.github.io/Eyrie/getting-started/
+[documents]: https://ostrel-php.github.io/Eyrie/guides/documents/
 [mysql]: https://ostrel-php.github.io/Eyrie/guides/mysql/
 [sqlite]: https://ostrel-php.github.io/Eyrie/guides/sqlite/
 [recipes]: https://github.com/Ostrel-php/eyrie-recipes

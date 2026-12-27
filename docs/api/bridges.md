@@ -265,6 +265,46 @@ Register it with Symfony or Laravel, or in an application of the Symfony console
 |---|---|---|---|
 | `$migrations` | `Migrations` |  | the command compares the database with the entities of this object |
 
+## CheckIndexesCommand
+
+```php
+final class Eyrie\Bridge\Console\CheckIndexesCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Document\Indexes $indexes)
+```
+
+Register it in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$indexes` | `Indexes` |  | the command compares the database with the documents of this object |
+
+## CreateIndexesCommand
+
+```php
+final class Eyrie\Bridge\Console\CreateIndexesCommand extends \Symfony\Component\Console\Command\Command
+```
+
+Used by Symfony, by Laravel and by vendor/bin/eyrie.
+
+### Constructor
+
+```php
+public function __construct(\Eyrie\Document\Indexes $indexes)
+```
+
+Register it in an application of the Symfony console, as vendor/bin/eyrie does.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `$indexes` | `Indexes` |  | the command creates the indexes of the documents of this object |
+
 ## MapEntity
 
 ```php
@@ -324,21 +364,21 @@ public function __construct(array $fields, string $message = 'This value is alre
 final class Eyrie\Bridge\Symfony\Security\EntityUserProvider implements \Symfony\Component\Security\Core\User\UserProviderInterface, \Symfony\Component\Security\Core\User\PasswordUpgraderInterface
 ```
 
-Loads the user of the application from its entity: the provider `eyrie` of `security.yaml`. It reads the users of every
-tenant, since the tenant usually comes from the user.
+Loads the user of the application from its entity, or its document: the provider `eyrie` of `security.yaml`. It reads the
+users of every tenant, since the tenant usually comes from the user.
 
 ### Constructor
 
 ```php
-public function __construct(\Eyrie\Database $db, string $class, string $property, ?string $passwordProperty = null)
+public function __construct(\Eyrie\Database|\Eyrie\Document\DocumentStore $db, string $class, string $property, ?string $passwordProperty = null)
 ```
 
 Created from `security.yaml`, or by a provider of the application that calls this one.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$db` | `Database` |  | read for every tenant |
-| `$class` | `class-string<T>` |  | the entity of the users |
+| `$db` | `Database\|DocumentStore` |  | read for every tenant |
+| `$class` | `class-string<T>` |  | the entity, or the document, of the users |
 | `$property` | `string` |  | the property holding their identifier, such as `email` |
 | `$passwordProperty` | `string\|null` | `null` | the property holding the hash of their password, to write a new one when the algorithm changes: null to keep the previous hash |
 
@@ -405,23 +445,23 @@ Writes a password hashed again, in its column alone. Does nothing without a pass
 final class Eyrie\Bridge\Laravel\Auth\EntityUserProvider implements \Illuminate\Contracts\Auth\UserProvider
 ```
 
-Loads the user of the application from its entity: the driver `eyrie` of the providers of `config/auth.php`. The entity
-implements Authenticatable, whose names are the ones of its properties. It reads the users of every tenant, since the
-tenant usually comes from the user.
+Loads the user of the application from its entity, or its document: the driver `eyrie` of the providers of
+`config/auth.php`. The class implements Authenticatable, whose names are the ones of its properties. It reads the users of
+every tenant, since the tenant usually comes from the user.
 
 ### Constructor
 
 ```php
-public function __construct(\Eyrie\Database $db, \Illuminate\Contracts\Hashing\Hasher $hasher, string $class)
+public function __construct(\Eyrie\Database|\Eyrie\Document\DocumentStore $db, \Illuminate\Contracts\Hashing\Hasher $hasher, string $class)
 ```
 
 Created from `config/auth.php`, or by a provider of the application that calls this one.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$db` | `Database` |  | read for every tenant |
+| `$db` | `Database\|DocumentStore` |  | read for every tenant |
 | `$hasher` | `Hasher` |  | the hasher of Laravel, which checks the passwords |
-| `$class` | `class-string<Authenticatable>` |  | the entity of the users |
+| `$class` | `class-string<Authenticatable>` |  | the entity, or the document, of the users |
 
 ### retrieveById()
 
@@ -519,17 +559,17 @@ deleted ones unless the `#[Unique]` leaves them out. A `#[Unique]` is still need
 ### Constructor
 
 ```php
-public function __construct(string $class, string $property, ?object $ignore = null, ?\Eyrie\Database $db = null)
+public function __construct(string $class, string $property, ?object $ignore = null, \Eyrie\Database|\Eyrie\Document\DocumentStore|null $db = null)
 ```
 
 Given to the validator of Laravel, in the rules of an attribute.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$class` | `class-string` |  | the entity |
+| `$class` | `class-string` |  | the entity, or the document |
 | `$property` | `string` |  | the property holding the value |
 | `$ignore` | `object\|null` | `null` | the entity being updated, which may keep its value, compared by primary key |
-| `$db` | `Database\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
+| `$db` | `Database\|DocumentStore\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
 
 ## Exists
 
@@ -543,13 +583,13 @@ rule `exists` of Laravel.
 ### Constructor
 
 ```php
-public function __construct(string $class, string $property, ?\Eyrie\Database $db = null)
+public function __construct(string $class, string $property, \Eyrie\Database|\Eyrie\Document\DocumentStore|null $db = null)
 ```
 
 Given to the validator of Laravel, in the rules of an attribute.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `$class` | `class-string` |  | the entity |
+| `$class` | `class-string` |  | the entity, or the document |
 | `$property` | `string` |  | the property holding the value |
-| `$db` | `Database\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |
+| `$db` | `Database\|DocumentStore\|null` | `null` | the database of the request, such as the one of a tenant: the one of the container by default |

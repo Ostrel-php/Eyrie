@@ -47,6 +47,7 @@ final class DocumentElements implements \IteratorAggregate
         $this->selection = new Selection($store, $class, $elements);
     }
 
+    /** @internal */
     public function __clone()
     {
         $this->selection = clone $this->selection;

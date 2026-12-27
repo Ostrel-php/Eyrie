@@ -61,7 +61,7 @@ It is marked experimental: its API may change in a minor version, even after the
 2. **The type of a property tells what is stored.** A class with `#[ValueObject]` is embedded, or converted to a single value, as in the ORM. A class with `#[Document]` is stored as its key. `#[ListOf]` gives the type of the elements of a list, with the same rule.
 3. **The fields have the names of the properties.** `#[StoredAs('created')]` gives another one. `#[PrimaryKey]`, `#[Version]`, `#[Index]`, `#[Unique]`, `#[NotMapped]` and `#[ReferencedBy]` keep their meaning.
 4. **The key** is an `ObjectId`, given by `insert()`, or a value given by PHP: an integer, a text, a `Uuid`. A `string` property stays a text: it is never turned into an `ObjectId`.
-5. **A null is not written**, and a missing field is read as null: the query language of MongoDB does not tell them apart either. A unique index can then leave out the documents without value (`sparse`): with a null, the second one is refused.
+5. **A null is not written**, and a missing field is read as null: the query language of MongoDB does not tell them apart either. A unique index can then leave out the documents without value, with a partial index on the existing ones: with a null, the second one is refused.
 6. **A field missing for a property that cannot be null** throws, with the key of the document. A default value would be a lie: the queries would not find it. The property accepts null until a set-based `update()` has filled the old documents.
 7. **A list is written with consecutive keys.** After an `array_filter()`, a PHP array has holes: MongoDB stores it as an object, in which `in_array()` finds nothing, without an error. An `array` without `#[ListOf]` holds free data, stored as it is: the queries do not look into it.
 8. **Dates** are stored in UTC, with milliseconds: MongoDB has no microseconds. They are read in the time zone of PHP, as in the ORM.
@@ -164,7 +164,7 @@ $articles->update(fn(Article $a) => ['tags' => array_values(array_filter($a->tag
 | `groupBy()` on several values | the same. A null and a missing field are one group, which MongoDB alone splits in two |
 | `fromSql()` | `fromPipeline(Order::class, [...])`: the stages of an aggregation, for what has no closure. Every operator applies to its documents |
 | `upsert()`, `insertMissing()` | the same, on the key or on a `#[Unique]` index, which MongoDB needs to refuse two insertions at once |
-| `page()`, `Results`, `FindsEntities` | the same |
+| `page()`, `Results`, `FindsEntities` | the same. The key that ends the order of a page follows the direction of the last sort, so that one index serves both directions |
 | Symfony: `#[MapEntity]`, `#[UniqueEntity]`, user provider | the same attributes, which read whether the class is a document |
 | Laravel: user provider, `Unique` and `Exists` | the same |
 | `#[Check]`, `comment:`, `#[Trigger]`, `forUpdate()`, `link()`, `call()` | refused: MongoDB has no equivalent, or not one with the same meaning |

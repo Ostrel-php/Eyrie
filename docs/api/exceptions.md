@@ -45,9 +45,10 @@ An error of the environment, such as a cache directory that cannot be written.
 final class Eyrie\Exception\UntranslatableExpression extends \LogicException implements \Eyrie\Exception\EyrieException
 ```
 
-A closure that Eyrie cannot translate to SQL, thrown when the query is first translated: when it runs, by toSql(), or
-by warm(). The message gives the expression, its file and its line. Eyrie never evaluates a part of a query in PHP
-instead (lesson learned from EF Core 3). The PHPStan rule reports these closures before they run.
+A closure that Eyrie cannot translate to SQL, or to MongoDB for the documents, thrown when the query is first translated:
+when it runs, by toSql() or toCommand(), or by warm(). The message gives the expression, its file and its line. Eyrie
+never evaluates a part of a query in PHP instead (lesson learned from EF Core 3). The PHPStan rule reports these closures
+before they run.
 
 ## MappingException
 
@@ -79,6 +80,15 @@ final class Eyrie\Exception\TransactionCancelledException extends \PDOException 
 ```
 
 MySQL or MariaDB cancelled the whole transaction after a deadlock: run it again from its beginning.
+
+## WriteConflictException
+
+```php
+final class Eyrie\Exception\WriteConflictException extends \RuntimeException implements \Eyrie\Exception\EyrieException
+```
+
+Another transaction of MongoDB changed the same document: the whole transaction is cancelled, and can be run again from
+its beginning. The documents that it changed in PHP keep their new values: load them again.
 
 ## InvalidCursorException
 

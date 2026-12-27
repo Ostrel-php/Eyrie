@@ -1,7 +1,7 @@
 ---
 title: Atualizando
 description: "O que fazer depois de cada atualização do Eyrie, e as mudanças a verificar ao atualizar a partir da 0.12 ou da 1.0."
-source_blob: eb364e2833b5
+source_blob: 5df7806798b0
 ---
 
 Esta página diz o que fazer após atualizar o Eyrie, e lista as alterações que podem exigir uma mudança no seu código. O [changelog][changelog] lista todas as alterações de todas as versões.
@@ -21,6 +21,7 @@ A API pública é o que a documentação descreve, listado no [ADR 0014][adr-001
 
 - **Antes da 1.0,** uma versão minor podia quebrar a API pública. Cada quebra é listada no changelog em "Changed" ou "Removed".
 - **A partir da 1.0,** uma versão menor ou de correção não quebra nada, exceto uma consulta que ignorava um tenant ou um filtro sem avisar: agora ela pode lançar uma exceção. Um recurso fica obsoleto por pelo menos uma versão menor antes de ser removido em uma versão maior, e cada versão maior vem com um arquivo `UPGRADE-x.0.md`.
+- **O [mapper de documentos](documents.md) é uma exceção:** ele é experimental, e pode mudar em uma versão minor.
 
 Exija `ostrel-php/eyrie:^1.0`: o Composer então aceita todas as versões 1.x, sem quebra.
 

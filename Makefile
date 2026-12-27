@@ -12,7 +12,7 @@ UP_SERVICES = $(if $(filter fpm,$(RUNTIME)),fpm nginx,$(RUNTIME))
 SMOKE_URL = $(if $(filter fpm,$(RUNTIME)),http://localhost:8081/,$(if $(filter frankenphp,$(RUNTIME)),http://localhost:8082/,http://localhost:8083/worker.php))
 PHP = $(DC) exec -T --user $(UID):$(GID) $(RUNTIME)
 
-.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb test-mongodb smoke smoke-worker bench shop shop-compare shop-bench shop-down recipe coverage docs docs-build docs-api docs-translations
+.PHONY: help up down install install-lowest lint cs cs-fix stan deps bc qa test test-sqlite test-sqlite-lowest test-mysql test-mariadb test-mongodb smoke smoke-worker bench bench-documents shop shop-compare shop-bench shop-down recipe coverage docs docs-build docs-api docs-translations
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -84,6 +84,11 @@ smoke-worker: ## Check that no state leaks between requests in worker mode, and 
 bench: ## Compare Eyrie with Doctrine ORM on the same PostgreSQL tables (bench schema)
 	$(DC) run --rm php composer install --working-dir=bench/doctrine --no-interaction --no-progress --quiet
 	$(DC) run --rm php php bench/doctrine/run.php
+
+bench-documents: ## Compare the document mapper with Doctrine MongoDB ODM on the same collections
+	$(DC) up --detach --wait mongodb
+	$(DC) run --rm --no-deps php composer install --working-dir=bench/documents --no-interaction --no-progress --quiet
+	$(DC) run --rm --no-deps --env MONGODB_URL=$(MONGODB_URL) php php bench/documents/run.php
 
 # The same Symfony application written with Eyrie and with Doctrine: bench/shop/README.md
 SHOP = $(DC) --file bench/shop/compose.yaml

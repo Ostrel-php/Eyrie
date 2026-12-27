@@ -276,6 +276,7 @@ A document mapper (ODM) for MongoDB, experimental, see [ADR 0025](adr/0025-docum
 - [x] Tenants, soft delete, filters and `fromPipeline()`
 - [x] Indexes, cache warm-up and PHPStan rule
 - [x] Symfony and Laravel
-- [ ] Guide, translations and benchmark
+- [x] Guide, translations and benchmark
+- [ ] Release 1.3.0: tag, GitHub release, Packagist and the Flex recipe
 
 [dql]: https://www.doctrine-project.org/projects/doctrine-orm/en/3.8/reference/dql-doctrine-query-language.html#functions-operators-aggregates

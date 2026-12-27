@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 95b0b58cad64
+source_blob: 6deb0799e338
 ---
 
 ```php
@@ -33,6 +33,7 @@ $users = $db->from(User::class)
 
 - **Les requêtes sont du PHP :** autocomplétion, refactoring et analyse statique, sans langage de requête dans des chaînes.
 - **Quatre bases de données :** PostgreSQL, MySQL 8.4, MariaDB 10.11 et SQLite 3.40, ou plus récentes.
+- **Les documents aussi, à titre expérimental :** les mêmes closures interrogent [MongoDB](guides/documents.md).
 - **Rapide :** chaque closure est traduite une seule fois, puis servie depuis la mémoire ou depuis opcache.
 - **Des échecs explicites :** ce qui ne peut pas être traduit lève une exception, avec son fichier et sa ligne. Rien n'est évalué en mémoire à la place.
 - **Un chargement explicite :** les relations ne sont chargées que lorsque la requête les demande, aucune requête cachée ne s'exécute donc pour chaque entité (pas de problème « N+1 »).

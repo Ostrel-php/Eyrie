@@ -1,6 +1,6 @@
 name: Benchmark
 
-# Eyrie against Doctrine ORM, on a runner of GitHub rather than a development machine. Runners are shared
+# Eyrie against Doctrine ORM and Doctrine MongoDB ODM, on a runner of GitHub rather than a development machine. Runners are shared
 # virtual machines: compare the ratios of one run, not the times of two runs, which may use other processors.
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   micro:
-    name: Micro-benchmark (make bench)
+    name: Micro-benchmarks (make bench, make bench-documents)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,6 +35,7 @@ jobs:
         run: |
           mkdir -p var
           make bench | tee var/bench.txt
+          make bench-documents | tee --append var/bench.txt
       - name: Write the summary
         run: |
           {
@@ -43,7 +44,7 @@ jobs:
             echo "$(nproc) processors: $(lscpu | sed -n 's/^Model name: *//p')"
             echo
             echo '```'
-            grep -A 20 '^Scenario' var/bench.txt
+            grep -A 10 '^Scenario' var/bench.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

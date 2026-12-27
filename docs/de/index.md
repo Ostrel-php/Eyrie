@@ -20,7 +20,7 @@ hero:
       link: https://github.com/Ostrel-php/Eyrie
       icon: external
       variant: minimal
-source_blob: 95b0b58cad64
+source_blob: 6deb0799e338
 ---
 
 ```php
@@ -33,6 +33,7 @@ $users = $db->from(User::class)
 
 - **Abfragen sind PHP:** automatisch vervollständigt, refaktorierbar und von der statischen Analyse geprüft, ohne Abfragesprache in Strings.
 - **Vier Datenbanken:** PostgreSQL, MySQL 8.4, MariaDB 10.11 und SQLite 3.40 oder neuer.
+- **Auch Dokumente, experimentell:** Dieselben Closures fragen [MongoDB](guides/documents.md) ab.
 - **Schnell:** Jede Closure wird einmal übersetzt und danach aus dem Speicher oder aus opcache geliefert.
 - **Explizite Fehler:** Was nicht übersetzt werden kann, löst eine Exception mit Datei und Zeile aus. Nichts wird stattdessen im Speicher ausgewertet.
 - **Explizites Laden:** Relationen werden nur geladen, wenn die Abfrage sie anfordert, sodass keine versteckte Abfrage pro Entität läuft (kein „N+1“-Problem).

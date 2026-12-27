@@ -1,4 +1,4 @@
-<!-- source_blob: ae832d55c54d -->
+<!-- source_blob: 90f4b9ee074e -->
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/logo-dark.svg">
@@ -26,6 +26,7 @@ Eyrie é um ORM para PHP no espírito do LINQ to Entities: as consultas são clo
 ## Por que Eyrie?
 
 - **Consultas são PHP:** nada de strings DQL. `fn(User $u) => $u->age >= $min` tem autocompletar, pode ser refatorado e tem os tipos verificados.
+- **Documentos também:** as mesmas closures consultam o [MongoDB][documents], com objetos incorporados e listas (experimental).
 - **Rápido por padrão:** cada closure é traduzida uma única vez e, depois, servida da memória (modo worker) ou de um cache em arquivos apoiado no opcache (php-fpm).
 - **Falhas explícitas:** uma expressão que não pode ser traduzida lança uma `UntranslatableExpression` com seu arquivo e sua linha, na primeira execução da consulta ou quando o cache é aquecido. A regra do PHPStan e o comando `eyrie:lint` do bundle Symfony a relatam antes que o código seja executado. Nada é avaliado silenciosamente em memória.
 - **Semântica do PHP preservada:** `$u->nickname !== 'ada'` também corresponde aos nicknames `NULL`, como no PHP.
@@ -56,6 +57,7 @@ No PHP 8.5 e posteriores, o operador pipe também funciona dentro das consultas:
 
 - PHP 8.4.28 ou superior no ramo 8.4, 8.5.13 ou superior no ramo 8.5, ou PHP 8.6
 - PostgreSQL com a extensão `pdo_pgsql`, [MySQL][mysql] 8.4 ou MariaDB 10.11 com `pdo_mysql`, ou [SQLite][sqlite] 3.40 com `pdo_sqlite`
+- Para os documentos: MongoDB 8.0 com a extensão `mongodb`
 - A extensão `mbstring`
 - Opcional: Symfony 8.2, Laravel 13 ou Ostrel 1.0
 
@@ -103,6 +105,7 @@ O Eyrie é distribuído sob a [Mozilla Public License 2.0][license] (MPL-2.0).
 [ostrel]: https://github.com/Ostrel-php/ostrel
 [frankenphp]: https://frankenphp.dev/
 [site]: https://ostrel-php.github.io/Eyrie/
+[documents]: https://ostrel-php.github.io/Eyrie/pt-br/guides/documents/
 [getting-started]: https://ostrel-php.github.io/Eyrie/pt-br/getting-started/
 [mysql]: https://ostrel-php.github.io/Eyrie/pt-br/guides/mysql/
 [sqlite]: https://ostrel-php.github.io/Eyrie/pt-br/guides/sqlite/
