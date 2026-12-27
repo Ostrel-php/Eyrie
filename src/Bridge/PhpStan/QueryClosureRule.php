@@ -15,6 +15,8 @@ use Eyrie\Closure\Warmer;
 use Eyrie\Database;
 use Eyrie\Groups;
 use Eyrie\Query;
+use Eyrie\Sql\Postgres;
+use Eyrie\Sql\SqlLanguage;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PHPStan\Analyser\Scope;
@@ -50,7 +52,7 @@ final class QueryClosureRule implements Rule
         }
         $file = $scope->getTraitReflection()?->getFileName() ?? $scope->getFile();
         if ($file !== $this->file) {
-            $this->closures = iterator_to_array(new Warmer(new LambdaCompiler(null))->translate($file));
+            $this->closures = iterator_to_array(new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null))->translate($file));
             $this->file = $file;
         }
         $errors = [];

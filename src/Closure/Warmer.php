@@ -41,6 +41,7 @@ final readonly class Warmer
         'include' => 'include', 'link' => 'include', 'unlink' => 'include', 'upsert' => 'include', 'insertMissing' => 'include', 'update' => 'update', 'groupBy' => 'select',
     ];
 
+    /** @param LambdaCompiler<covariant array<string, mixed>> $compiler */
     public function __construct(private LambdaCompiler $compiler)
     {
     }

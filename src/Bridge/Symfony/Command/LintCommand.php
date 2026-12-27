@@ -12,6 +12,8 @@ namespace Eyrie\Bridge\Symfony\Command;
 
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
+use Eyrie\Sql\Postgres;
+use Eyrie\Sql\SqlLanguage;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -32,7 +34,7 @@ final class LintCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $result = new Warmer(new LambdaCompiler(null))->warm(array_filter($this->paths, file_exists(...)));
+        $result = new Warmer(new LambdaCompiler(new SqlLanguage(new Postgres()), null))->warm(array_filter($this->paths, file_exists(...)));
         if ([] !== $result['errors']) {
             $io->error(\sprintf('%d query closure(s) cannot be translated to SQL', \count($result['errors'])));
             $io->listing($result['errors']);

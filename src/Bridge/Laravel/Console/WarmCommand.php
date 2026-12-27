@@ -15,6 +15,7 @@ use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
 use Eyrie\Database;
 use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Sql\SqlLanguage;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 
@@ -35,7 +36,7 @@ final class WarmCommand extends Command
         if (!\is_array($paths) || !\is_string($cachePath)) {
             throw new InvalidArgumentException('The configuration eyrie.paths must be an array and eyrie.cache_path a string');
         }
-        $result = new Warmer(new LambdaCompiler($cachePath, (bool) $config->get('app.debug'), Database::dialect(EyrieServiceProvider::driver($config))))
+        $result = new Warmer(new LambdaCompiler(new SqlLanguage(Database::dialect(EyrieServiceProvider::driver($config))), $cachePath, (bool) $config->get('app.debug')))
             ->warm(array_values(array_filter($paths, static fn (mixed $path) => \is_string($path) && file_exists($path))));
 
         foreach ($result['errors'] as $error) {

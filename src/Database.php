@@ -31,6 +31,7 @@ use Eyrie\Sql\Mysql;
 use Eyrie\Sql\Postgres;
 use Eyrie\Sql\Renderer;
 use Eyrie\Sql\Sqlite;
+use Eyrie\Sql\SqlLanguage;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -38,9 +39,9 @@ use Eyrie\Sql\SqlTranslator;
  *
  * @phpstan-import-type ManyToManyRelation from Metadata
  * @phpstan-import-type Parts from SqlTranslator
- * @phpstan-import-type Artifact from LambdaCompiler
+ * @phpstan-import-type Compiled from SqlLanguage
  * @phpstan-import-type Purpose from LambdaCompiler
- * @phpstan-import-type Results from LambdaCompiler as GroupResults
+ * @phpstan-import-type Results from Dialect as GroupResults
  */
 final class Database
 {
@@ -56,7 +57,11 @@ final class Database
     private readonly ConnectionState $state;
     /** @var list<Filter> */
     private array $filters = [];
-    /** @internal its statistics may be read, as the profiler does: the class changes for the document mapper (ADR 0025) */
+    /**
+     * @internal its statistics may be read, as the profiler does
+     *
+     * @var LambdaCompiler<Compiled>
+     */
     public readonly LambdaCompiler $compiler;
     /** @internal */
     public readonly Dialect $dialect;
@@ -106,7 +111,9 @@ final class Database
             $this->state->pdo = $pdo;
             $this->dialect->connect($pdo, opened: false);
         }
-        $this->compiler = new LambdaCompiler($cacheDir, $autoReload, $this->dialect);
+        /** @var LambdaCompiler<Compiled> $compiler PHPStan forgets the literals of the shape */
+        $compiler = new LambdaCompiler(new SqlLanguage($this->dialect), $cacheDir, $autoReload);
+        $this->compiler = $compiler;
         $this->renderer = new Renderer($this->dialect, $this->tenantValue(...), $this->filterConditions(...));
         $this->persister = new Persister($this);
     }
@@ -318,9 +325,9 @@ final class Database
     {
         $conditions = [];
         foreach ($this->conditions($class) as $condition) {
-            [$artifact, $values] = $this->compile($condition, 'filter', $class, alias: $alias);
+            [$artifact, $values, $hasQueries] = $this->compile($condition, 'filter', $class, alias: $alias);
             // the list of another query is a subquery too: see Dialect::exists()
-            $isPlain = [] === $artifact['joins'] && [] === ($artifact['entities'] ?? []) && !$artifact['queries'];
+            $isPlain = [] === $artifact['joins'] && [] === ($artifact['entities'] ?? []) && !$hasQueries;
             $conditions[] = $isPlain ? [$artifact['parts'], $values] : $this->ownCondition($condition, $class, $alias);
         }
 
@@ -363,17 +370,18 @@ final class Database
      * @param GroupResults|null $results
      * @param array<mixed>      $siblings
      *
-     * @return array{0: Artifact, 1: list<mixed>}
+     * @return array{Compiled, list<mixed>, bool} translation, captured values, whether some are queries
      *
      * @internal
      */
     public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null, array $siblings = [], string $alias = 't0'): array
     {
         $compiled = $this->compiler->compile($closure, $purpose, $class, $results, $siblings, $alias);
-        if ($compiled[0]['queries']) {
-            array_walk_recursive($compiled[1], function (mixed $value) use ($compiled): void {
+        if ($compiled[2]) {
+            $entities = $compiled[0]['inner'] ?? [];
+            array_walk_recursive($compiled[1], function (mixed $value) use ($entities): void {
                 if ($value instanceof self && $value !== $this) {
-                    $this->checkInner($value, $compiled[0]['inner'] ?? []);
+                    $this->checkInner($value, $entities);
                 }
             });
         }

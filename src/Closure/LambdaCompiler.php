@@ -13,55 +13,48 @@ namespace Eyrie\Closure;
 use Eyrie\Database;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\RuntimeException;
-use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\ArrayLiteral;
-use Eyrie\Expression\Call;
-use Eyrie\Expression\Lambda;
-use Eyrie\Expression\Member;
-use Eyrie\Mapping\Metadata;
 use Eyrie\Query;
-use Eyrie\Sql\Dialect;
-use Eyrie\Sql\Postgres;
-use Eyrie\Sql\SqlTranslator;
 
 /**
- * Closure -> compiled SQL, with two cache levels:
+ * Closure -> its translation to the language of a database, with two cache levels:
  *  - memory: lives as long as the process (one request on FPM, the whole worker life in FrankenPHP worker mode).
  *    Bounded by the number of lambdas in the source code, so no leak in worker mode.
  *  - PHP files: shared between processes and kept in shared memory by opcache (FPM, FrankenPHP classic mode).
  *
  * The key is the location of the lambda in the source code: nothing is parsed on the hot path.
  *
- * @phpstan-import-type Parts from SqlTranslator
- * @phpstan-import-type Plan from SqlTranslator
+ * @template C of array<string, mixed> see Language
  *
- * @phpstan-type Results array<int|string, array{sql: string, type: ?string}>
+ * @phpstan-import-type Results from Language
+ *
  * @phpstan-type Purpose 'where'|'filter'|'order'|'select'|'include'|'update'|'group'
- * @phpstan-type Compiled array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, inner?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>}
- * @phpstan-type Artifact array{parts: Parts, plan?: Plan, joins: list<string>, entities?: list<class-string>, inner?: list<class-string>, joined?: array<string, class-string>, paths?: list<list<string>>, filters?: array<int, array{parts: Parts, joins: list<string>, joined: array<string, class-string>, required: list<string>}>, required?: list<string>, nullable?: bool, chain?: int<2, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
+ * @phpstan-type Artifact array{compiled: C|null, chain: int<0, max>, mtime: int|false, bind: bool, queries: bool, extract: \Closure(array<string, mixed>): list<mixed>}
  *
  * @internal
  */
 final class LambdaCompiler
 {
     /** Version of the compiled artifacts: change it when their content changes, so that older caches are not read. */
-    private const int FORMAT = 25;
+    private const int FORMAT = 26;
 
     /** @var array<string, Artifact> */
     private array $memory = [];
-    /** One cache directory can serve several databases. */
-    private readonly string $suffix;
     /** @var array{memory: int, file: int, compiled: int} */
     public array $stats = ['memory' => 0, 'file' => 0, 'compiled' => 0];
 
+    /** One cache directory can serve several databases. */
+    private readonly string $suffix;
+
+    /** @param Language<C> $language */
     public function __construct(
+        private readonly Language $language,
         /** null: nothing is written, to check the closures without running them */
         private readonly ?string $cacheDir,
         /** In development: compiles again when the source file changed. Disable in production (clear the cache on deployment). */
         private readonly bool $autoReload = true,
-        private readonly Dialect $dialect = new Postgres(),
     ) {
-        $this->suffix = '|'.$dialect->driver();
+        $this->suffix = '|'.$language->name();
     }
 
     /**
@@ -71,7 +64,7 @@ final class LambdaCompiler
      * @param array<mixed> $siblings what the query received for the same purpose, in order: it tells apart the closures of one line
      * @param string       $alias    the alias of the entity: the one of a join or a subquery for the condition of a filter
      *
-     * @return array{0: Artifact, 1: list<mixed>} compiled artifact, captured values
+     * @return array{0: C, 1: list<mixed>, 2: bool} translation, captured values, whether some are queries
      */
     public function compile(\Closure $closure, string $purpose, string $class, ?array $results = null, array $siblings = [], string $alias = 't0'): array
     {
@@ -80,7 +73,7 @@ final class LambdaCompiler
         $used = $r->getClosureUsedVariables();
         $source = LambdaSource::of($r);
         $artifact = $this->artifact($source, $purpose, $class, $results, $alias);
-        if (isset($artifact['chain'])) {
+        if (0 < $artifact['chain']) {
             $artifact = $this->artifact($source->at(self::rank($closure, $source, $siblings, $artifact['chain'])), $purpose, $class, $results, $alias);
         }
 
@@ -99,23 +92,7 @@ final class LambdaCompiler
             });
         }
 
-        return [$artifact, $values];
-    }
-
-    /**
-     * The PHP type of an aggregated value: null when it stays as the database returns it.
-     *
-     * @param array{plan?: Plan, ...} $artifact
-     */
-    public static function valueType(array $artifact): ?string
-    {
-        $value = $artifact['plan']['args'][0] ?? null;
-
-        return match ($value[0] ?? null) {
-            'c' => $value[2],
-            'o' => throw new UntranslatableExpression('A value object of several columns cannot be aggregated: use one of its properties'),
-            default => null,
-        };
+        return [$artifact['compiled'] ?? throw new LogicException('A closure is translated once found'), $values, $artifact['queries']];
     }
 
     /**
@@ -145,17 +122,17 @@ final class LambdaCompiler
     {
         $results = null;
         if (null !== $grouping) {
-            $grouped = SqlTranslator::grouped(
-                $this->artifact($grouping[1], 'group', $class)['plan'] ?? throw new LogicException('A projection has a plan'),
-                $this->artifact($grouping[0], 'select', $class)['plan'] ?? throw new LogicException('A projection has a plan'),
-            );
-            $results = 'group' === $purpose ? null : SqlTranslator::results($grouped);
+            $result = $this->artifact($grouping[1], 'group', $class)['compiled'];
+            $key = $this->artifact($grouping[0], 'select', $class)['compiled'];
+            if (null === $key || null === $result) {
+                return; // several closures that only the query tells apart
+            }
+            $results = 'group' === $purpose ? null : $this->language::results($key, $result);
         }
-        $artifact = $this->artifact($source, $purpose, $class, $results);
-        if ($single) {
-            self::valueType($artifact);
+        ['compiled' => $compiled, 'chain' => $chain] = $this->artifact($source, $purpose, $class, $results);
+        if ($single && null !== $compiled) {
+            $this->language::valueType($compiled);
         }
-        $chain = $artifact['chain'] ?? 0;
         for ($rank = 0; $rank < $chain; ++$rank) {
             $this->artifact($source->at($rank), $purpose, $class, $results);
         }
@@ -190,7 +167,9 @@ final class LambdaCompiler
     private function load(string $key, LambdaSource $source, string $purpose, string $class, ?array $results, string $alias): array
     {
         if (null === $this->cacheDir) {
-            return $this->translate($source, $purpose, $class, $results, $alias)['sql'] + ['mtime' => false, 'bind' => false, 'queries' => false, 'extract' => static fn (): array => []];
+            ['compiled' => $compiled, 'chain' => $chain] = $this->translate($source, $purpose, $class, $results, $alias);
+
+            return ['compiled' => $compiled, 'chain' => $chain, 'mtime' => false, 'bind' => false, 'queries' => false, 'extract' => static fn (): array => []];
         }
         $path = $this->cacheDir.'/'.hash('xxh128', $key).'.php';
         // false for a closure without a file, such as one of eval() in tinker, which translate() then refuses
@@ -219,7 +198,7 @@ final class LambdaCompiler
      * @param class-string $class
      * @param Results|null $results
      *
-     * @return array{lambda: ParsedLambda, sql: Compiled}
+     * @return array{lambda: ParsedLambda, compiled: C|null, chain: int<0, max>}
      */
     private function translate(LambdaSource $source, string $purpose, string $class, ?array $results, string $alias): array
     {
@@ -227,84 +206,23 @@ final class LambdaCompiler
         try {
             $lambda = new LambdaParser()->parse($source, 'filter' === $purpose ? 'where' : $purpose);
         } catch (AmbiguousLambda $e) {
-            return ['lambda' => new ParsedLambda(new ArrayLiteral([]), [], false), 'sql' => ['parts' => [], 'joins' => [], 'chain' => $e->count]];
+            return ['lambda' => new ParsedLambda(new ArrayLiteral([]), [], false), 'compiled' => null, 'chain' => $e->count];
         }
-        if ('include' === $purpose) {
-            // the relations are resolved by Query, which also loads them
-            $paths = $filters = $reached = $inner = [];
-            foreach ($lambda->body instanceof ArrayLiteral ? array_values($lambda->body->items) : [] as $i => $item) {
-                [$member, $filter] = $item instanceof Call ? $item->args : [$item, null];
-                $path = $member instanceof Member ? $member->path : throw new LogicException('include() is parsed into members');
-                $paths[] = $path;
-                self::checkCollection($class, $path);
-                if ($filter instanceof Lambda) {
-                    $translator = $this->dialect->translator(Metadata::for(self::collection($class, $path)));
-                    $filters[$i] = ['parts' => $translator->predicate($filter->body), 'joins' => $translator->joins(), 'joined' => $translator->joined(), 'required' => $translator->required()];
-                    $reached = [...$reached, ...$translator->reached()];
-                    $inner = [...$inner, ...$translator->inner()];
-                }
-            }
 
-            return ['lambda' => $lambda, 'sql' => ['parts' => [], 'joins' => [], 'paths' => $paths, 'filters' => $filters, 'entities' => array_values(array_unique($reached)), 'inner' => array_values(array_unique($inner))]];
-        }
-        $translator = $this->dialect->translator($results ?? Metadata::for($class), $alias, 'filter' !== $purpose);
-        $sql = match ($purpose) {
-            'select' => $translator->select($lambda->body),
-            'group' => $translator->select($lambda->body),
-            'update' => ['parts' => $translator->assignments($lambda->body)],
-            'where', 'filter' => ['parts' => $translator->predicate($lambda->body)],
-            default => ['parts' => $translator->expression($lambda->body), 'nullable' => $translator->nullable($lambda->body)],
-        };
-
-        return ['lambda' => $lambda, 'sql' => $sql + ['joins' => $translator->joins(), 'entities' => $translator->reached(), 'inner' => $translator->inner(), 'joined' => $translator->joined(), 'required' => $translator->required()]];
+        return ['lambda' => $lambda, 'compiled' => $this->language->translate($lambda, $purpose, $class, $results, $alias), 'chain' => 0];
     }
 
-    /**
-     * Reports a wrong order or key of an included collection, before it runs.
-     *
-     * @param class-string $class
-     * @param list<string> $path
-     */
-    private static function checkCollection(string $class, array $path): void
-    {
-        foreach ($path as $property) {
-            $meta = Metadata::for($class);
-            if (!isset($meta->relations[$property])) {
-                return; // reported by the query, or the key of an upsert()
-            }
-            $meta->checkCollection($property);
-            $class = $meta->relation($property)['target'];
-        }
-    }
-
-    /**
-     * The entity of a collection, from a path of relations.
-     *
-     * @param class-string $class
-     * @param list<string> $path
-     *
-     * @return class-string
-     */
-    private static function collection(string $class, array $path): string
-    {
-        $kind = '';
-        foreach ($path as $property) {
-            ['target' => $class, 'kind' => $kind] = Metadata::for($class)->relation($property);
-        }
-
-        return \in_array($kind, ['one-to-many', 'many-to-many'], true) ? $class : throw new UntranslatableExpression('array_filter() in include() filters a collection: '.implode('->', $path).' is a single entity');
-    }
-
-    /** @param array{lambda: ParsedLambda, sql: Compiled} $compiled */
+    /** @param array{lambda: ParsedLambda, compiled: C|null, chain: int<0, max>} $compiled */
     private function write(string $cacheDir, string $path, array $compiled, int|false $mtime, LambdaSource $source): void
     {
         $lambda = $compiled['lambda'];
         $code = \sprintf(
-            "<?php\n// %s:%d\nreturn %s + [\n    'mtime' => %s,\n    'bind' => %s,\n    'queries' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
+            "<?php\n// %s:%d\nreturn [\n    'compiled' => %s,\n    'chain' => %d,\n    'mtime' => %s,\n    'bind' => %s,\n    'queries' => %s,\n    'extract' => function (array \$__v): array {\n        return [%s];\n    },\n];\n",
             // a comment: the name of a closure rebuilt by laravel/serializable-closure holds its code, new lines included
             preg_replace('/[\r\n]+|\?>/', ' ', $source->file),
             $source->startLine,
-            var_export($compiled['sql'], true),
+            var_export($compiled['compiled'], true),
+            $compiled['chain'],
             var_export($mtime, true),
             var_export($lambda->needsBind, true),
             var_export($lambda->hasQueries, true),

@@ -20,6 +20,7 @@ use Eyrie\Mapping\Converter;
 use Eyrie\Mapping\Metadata;
 use Eyrie\Sql\Mysql;
 use Eyrie\Sql\Renderer;
+use Eyrie\Sql\SqlLanguage;
 use Eyrie\Sql\SqlTranslator;
 
 /**
@@ -640,7 +641,11 @@ final class Query implements \IteratorAggregate
         }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     *
+     * @return LambdaCompiler<covariant array<string, mixed>>
+     */
     public function compiler(): LambdaCompiler
     {
         return $this->db->compiler;
@@ -1396,7 +1401,7 @@ final class Query implements \IteratorAggregate
             $select = '';
             [$artifact, $slots] = $this->db->compile($selector, 'select', $this->class);
             $this->reach($artifact);
-            $type = LambdaCompiler::valueType($artifact);
+            $type = SqlLanguage::valueType($artifact);
             if ('scalar' !== ($artifact['plan']['shape'] ?? null) || [] === $artifact['parts']) {
                 throw new LogicException('An aggregate needs a single value, such as fn(Order $o) => $o->amount');
             }

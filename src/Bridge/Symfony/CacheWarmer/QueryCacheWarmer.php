@@ -13,6 +13,7 @@ namespace Eyrie\Bridge\Symfony\CacheWarmer;
 use Eyrie\Closure\LambdaCompiler;
 use Eyrie\Closure\Warmer;
 use Eyrie\Database;
+use Eyrie\Sql\SqlLanguage;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
 
 /**
@@ -39,7 +40,7 @@ final readonly class QueryCacheWarmer implements CacheWarmerInterface
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
     {
         // $cacheDir may be a temporary directory renamed afterwards: the compiled files do not depend on it
-        $warmer = new Warmer(new LambdaCompiler($cacheDir.'/eyrie', $this->debug, ($this->database)()->dialect));
+        $warmer = new Warmer(new LambdaCompiler(new SqlLanguage(($this->database)()->dialect), $cacheDir.'/eyrie', $this->debug));
         $warmer->warm(array_filter($this->paths, file_exists(...)));
 
         return [];
