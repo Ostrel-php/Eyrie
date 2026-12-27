@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog][keep-a-changelog], and Eyrie follows [
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
 ### Added
 
 - **Experimental:** `DocumentStore`, a document mapper for MongoDB 8.0 and later, in `Eyrie\Document`: the classes are described with `#[Document]`, `#[ListOf]` and `#[StoredAs]`, and queried with the same closures as the entities (ADR 0025). See [Documents of MongoDB](https://github.com/Ostrel-php/Eyrie/blob/main/docs/guides/documents.md).
@@ -336,7 +338,8 @@ First version.
 - **Ostrel:** `QueryPaginator` and `QueryFilter` for the lists of an Ostrel API (ADR 0013).
 - PHP 8.4, 8.5 and 8.6 on php-fpm, FrankenPHP and FrankenPHP worker mode (ADR 0002, ADR 0005).
 
-[Unreleased]: https://github.com/Ostrel-php/Eyrie/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Ostrel-php/Eyrie/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Ostrel-php/Eyrie/releases/tag/v1.0.0
