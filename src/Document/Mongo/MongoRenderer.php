@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Eyrie\Document\Mongo;
 
+use Eyrie\Document\Mapping\FieldType;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Expression\Duration;
@@ -89,6 +90,7 @@ final class MongoRenderer
             'expression' => ['$expr' => self::render($a, $values)],
             // values
             'value' => self::value(self::captured($a, $values), \is_string($b) ? $b : null),
+            'write' => self::write(self::captured($a, $values), \is_array($b) ? FieldType::import($b) : throw new LogicException('A mark has a type here'), self::text($c)),
             'list' => self::list($a, $values),
             'zone' => self::zone(null === $a ? null : self::captured($a, $values)),
             'shift' => self::shift(self::render($a, $values), self::captured($b, $values), self::zone(null === $c ? null : self::captured($c, $values))),
@@ -223,6 +225,16 @@ final class MongoRenderer
         }
 
         return $isNegated ? ['$not' => $operators] : $operators;
+    }
+
+    /** The value that update() gives to a property. */
+    private static function write(mixed $value, FieldType $type, string $name): mixed
+    {
+        try {
+            return DocumentHydrator::write($value, $type);
+        } catch (InvalidArgumentException $e) {
+            throw new InvalidArgumentException("$name: {$e->getMessage()}", previous: $e);
+        }
     }
 
     private static function value(mixed $value, ?string $hint): mixed

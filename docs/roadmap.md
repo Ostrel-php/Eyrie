@@ -270,7 +270,7 @@ A document mapper (ODM) for MongoDB, experimental, see [ADR 0025](adr/0025-docum
 
 - [x] The compiler of the closures, independent of SQL
 - [x] Mapping, connection and conditions
-- [ ] Writes, transactions, and lists changed on the server
+- [x] Writes, transactions, and lists changed on the server
 - [ ] References with `include()`
 - [ ] Projections, groups and the elements of the lists
 - [ ] Tenants, soft delete, filters and `fromPipeline()`

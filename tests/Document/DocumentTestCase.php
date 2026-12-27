@@ -12,6 +12,7 @@ namespace Eyrie\Tests\Document;
 
 use Eyrie\Document\DocumentStore;
 use Eyrie\QueryLogger;
+use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Command;
 use MongoDB\Driver\Manager;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -47,5 +48,16 @@ abstract class DocumentTestCase extends TestCase
     protected static function emptyDatabase(): void
     {
         new Manager(self::url())->executeCommand(self::DATABASE, new Command(['dropDatabase' => 1]));
+    }
+
+    /** Faster than a new database, and keeps the indexes. */
+    protected static function emptyCollections(string ...$collections): void
+    {
+        $manager = new Manager(self::url());
+        foreach ($collections as $collection) {
+            $bulk = new BulkWrite();
+            $bulk->delete([]);
+            $manager->executeBulkWrite(self::DATABASE.'.'.$collection, $bulk);
+        }
     }
 }

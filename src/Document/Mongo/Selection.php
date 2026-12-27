@@ -40,8 +40,8 @@ final class Selection
     }
 
     /**
-     * @param 'where'|'order'|'select' $purpose
-     * @param array<mixed>             $siblings
+     * @param 'where'|'order'|'select'|'update' $purpose
+     * @param array<mixed>                      $siblings
      *
      * @return array{Compiled, list<mixed>} translation, captured values
      */
@@ -58,13 +58,11 @@ final class Selection
     }
 
     /**
-     * The stages that choose the documents.
+     * The condition that chooses the documents, empty for all of them.
      *
-     * @param bool $sorted false to leave out an order that does not change the result
-     *
-     * @return list<array<string, mixed>>
+     * @return array<mixed>
      */
-    public function stages(bool $sorted = true): array
+    private function match(): array
     {
         $conditions = [];
         foreach ($this->wheres as $where) {
@@ -76,11 +74,51 @@ final class Selection
                 $conditions[] = $condition;
             }
         }
-        $stages = match (\count($conditions)) {
+
+        return match (\count($conditions)) {
             0 => [],
-            1 => [['$match' => $conditions[0]]],
-            default => [['$match' => ['$and' => $conditions]]],
+            1 => $conditions[0],
+            default => ['$and' => $conditions],
         };
+    }
+
+    /**
+     * The condition of a write, which changes every document that it chooses.
+     *
+     * @return array<mixed>
+     */
+    private function target(string $method): array
+    {
+        if (null !== $this->limit || 0 !== $this->offset) {
+            throw new LogicException("$method() changes every matching document: MongoDB cannot limit it, choose them with where()");
+        }
+
+        return $this->match();
+    }
+
+    public function update(\Closure $values): int
+    {
+        [$compiled, $captured] = $this->compile($values, 'update');
+
+        return $this->store->connection->update(DocumentMetadata::for($this->class)->collection, [['q' => $this->target('update'), 'u' => [['$set' => MongoRenderer::render($compiled['set'] ?? null, $captured)]], 'multi' => true]])->getMatchedCount();
+    }
+
+    public function delete(): int
+    {
+        return $this->store->connection->delete(DocumentMetadata::for($this->class)->collection, $this->target('delete'), false);
+    }
+
+    /**
+     * The stages that choose the documents.
+     *
+     * @param bool $sorted false to leave out an order that does not change the result
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function stages(bool $sorted = true): array
+    {
+        $condition = $this->match();
+        $stages = [] === $condition ? [] : [['$match' => $condition]];
         if ($sorted || null !== $this->limit || 0 !== $this->offset) {
             array_push($stages, ...$this->sort());
         }

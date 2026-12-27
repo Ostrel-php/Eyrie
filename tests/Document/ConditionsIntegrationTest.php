@@ -174,6 +174,12 @@ final class ConditionsIntegrationTest extends DocumentTestCase
         yield 'all values of PHP' => [static fn (Order $o) => array_all($words, static fn (string $w) => !str_contains($o->number, $w))];
         yield 'number of elements' => [static fn (Order $o) => \count($o->lines) > 2];
         yield 'no element' => [static fn (Order $o) => 0 === \count($o->tags)];
+        yield 'number of chosen elements' => [static fn (Order $o) => 2 === \count(array_filter($o->lines, static fn (Line $l) => $l->quantity > 3))];
+        yield 'any of the chosen elements' => [static fn (Order $o) => array_any(array_filter($o->lines, static fn (Line $l) => $l->quantity > 3), static fn (Line $l) => 'A' === $l->sku)];
+        yield 'sum of the elements' => [static fn (Order $o) => array_sum(array_map(static fn (Line $l) => $l->price * $l->quantity, $o->lines)) > 20];
+        yield 'sum of a property' => [static fn (Order $o) => array_sum(array_column($o->lines, 'quantity')) === $o->total];
+        yield 'sum of the chosen elements' => [static fn (Order $o) => array_sum(array_map(static fn (Line $l) => $l->quantity, array_filter($o->lines, static fn (Line $l) => $l->sku !== $ada && $l->quantity < $o->total))) > 5];
+        yield 'nested sum' => [static fn (Order $o) => array_sum(array_map(static fn (Line $l) => array_sum($l->marks), $o->lines)) > 14];
         yield 'two fields' => [static fn (Order $o) => null !== $o->discount && $o->total > $o->discount];
         yield 'two fields that can be null' => [static fn (Order $o) => $o->note === $o->shipping->zip];
         yield 'computed' => [static fn (Order $o) => $o->total * 2 - 1 > 10];

@@ -23,6 +23,7 @@ use Eyrie\Exception\MappingException;
 use Eyrie\Mapping\Column;
 use Eyrie\Mapping\Entity;
 use Eyrie\Mapping\Generated;
+use Eyrie\Mapping\Index;
 use Eyrie\Mapping\PrimaryKey;
 use Eyrie\Mapping\ReferencedBy;
 use Eyrie\Mapping\SoftDelete;
@@ -30,6 +31,7 @@ use Eyrie\Mapping\Tenant;
 use Eyrie\Mapping\ValueObject;
 use Eyrie\Mapping\Version;
 use Eyrie\Tests\Document\Fixtures\Address;
+use Eyrie\Tests\Document\Fixtures\Article;
 use Eyrie\Tests\Document\Fixtures\Customer;
 use Eyrie\Tests\Document\Fixtures\Line;
 use Eyrie\Tests\Document\Fixtures\Order;
@@ -51,6 +53,15 @@ final class DocumentMetadataTest extends DocumentTestCase
         self::assertSame([FieldType::LIST, Line::class], [$meta->fields['lines']->type->kind, $meta->fields['lines']->type->element?->class]);
         self::assertSame(FieldType::REFERENCE, $meta->fields['customer']->type->kind);
         self::assertSame('not_an_order', DocumentMetadata::for(NotAnOrder::class)->collection);
+    }
+
+    public function testReadsTheIndexes(): void
+    {
+        self::assertSame([
+            ['properties' => ['author', 'title'], 'fields' => ['author', 'title'], 'unique' => false],
+            ['properties' => ['lines.sku'], 'fields' => ['lines.sku'], 'unique' => false],
+            ['properties' => ['title'], 'fields' => ['title'], 'unique' => true],
+        ], DocumentMetadata::for(Article::class)->indexes);
     }
 
     /** @param class-string $class */
@@ -133,6 +144,18 @@ final class DocumentMetadataTest extends DocumentTestCase
             public int $id;
             /** @var list<User> */ #[ReferencedBy(User::class, 'id')] public array $a;
         })::class, 'is not a document'];
+        yield 'index in SQL' => [(new #[Document] #[Index('id', where: 'id > 5')] class {
+            public int $id;
+        })::class, 'the options of an index are written in SQL'];
+        yield 'index of nothing' => [(new #[Document] #[Index] class {
+            public int $id;
+        })::class, 'an index on a document gives its properties'];
+        yield 'index of an unknown property' => [(new #[Document] #[Index('name')] class {
+            public int $id;
+        })::class, '$name is not a stored property'];
+        yield 'index of a part of a value' => [(new #[Document] #[Index('id.name')] class {
+            public int $id;
+        })::class, '$id is not an embedded object'];
         yield 'single document' => [(new #[Document] class {
             public int $id;
             #[ReferencedBy(Order::class, 'customer')] public Order $a;

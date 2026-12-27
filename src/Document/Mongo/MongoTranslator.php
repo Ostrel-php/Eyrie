@@ -12,6 +12,7 @@ namespace Eyrie\Document\Mongo;
 
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mapping\FieldType;
+use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression as E;
@@ -33,6 +34,7 @@ final class MongoTranslator
     private const array COMPARISONS = [
         Op::Eq->name => '$eq', Op::Neq->name => '$ne', Op::Lt->name => '$lt', Op::Lte->name => '$lte', Op::Gt->name => '$gt', Op::Gte->name => '$gte',
     ];
+    private const array COMPUTATIONS = [Op::Add->name => '$add', Op::Sub->name => '$subtract', Op::Mul->name => '$multiply', Op::Div->name => '$divide', Op::Mod->name => '$mod'];
     /** The comparison with its operands in the other order. */
     private const array REVERSED = ['$lt' => '$gt', '$lte' => '$gte', '$gt' => '$lt', '$gte' => '$lte'];
     private const array SEARCHES = ['startsWith', 'endsWith', 'contains'];
@@ -238,7 +240,7 @@ final class MongoTranslator
     {
         [$member, $closure] = $n->args;
         $place = $this->list($this->field($member, $frame));
-        $condition = $this->inside($place, $closure, fn (E\Node $body, int $inner) => $this->element($body, $inner, 'all' === $n->function));
+        $condition = $this->inside($place->type->element, $closure, fn (E\Node $body, int $inner) => $this->element($body, $inner, 'all' === $n->function));
 
         return 'any' === $n->function ? self::mark('elements', $place->path, $condition) : self::mark('not', self::mark('elements', $place->path, $condition));
     }
@@ -252,11 +254,11 @@ final class MongoTranslator
      *
      * @return T
      */
-    private function inside(Place $list, E\Node $closure, \Closure $translate): mixed
+    private function inside(?FieldType $element, E\Node $closure, \Closure $translate): mixed
     {
         $frame = \count($this->variables);
         $around = $this->variables;
-        $this->variables[] = new Variable(null, $list->type->element, $frame, 'v'.$frame);
+        $this->variables[] = new Variable(null, $element, $frame, 'v'.$frame);
         try {
             return $translate($closure instanceof E\Lambda ? $closure->body : throw new LogicException('A function on a list has a closure'), $frame);
         } finally {
@@ -331,7 +333,7 @@ final class MongoTranslator
         } catch (NeedsExpression) {
             return null;
         }
-        $condition = $this->inside($place, $n->args[1], $this->necessary(...));
+        $condition = $this->inside($place->type->element, $n->args[1], $this->necessary(...));
 
         return null === $condition ? null : self::mark('elements', $place->path, $condition);
     }
@@ -406,6 +408,7 @@ final class MongoTranslator
             $n instanceof E\Call => $this->call($n),
             $n instanceof E\Subquery => throw new UntranslatableExpression('MongoDB cannot run a query for each document: query the other documents first, then use in_array() with their list'),
             $n instanceof E\DatabaseFunction => throw new UntranslatableExpression("{$n->callable}() is a function of an SQL database"),
+            $n instanceof E\ListLiteral => $this->written($n, $this->type($n) ?? throw new UntranslatableExpression('A new list starts from a list of the document: [...$a->tags, $tag]'), 'The list'),
             $n instanceof E\NewObject => throw new UntranslatableExpression('new is only translated as the result of select() or groupBy(), or as a new value in update()'),
             default => throw new UntranslatableExpression('Node not supported here: '.$n::class),
         };
@@ -436,11 +439,7 @@ final class MongoTranslator
             Op::Lte => $ordered('$lte', $n->left, $left),
             Op::Gt => $ordered('$gt', $n->right, $right),
             Op::Gte => $ordered('$gte', $n->right, $right),
-            Op::Add => ['$add' => [$left, $right]],
-            Op::Sub => ['$subtract' => [$left, $right]],
-            Op::Mul => ['$multiply' => [$left, $right]],
-            Op::Div => ['$divide' => [$left, $right]],
-            Op::Mod => ['$mod' => [$left, $right]],
+            Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Mod => [self::COMPUTATIONS[$n->op->name] => [$left, $right]],
             Op::Concat => ['$concat' => [$left, $right]],
             Op::Coalesce => ['$ifNull' => [$left, $right]],
         };
@@ -486,7 +485,9 @@ final class MongoTranslator
 
         return match ($n->function) {
             'any', 'all' => $this->mapped($n),
-            'count' => ['$size' => $this->list($this->member($args[0]))->expression()],
+            'count' => ['$size' => $this->items($args[0])[0]],
+            'filter' => $this->items($n)[0],
+            'sum' => ['$sum' => $this->map($n, $this->number(...))],
             'in' => ['$in' => [
                 $this->expression($args[0]),
                 $args[1] instanceof E\Captured ? ['$literal' => self::mark('list', $args[1]->slot)] : $this->list($this->member($args[1]))->expression(),
@@ -537,13 +538,166 @@ final class MongoTranslator
     /** @return array<string, mixed> */
     private function mapped(E\Call $n): array
     {
-        $place = $this->list($this->member($n->args[0]));
+        return ['any' === $n->function ? '$anyElementTrue' : '$allElementsTrue' => [$this->map($n, $this->expression(...))]];
+    }
 
-        return ['any' === $n->function ? '$anyElementTrue' : '$allElementsTrue' => [['$map' => [
-            'input' => $place->expression(),
-            'as' => 'v'.\count($this->variables),
-            'in' => $this->inside($place, $n->args[1], fn (E\Node $body) => $this->expression($body)),
-        ]]]];
+    /**
+     * What the closure of a function gives for each element of a list.
+     *
+     * @param \Closure(E\Node): mixed $translate
+     *
+     * @return array<string, mixed>
+     */
+    private function map(E\Call $n, \Closure $translate): array
+    {
+        [$list, $element] = $this->items($n->args[0]);
+
+        return ['$map' => ['input' => $list, 'as' => 'v'.\count($this->variables), 'in' => $this->inside($element, $n->args[1], static fn (E\Node $body) => $translate($body))]];
+    }
+
+    /**
+     * A list in an expression, with the type of its elements: a property, or what array_filter() keeps of it.
+     *
+     * @return array{mixed, ?FieldType}
+     */
+    private function items(E\Node $n): array
+    {
+        if (!$n instanceof E\Call || 'filter' !== $n->function) {
+            $place = $this->list($this->member($n));
+
+            return [$place->expression(), $place->type->element];
+        }
+        [$list, $element] = $this->items($n->args[0]);
+
+        return [['$filter' => ['input' => $list, 'as' => 'v'.\count($this->variables), 'cond' => $this->inside($element, $n->args[1], fn (E\Node $body) => $this->expression($body))]], $element];
+    }
+
+    /**
+     * The new values of update(), for the stage `$set`: it computes each one from the document before the update.
+     *
+     * @return array<string, mixed>
+     */
+    public function assignments(E\Node $n): array
+    {
+        if (!$n instanceof E\ArrayLiteral || [] === $n->items) {
+            throw new UntranslatableExpression("update() expects an array of new values by property, such as fn(User \$u) => ['age' => \$u->age + 1]");
+        }
+        $document = $this->variables[0]->document ?? throw new LogicException('update() changes documents');
+        $set = [];
+        foreach ($n->items as $property => $value) {
+            $name = "{$document->class}::\${$property}";
+            $field = $document->fields[$property] ?? throw new UntranslatableExpression("update() cannot assign $name: it is not stored in the document");
+            if ($field === $document->key) {
+                throw new UntranslatableExpression("update() cannot assign $name: the key of a document never changes");
+            }
+            $set[$field->stored] = $this->assigned($value, $field->type, $name);
+        }
+        if (null !== $document->version && !isset($n->items[$document->version])) {
+            $stored = $document->fields[$document->version]->stored;
+            $set[$stored] = ['$add' => ['$'.$stored, 1]]; // the documents loaded before this update are stale
+        }
+
+        return $set;
+    }
+
+    /** A new value for a field, which is removed when it is null. */
+    private function assigned(E\Node $n, FieldType $target, string $name): mixed
+    {
+        $value = $this->written($n, $target, $name);
+
+        return $target->nullable ? ['$ifNull' => [$value, '$$REMOVE']] : $value;
+    }
+
+    /** A value that fits its property: it is refused otherwise, here or once the captured values are known. */
+    private function written(E\Node $n, FieldType $target, string $name): mixed
+    {
+        $write = fn (E\Node $node, ?FieldType $type = null): mixed => $this->written($node, $type ?? $target, $name);
+        if ($n instanceof E\Captured) {
+            return ['$literal' => self::mark('write', $n->slot, $target->export(), $name)];
+        }
+        if ($n instanceof E\Literal) {
+            try {
+                return ['$literal' => DocumentHydrator::write($n->value, $target)];
+            } catch (InvalidArgumentException $e) {
+                throw new UntranslatableExpression("$name: {$e->getMessage()}", previous: $e);
+            }
+        }
+        if ($n instanceof E\Conditional) {
+            return $n->condition instanceof E\Captured
+                ? self::mark('choose', $n->condition->slot, $write($n->then), $write($n->else))
+                : ['$cond' => [$this->expression($n->condition), $write($n->then), $write($n->else)]];
+        }
+        if ($n instanceof E\NewObject) {
+            return $this->newObject($n, $target, $name);
+        }
+        if ($n instanceof E\ListLiteral && FieldType::LIST === $target->kind) {
+            return ['$concatArrays' => array_map(static fn (array $item): mixed => $item[0] ? $write($item[1], $target->required()) : [$write($item[1], $target->element)], $n->items)];
+        }
+        if ($n instanceof E\Binary) {
+            $isComputed = match ($n->op) {
+                Op::Add, Op::Sub, Op::Mul => $target->isNumber(),
+                Op::Div => 'float' === $target->class,
+                Op::Mod => 'int' === $target->class,
+                default => false,
+            };
+            if ($isComputed) {
+                return [self::COMPUTATIONS[$n->op->name] => [$write($n->left), $write($n->right)]];
+            }
+            if (Op::Coalesce === $n->op) {
+                return ['$ifNull' => [$write($n->left, $target->optional()), $write($n->right)]];
+            }
+            if (Op::Concat === $n->op && \in_array($target->class, ['string', 'mixed'], true)) {
+                return ['$concat' => array_map(static fn (E\Node $part): array => ['$toString' => $write($part, FieldType::value('mixed', $target->nullable))], [$n->left, $n->right])];
+            }
+        }
+        $type = $this->type($n);
+        if (null !== $type && !self::fits($type, $target)) {
+            throw new UntranslatableExpression("$name cannot be given this value: it is a ".(FieldType::VALUE === $type->kind ? $type->class : $type->kind));
+        }
+        if (null !== $type && $type->nullable && !$target->nullable && FieldType::LIST !== $type->kind) {
+            throw new UntranslatableExpression("$name cannot be null, and this value can: give another one with ??");
+        }
+
+        return $this->expression($n);
+    }
+
+    private static function fits(FieldType $type, FieldType $target): bool
+    {
+        return match (true) {
+            $target->isFree() => 'mixed' === $target->class || FieldType::LIST === $type->kind || 'array' === $type->class,
+            $target->kind !== $type->kind => false,
+            FieldType::LIST === $type->kind => $type->element == $target->element,
+            default => $type->class === $target->class || 'float' === $target->class && $type->isNumber() || $type->isDate() && $target->isDate(),
+        };
+    }
+
+    /**
+     * `new Address($o->shipping->city, $zip)`: the parameters of the constructor are the properties with the same names.
+     *
+     * @return array<string, mixed>
+     */
+    private function newObject(E\NewObject $n, FieldType $target, string $name): array
+    {
+        if (FieldType::OBJECT !== $target->kind || $n->class !== $target->class) {
+            throw new UntranslatableExpression("$name cannot be given a new {$n->class}");
+        }
+        $arguments = [];
+        foreach (new \ReflectionClass($n->class)->getConstructor()?->getParameters() ?? [] as $i => $parameter) {
+            $argument = $n->args[$i] ?? $n->args[$parameter->name] ?? null;
+            if (null !== $argument) {
+                $arguments[$parameter->name] = $argument;
+            }
+        }
+        $fields = DocumentMetadata::embedded($n->class);
+        if (\count($arguments) !== \count($n->args) || [] !== array_diff_key($fields, $arguments) || [] !== array_diff_key($arguments, $fields)) {
+            throw new UntranslatableExpression(\sprintf('update() needs new %s() with every argument, and parameters that have the names of its properties: %s', new \ReflectionClass($n->class)->getShortName(), implode(', ', array_keys($fields))));
+        }
+        $object = [];
+        foreach ($fields as $property => $field) {
+            $object[$field->stored] = $this->assigned($arguments[$property], $field->type, "{$n->class}::\${$property}");
+        }
+
+        return ['$mergeObjects' => [$object]]; // `$set` alone would keep the other fields of the object
     }
 
     /** @return array<string, mixed> */
@@ -640,32 +794,43 @@ final class MongoTranslator
         if ($n instanceof E\Conditional) {
             return self::common($this->type($n->then), $this->type($n->else));
         }
+        if ($n instanceof E\ListLiteral) {
+            $list = array_find($n->items, static fn (array $item) => $item[0] && !$item[1] instanceof E\Captured);
+
+            return null === $list ? null : $this->type($list[1])?->required();
+        }
         if ($n instanceof E\Call) {
+            $isNullable = $this->type($n->args[0])->nullable ?? true;
+
             return match ($n->function) {
                 'length', 'byteLength', 'count' => FieldType::value('int', false),
                 'any', 'all', 'in', 'startsWith', 'endsWith', 'contains' => FieldType::value('bool', false),
+                'filter' => new FieldType(FieldType::LIST, 'array', false, $this->items($n)[1]),
+                'sum' => 'int' === $this->inside($this->items($n->args[0])[1], $n->args[1], fn (E\Node $body) => $this->type($body)?->class) ? FieldType::value('int', false) : FieldType::value(Converter::NUMBER, false),
                 'days' => FieldType::value('int'),
                 'position' => FieldType::value(Converter::POSITION),
-                'sqrt' => FieldType::value('float'),
+                'sqrt' => FieldType::value('float', $isNullable),
                 'abs' => $this->type($n->args[0]),
-                'modify', 'setTimezone' => FieldType::value(\DateTimeImmutable::class),
-                default => FieldType::value('string'),
+                'modify', 'setTimezone' => FieldType::value(\DateTimeImmutable::class, $isNullable),
+                default => FieldType::value('string', $isNullable),
             };
         }
         if (!$n instanceof E\Binary) {
             return $n instanceof E\Not || $n instanceof E\Each ? FieldType::value('bool', false) : null;
         }
 
+        $isNullable = ($this->type($n->left)->nullable ?? true) || ($this->type($n->right)->nullable ?? true);
+
         return match ($n->op) {
-            Op::Concat => FieldType::value('string'),
+            Op::Concat => FieldType::value('string', $isNullable),
             Op::Coalesce => self::common($this->type($n->left)?->required(), $this->type($n->right)),
             Op::Add, Op::Sub, Op::Mul => FieldType::value(match ([$this->type($n->left)?->class, $this->type($n->right)?->class]) {
                 ['int', 'int'] => 'int',
                 ['int', 'float'], ['float', 'int'], ['float', 'float'] => 'float',
                 default => Converter::NUMBER,
-            }),
-            Op::Div => FieldType::value(Converter::NUMBER),
-            Op::Mod => FieldType::value('int'),
+            }, $isNullable),
+            Op::Div => FieldType::value(Converter::NUMBER, $isNullable),
+            Op::Mod => FieldType::value('int', $isNullable),
             default => FieldType::value('bool', false),
         };
     }
