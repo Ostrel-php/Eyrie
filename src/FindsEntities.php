@@ -11,11 +11,14 @@ declare(strict_types=1);
 namespace Eyrie;
 
 use Eyrie\Bridge\Entities;
+use Eyrie\Document\DocumentQuery;
+use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Mapping\Metadata;
 
 /**
  * The finders of the repositories of Doctrine, for a repository that no longer extends one of its classes. The class
- * declares its entity in the constant `ENTITY`, and has a `Eyrie\Database` in its property `$db`:
+ * declares its entity in the constant `ENTITY`, and has a `Eyrie\Database` in its property `$db`, or the class of a document
+ * and a `Eyrie\Document\DocumentStore`:
  *
  *     final class ArticleRepository
  *     {
@@ -47,7 +50,7 @@ trait FindsEntities
     public function find(mixed $id, array $include = []): ?object
     {
         /** @var array<string, mixed> $criteria */
-        $criteria = \is_array($id) ? $id : [Metadata::for(self::ENTITY)->keys[0] => $id];
+        $criteria = \is_array($id) ? $id : [DocumentMetadata::isDocument(self::ENTITY) ? DocumentMetadata::for(self::ENTITY)->key->property : Metadata::for(self::ENTITY)->keys[0] => $id];
 
         return $this->findOneBy($criteria, include: $include);
     }
@@ -120,11 +123,11 @@ trait FindsEntities
     /**
      * @param array<string, mixed> $criteria
      *
-     * @return Query<T, T>
+     * @return Query<T, T>|DocumentQuery<T, T>
      */
-    private function matching(array $criteria): Query
+    private function matching(array $criteria): Query|DocumentQuery
     {
-        /** @var Query<T, T> $query */
+        /** @var Query<T, T>|DocumentQuery<T, T> $query */
         $query = $this->db->from(self::ENTITY);
         foreach ($criteria as $property => $value) {
             // a text given by a request, for a property of another type

@@ -15,14 +15,17 @@ use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mongo\Connection;
 use Eyrie\Document\Mongo\DocumentHydrator;
 use Eyrie\Document\Mongo\MongoLanguage;
+use Eyrie\Document\Mongo\MongoRenderer;
 use Eyrie\Document\Mongo\Writer;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Exception\StaleEntityException;
 use Eyrie\Exception\WriteConflictException;
+use Eyrie\Filter;
 use Eyrie\Hydrator;
 use Eyrie\QueryLogger;
+use MongoDB\BSON\ObjectId;
 use MongoDB\Driver\Manager;
 
 /**
@@ -44,6 +47,10 @@ final class DocumentStore
      */
     public readonly LambdaCompiler $compiler;
     private Writer $writer;
+    /** @var list<Filter> */
+    private array $filters = [];
+    /** @var array{value: mixed, document: ?object}|null the tenant of forTenant(), or a null value for allTenants() */
+    private ?array $tenant = null;
 
     /**
      * Reads and writes the documents of a database:
@@ -59,7 +66,7 @@ final class DocumentStore
     public function __construct(Manager $manager, string $database, string $cacheDir, bool $autoReload = true, ?QueryLogger $logger = null)
     {
         $this->connection = new Connection($manager, $database, $logger);
-        $this->writer = new Writer($this->connection);
+        $this->writer = new Writer($this->connection, $this->tenant(...));
         /** @var LambdaCompiler<Compiled> $compiler PHPStan forgets the literals of the shape */
         $compiler = new LambdaCompiler(new MongoLanguage(), $cacheDir, $autoReload);
         $this->compiler = $compiler;
@@ -81,6 +88,139 @@ final class DocumentStore
         $query = new DocumentQuery($this, $class);
 
         return $query;
+    }
+
+    /**
+     * Starts a query on the documents that the stages of an aggregation return, for what has no closure, such as a search
+     * index or `$graphLookup`: `$store->fromPipeline(Order::class, [['$search' => [...]]])->where(...)->toList()`.
+     * Every operator applies, and so do the tenant, the soft delete and the filters, on the documents that the stages return.
+     * The dates and the enums of PHP are converted. Never write a value received from a request as a key of a stage: MongoDB
+     * would run it as an operator.
+     *
+     * @template T of object
+     *
+     * @param class-string<T>            $class    the class whose fields the stages return
+     * @param list<array<string, mixed>> $pipeline the stages, as MongoDB documents them
+     *
+     * @return DocumentQuery<T, T>
+     */
+    public function fromPipeline(string $class, array $pipeline): DocumentQuery
+    {
+        array_walk_recursive($pipeline, static function (mixed &$value): void {
+            $value = $value instanceof \DateTimeInterface || $value instanceof \BackedEnum ? DocumentHydrator::value($value) : $value;
+        });
+        /** @var DocumentQuery<T, T> $query without select(), the results are the documents */
+        $query = new DocumentQuery($this, $class, $pipeline);
+
+        return $query;
+    }
+
+    /**
+     * A copy whose queries also match the conditions of the filters, such as the region of the request:
+     * `$store->filtered(new RegionFilter($region))`. The copy shares the connection and its transaction; this store is
+     * unchanged. The conditions are also added to the queries of include(): a nullable reference to a hidden document is
+     * null, and it is left out of a list. They apply to the set-based update() and delete(), not to the writes of given
+     * documents.
+     *
+     * @param Filter ...$filters each gives the condition of the documents it names
+     */
+    public function filtered(Filter ...$filters): self
+    {
+        return $this->copy([...$this->filters, ...array_values($filters)], $this->tenant);
+    }
+
+    /**
+     * A copy without the filters of the given classes: `$store->unfiltered(RegionFilter::class)`, for an administration page.
+     *
+     * @param class-string<Filter> ...$classes the classes of the filters to remove
+     */
+    public function unfiltered(string ...$classes): self
+    {
+        return $this->copy(array_values(array_filter($this->filters, static fn (Filter $filter) => !array_any($classes, static fn (string $class) => $filter instanceof $class))), $this->tenant);
+    }
+
+    /** @internal a copy without any filter: a unique index does not know them */
+    public function withoutFilters(): self
+    {
+        return $this->copy([], $this->tenant);
+    }
+
+    /**
+     * A copy whose queries and writes of the documents with a #[Tenant] only see the ones of this tenant. The copy shares the
+     * connection and its transaction; this store is unchanged. Without forTenant() or allTenants(), a query or a write of
+     * such a document throws.
+     *
+     * @param int|string|object $tenant a document, such as the customer of the request, or the value of the property with the
+     *                                  #[Tenant]: an id, an ObjectId or a BackedEnum
+     */
+    public function forTenant(int|string|object $tenant): self
+    {
+        return $this->copy($this->filters, ['value' => DocumentHydrator::value($tenant), 'document' => \is_object($tenant) && DocumentMetadata::isDocument($tenant::class) ? $tenant : null]);
+    }
+
+    /** A copy that reads and writes the documents of every tenant, for administration and commands. */
+    public function allTenants(): self
+    {
+        return $this->copy($this->filters, ['value' => null, 'document' => null]);
+    }
+
+    /**
+     * The tenant of the documents of a class with a #[Tenant]: a null value for all of them.
+     *
+     * @return array{value: mixed, document: ?object}
+     */
+    private function tenant(string $class): array
+    {
+        return $this->tenant ?? throw new LogicException("$class has a #[Tenant]: choose it with forTenant(), or read every tenant with allTenants()");
+    }
+
+    /**
+     * @param list<Filter>                                $filters
+     * @param array{value: mixed, document: ?object}|null $tenant
+     */
+    private function copy(array $filters, ?array $tenant): self
+    {
+        $store = clone $this;
+        [$store->filters, $store->tenant] = [$filters, $tenant];
+        $store->writer = new Writer($store->connection, $store->tenant(...));
+
+        return $store;
+    }
+
+    /**
+     * What every query adds to its conditions: the tenant, the filters, and the documents that are not deleted.
+     *
+     * @internal
+     *
+     * @param class-string $class
+     * @param bool|null    $deleted true for the deleted documents only, null for all of them
+     *
+     * @return list<array<mixed>>
+     */
+    public function conditions(string $class, ?bool $deleted): array
+    {
+        $meta = DocumentMetadata::for($class);
+        $conditions = [];
+        $tenant = null === $meta->tenant ? null : $this->tenant($class)['value'];
+        if (null !== $meta->tenant && null !== $tenant) {
+            $field = $meta->fields[$meta->tenant];
+            if ($field->type->isObjectId() && !$tenant instanceof ObjectId) {
+                throw new InvalidArgumentException("The tenant of $class is an ObjectId, ".get_debug_type($tenant).' given');
+            }
+            $conditions[] = [$field->stored => ['$eq' => $tenant]];
+        }
+        foreach ($this->filters as $filter) {
+            $closure = $filter->condition($class);
+            if (null !== $closure) {
+                [$compiled, $values] = $this->compiler->compile($closure, 'filter', $class);
+                $conditions[] = MongoRenderer::condition($compiled['condition'] ?? null, $values);
+            }
+        }
+        if (null !== $meta->softDelete && null !== $deleted) {
+            $conditions[] = [$meta->fields[$meta->softDelete]->stored => [$deleted ? '$ne' : '$eq' => null]];
+        }
+
+        return array_values(array_filter($conditions));
     }
 
     /**
@@ -121,6 +261,7 @@ final class DocumentStore
      * The key is the one of the document or a #[Unique] of its class, whose index must exist: MongoDB would otherwise insert
      * two documents when two requests do it at the same time. Every initialized property is written, except the key. Each
      * document gets the key of the one that is stored. Several documents are written in a transaction.
+     * A document with a #[SoftDelete] that was deleted is restored. The key contains the #[Tenant], if there is one.
      *
      * @template T of object
      *
@@ -200,6 +341,55 @@ final class DocumentStore
     {
         $this->atomically(array_values($documents), function () use ($documents): void {
             array_walk($documents, fn (object $document) => $this->writer->delete($document));
+        });
+    }
+
+    /**
+     * Marks documents with a #[SoftDelete] as deleted now, by key, and sets their property: the queries leave them out from
+     * then on. Several documents are written in a transaction.
+     *
+     * @param object ...$documents the documents to mark as deleted
+     *
+     * @throws LogicException         when a document has no #[SoftDelete]
+     * @throws StaleEntityException   when a document with a #[Version] was changed since it was loaded
+     * @throws WriteConflictException when another transaction changes one of the documents at the same time
+     */
+    public function softDelete(object ...$documents): void
+    {
+        $this->writeDeletion(array_values($documents), new \DateTimeImmutable());
+    }
+
+    /**
+     * Restores documents marked as deleted by softDelete(): their date of deletion becomes null. Several documents are
+     * written in a transaction.
+     *
+     * @param object ...$documents the documents to restore
+     *
+     * @throws LogicException         when a document has no #[SoftDelete]
+     * @throws StaleEntityException   when a document with a #[Version] was changed since it was loaded
+     * @throws WriteConflictException when another transaction changes one of the documents at the same time
+     */
+    public function restore(object ...$documents): void
+    {
+        $this->writeDeletion(array_values($documents), null);
+    }
+
+    /** @param list<object> $documents */
+    private function writeDeletion(array $documents, ?\DateTimeImmutable $at): void
+    {
+        $this->atomically($documents, function () use ($documents, $at): void {
+            foreach ($documents as $document) {
+                $meta = DocumentMetadata::for($document::class);
+                $property = $meta->softDelete ?? throw new LogicException("{$meta->class} has no #[SoftDelete]: delete() deletes it");
+                $previous = Hydrator::values($document)[$property] ?? null;
+                Hydrator::assign($document, $property, $at);
+                try {
+                    $this->writer->update($document, [$meta->fields[$property]->stored]);
+                } catch (\Throwable $e) {
+                    Hydrator::assign($document, $property, $previous);
+                    throw $e;
+                }
+            }
         });
     }
 

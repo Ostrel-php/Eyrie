@@ -10,13 +10,21 @@ declare(strict_types=1);
 
 namespace Eyrie\Document\Mongo;
 
+use Eyrie\Cursor;
 use Eyrie\Document\DocumentStore;
 use Eyrie\Document\Mapping\DocumentMetadata;
 use Eyrie\Document\Mapping\FieldType;
+use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\Node;
+use Eyrie\Page;
+use MongoDB\BSON\Document;
+use MongoDB\BSON\Javascript;
+use MongoDB\BSON\Regex;
 use MongoDB\Driver\CursorInterface;
+use MongoDB\Driver\Exception\UnexpectedValueException;
 
 /**
  * The conditions, the order, the limits and the projection of a query, as the stages of an aggregation.
@@ -39,12 +47,15 @@ final class Selection
     public int $offset = 0;
     public ?\Closure $projection = null;
     public bool $isDistinct = false;
+    /** The documents of a #[SoftDelete]: false for the ones not deleted, true for the deleted ones, null for both. */
+    public ?bool $deleted = false;
 
     /**
-     * @param class-string              $class
-     * @param (\Closure(): Source)|null $from  what it reads instead of the documents
+     * @param class-string               $class
+     * @param (\Closure(): Source)|null  $from     what it reads instead of the documents
+     * @param list<array<string, mixed>> $pipeline the stages that give the documents, see DocumentStore::fromPipeline()
      */
-    public function __construct(private readonly DocumentStore $store, private readonly string $class, private readonly ?\Closure $from = null)
+    public function __construct(private readonly DocumentStore $store, private readonly string $class, private readonly ?\Closure $from = null, private readonly array $pipeline = [])
     {
     }
 
@@ -68,7 +79,7 @@ final class Selection
 
     private function source(): Source
     {
-        return null === $this->from ? new Source() : ($this->from)();
+        return null === $this->from ? new Source($this->pipeline) : ($this->from)();
     }
 
     /**
@@ -91,6 +102,9 @@ final class Selection
             if (null !== $condition) {
                 $before[] = $condition;
             }
+        }
+        if (null === $this->from) {
+            array_push($conditions, ...$this->store->conditions($this->class, $this->deleted));
         }
 
         return [self::all($conditions), self::all($before)];
@@ -116,6 +130,9 @@ final class Selection
         if (null !== $this->limit || 0 !== $this->offset) {
             throw new LogicException("$method() changes every matching document: MongoDB cannot limit it, choose them with where()");
         }
+        if ([] !== $this->pipeline) {
+            throw new LogicException("$method() cannot follow fromPipeline(): read the keys first, then choose the documents with in_array()");
+        }
 
         return $this->match($this->source())[0];
     }
@@ -125,6 +142,19 @@ final class Selection
         [$compiled, $captured] = $this->compile($values, 'update', $this->source());
 
         return $this->store->connection->update(DocumentMetadata::for($this->class)->collection, [['q' => $this->target('update'), 'u' => [['$set' => MongoRenderer::render($compiled['set'] ?? null, $captured)]], 'multi' => true]])->getMatchedCount();
+    }
+
+    public function softDelete(): int
+    {
+        $meta = DocumentMetadata::for($this->class);
+        $property = $meta->softDelete ?? throw new LogicException("{$this->class} has no #[SoftDelete]: delete() deletes its documents");
+        $set = [$meta->fields[$property]->stored => ['$literal' => DocumentHydrator::value(new \DateTimeImmutable())]];
+        if (null !== $meta->version) {
+            $version = $meta->fields[$meta->version]->stored;
+            $set[$version] = ['$add' => ['$'.$version, 1]]; // the documents loaded before are stale
+        }
+
+        return $this->store->connection->update($meta->collection, [['q' => $this->target('softDelete'), 'u' => [['$set' => $set]], 'multi' => true]])->getMatchedCount();
     }
 
     public function delete(): int
@@ -197,6 +227,30 @@ final class Selection
     }
 
     /**
+     * What the server computes for each result, null for whole documents and for the groups, and how to build it.
+     *
+     * @return array{array<mixed>|null, Plan|null, list<mixed>}
+     */
+    private function projection(Source $source): array
+    {
+        if (null !== $this->projection) {
+            [$compiled, $values] = $this->compile($this->projection, 'select', $source);
+            $plan = $compiled['plan'] ?? null;
+            if (FieldType::REFERENCE === ($plan['args'][0][2][3][0] ?? null)) {
+                throw new UntranslatableExpression('A list of references cannot be selected: load it with include()');
+            }
+            $fields = MongoRenderer::render($compiled['fields'] ?? [], $values);
+
+            return [\is_array($fields) ? $fields : [], $plan, $values];
+        }
+        if (null === $source->plan && null !== $source->context) {
+            throw new UntranslatableExpression('The elements are references to documents: select their key, or load them with include()');
+        }
+
+        return [isset($source->context[MongoLanguage::ELEMENT]) ? ['c0' => '$'.MongoLanguage::ELEMENT] : null, $source->plan, $source->values];
+    }
+
+    /**
      * The whole query, and how to build its results: from the fields `c0`, `c1`..., or null for documents.
      *
      * @return array{list<array<string, mixed>>, Plan|null, list<mixed>}
@@ -204,28 +258,110 @@ final class Selection
     public function query(): array
     {
         $source = $this->source();
-        [$plan, $values] = [$source->plan, $source->values];
-        if (null === $this->projection) {
-            $fields = isset($source->context[MongoLanguage::ELEMENT]) ? ['c0' => '$'.MongoLanguage::ELEMENT] : null; // the groups are projected already
-        } else {
-            [$compiled, $values] = $this->compile($this->projection, 'select', $source);
-            $plan = $compiled['plan'] ?? null;
-            if (FieldType::REFERENCE === ($plan['args'][0][2][3][0] ?? null)) {
-                throw new UntranslatableExpression('A list of references cannot be selected: load it with include()');
-            }
-            $fields = MongoRenderer::render($compiled['fields'] ?? [], $values);
+        [$fields, $plan, $values] = $this->projection($source);
+
+        return [match (true) {
+            null === $fields => $this->stages($source),
+            $this->isDistinct => $this->distinct($source, $fields),
+            default => [...$this->stages($source), ['$project' => ['_id' => [] === $fields ? 1 : 0] + $fields]],
+        }, $plan, $values];
+    }
+
+    /**
+     * See DocumentQuery::page().
+     *
+     * @param \Closure(list<array<string, mixed>>): list<object> $build
+     *
+     * @return Page<mixed>
+     */
+    public function page(int $size, ?string $cursor, \Closure $build): Page
+    {
+        if ($size < 1) {
+            throw new InvalidArgumentException('A page has at least one row');
         }
-        if (null === $plan && null !== $source->context) {
-            throw new UntranslatableExpression('The elements are references to documents: select their key, or load them with include()');
+        if (null !== $this->limit || 0 !== $this->offset || $this->isDistinct) {
+            throw new LogicException('A page cannot follow take(), skip() or distinct()');
         }
-        if (!\is_array($fields)) {
-            return [$this->stages($source), $plan, $values];
+        $source = $this->source();
+        [$computed, $sort] = $this->keys($source);
+        $sort += ['_id' => 1];
+        $order = substr(hash('xxh128', serialize([$this->class, $computed, $sort])), 0, 16);
+        [$position, $isBackward] = null === $cursor ? [null, false] : Cursor::decode($cursor, $order);
+        $sort = $isBackward ? array_map(static fn (int $direction) => -$direction, $sort) : $sort;
+        $after = null === $position ? [] : [['$match' => self::after($sort, self::position($position[0] ?? null, \count($sort)))]];
+        [$fields, $plan, $values] = $this->projection($source);
+        $keys = ['__position' => array_map(static fn (string $field) => ['$ifNull' => ['$'.$field, null]], array_keys($sort))];
+        $rows = $this->rows([
+            ...$this->chosen($source),
+            ...([] === $computed ? [] : [['$set' => $computed]]),
+            ...$after,
+            ['$sort' => $sort],
+            ['$limit' => $size + 1],
+            null === $fields ? ['$set' => $keys] : ['$project' => ['_id' => 0] + $fields + $keys],
+        ]);
+        $hasMore = \count($rows) > $size;
+        $rows = \array_slice($rows, 0, $size);
+        $rows = $isBackward ? array_reverse($rows) : $rows;
+        $items = self::build($rows, $plan, $values, $build);
+        if ([] === $items) {
+            return new Page([], null, null);
         }
-        if ($this->isDistinct) {
-            return [$this->distinct($source, $fields), $plan, $values];
+        $cursor = static fn (array $row, bool $backward): string => Cursor::encode($order, [Document::fromPHP(['v' => $row['__position']])->toCanonicalExtendedJSON()], $backward);
+
+        // the page that led to this one exists in the other direction
+        return new Page(
+            $items,
+            $isBackward || $hasMore ? $cursor($rows[\count($rows) - 1], false) : null,
+            ($isBackward ? $hasMore : null !== $position) ? $cursor($rows[0], true) : null,
+        );
+    }
+
+    /**
+     * The sorted values of a cursor, which a client can change: they are only compared.
+     *
+     * @return list<mixed>
+     */
+    private static function position(mixed $json, int $count): array
+    {
+        try {
+            /** @var array<string, mixed> $decoded */
+            $decoded = Document::fromJSON(\is_string($json) ? $json : '')->toPHP(['root' => 'array', 'document' => 'array', 'array' => 'array']);
+        } catch (UnexpectedValueException $e) {
+            throw new InvalidCursorException($e);
+        }
+        $values = $decoded['v'] ?? null;
+        if (!\is_array($values) || $count !== \count($values) || array_any($values, static fn (mixed $value) => $value instanceof Regex || $value instanceof Javascript)) {
+            throw new InvalidCursorException();
         }
 
-        return [[...$this->stages($source), ['$project' => ['_id' => [] === $fields ? 1 : 0] + $fields]], $plan, $values];
+        return array_values($values);
+    }
+
+    /**
+     * The results after a position: MongoDB sorts null before everything.
+     *
+     * @param non-empty-array<string, int> $sort
+     * @param list<mixed>                  $position
+     *
+     * @return array<mixed>
+     */
+    private static function after(array $sort, array $position): array
+    {
+        $after = $equal = [];
+        foreach (array_keys($sort) as $i => $field) {
+            $value = $position[$i];
+            if (1 === $sort[$field]) {
+                $after[] = $equal + [$field => null === $value ? ['$ne' => null] : ['$gt' => $value]];
+            } elseif (null !== $value) {
+                $after[] = $equal + [$field => ['$lt' => $value]];
+                if ('_id' !== $field) {
+                    $after[] = $equal + [$field => ['$eq' => null]];
+                }
+            }
+            $equal[$field] = ['$eq' => $value];
+        }
+
+        return 1 === \count($after) ? $after[0] : ['$or' => $after];
     }
 
     /**

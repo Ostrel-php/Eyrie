@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Eyrie;
 
+use Eyrie\Document\DocumentQuery;
+
 /**
  * The results of a page, and the number of results of the query without its limits: `count($results)` runs a COUNT, and
  * `foreach` loads the page.
@@ -28,11 +30,11 @@ final class Results implements \Countable, \IteratorAggregate
     /**
      * The results of a query, whose limits are given apart.
      *
-     * @param Query<*, T> $query  without skip() nor take()
+     * @param Query<*, T>|DocumentQuery<*, T> $query  without skip() nor take()
      * @param int      $offset the number of results before the page
      * @param int|null $limit  the size of the page, null for all the results
      */
-    public function __construct(private readonly Query $query, private readonly int $offset = 0, private readonly ?int $limit = null)
+    public function __construct(private readonly Query|DocumentQuery $query, private readonly int $offset = 0, private readonly ?int $limit = null)
     {
     }
 

@@ -96,7 +96,7 @@ final readonly class Includer
     {
         $field = $meta->fields[$property];
         $keys = array_map(static fn (array $row) => $row[$field->stored] ?? null, $rows);
-        $found = $this->byKey($target, $keys, $node);
+        $found = $this->byKey($target, $keys, $node, null);
         foreach ($documents as $i => $document) {
             $reference = null === $keys[$i] ? null : $found[self::name($keys[$i])] ?? null;
             if (null === $reference && !$field->type->nullable) {
@@ -120,7 +120,7 @@ final readonly class Includer
     {
         $field = $meta->fields[$property];
         $keys = array_map(static fn (array $row) => \is_array($row[$field->stored] ?? null) ? array_values($row[$field->stored]) : null, $rows);
-        $found = $this->byKey($target, array_merge(...array_map(static fn (?array $list) => $list ?? [], $keys)), $node);
+        $found = $this->byKey($target, array_merge(...array_map(static fn (?array $list) => $list ?? [], $keys)), $node, false);
         foreach ($documents as $i => $document) {
             if (null === $keys[$i]) {
                 Hydrator::assign($document, $property, $field->type->nullable ? null : throw new MappingException("{$meta->class}::\${$property} holds no list"));
@@ -153,7 +153,7 @@ final readonly class Includer
             $sort[$target->path($path)] = $isDescending ? -1 : 1;
         }
         $children = [];
-        foreach ($this->find($by['target'], $field->stored, array_column($rows, '_id'), $node, $sort + ['_id' => 1]) as [$row, $child]) {
+        foreach ($this->find($by['target'], $field->stored, array_column($rows, '_id'), $node, false, $sort + ['_id' => 1]) as [$row, $child]) {
             $owners = $row[$field->stored];
             foreach (\is_array($owners) ? array_unique(array_map(self::name(...), $owners)) : [self::name($owners)] as $owner) {
                 $children[$owner][] = $child;
@@ -175,13 +175,14 @@ final readonly class Includer
     /**
      * @param class-string $target
      * @param list<mixed>  $keys
+     * @param bool|null    $deleted see find()
      *
      * @return array<string, object>
      */
-    private function byKey(string $target, array $keys, Inclusion $node): array
+    private function byKey(string $target, array $keys, Inclusion $node, ?bool $deleted): array
     {
         $found = [];
-        foreach ($this->find($target, '_id', $keys, $node) as [$row, $document]) {
+        foreach ($this->find($target, '_id', $keys, $node, $deleted) as [$row, $document]) {
             $found[self::name($row['_id'])] = $document;
         }
 
@@ -193,12 +194,14 @@ final readonly class Includer
      *
      * @param class-string       $class
      * @param list<mixed>        $values
+     * @param bool|null          $deleted false to leave out the deleted documents, as in the collections; a single reference keeps them
      * @param array<string, int> $sort
      *
      * @return \Generator<int, array{array<string, mixed>, object}>
      */
-    private function find(string $class, string $field, array $values, Inclusion $node, array $sort = []): \Generator
+    private function find(string $class, string $field, array $values, Inclusion $node, ?bool $deleted, array $sort = []): \Generator
     {
+        $visible = [...$node->conditions, ...$this->store->conditions($class, $deleted)];
         $unique = [];
         foreach ($values as $value) {
             if (null !== $value) {
@@ -206,7 +209,7 @@ final readonly class Includer
             }
         }
         foreach (array_chunk(array_values($unique), self::KEYS) as $chunk) {
-            $conditions = [[$field => ['$in' => $chunk]], ...$node->conditions];
+            $conditions = [[$field => ['$in' => $chunk]], ...$visible];
             $stages = [['$match' => 1 === \count($conditions) ? $conditions[0] : ['$and' => $conditions]]];
             if ([] !== $sort) {
                 $stages[] = ['$sort' => $sort];

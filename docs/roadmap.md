@@ -273,7 +273,7 @@ A document mapper (ODM) for MongoDB, experimental, see [ADR 0025](adr/0025-docum
 - [x] Writes, transactions, and lists changed on the server
 - [x] References with `include()`
 - [x] Projections, groups and the elements of the lists
-- [ ] Tenants, soft delete, filters and `fromPipeline()`
+- [x] Tenants, soft delete, filters and `fromPipeline()`
 - [ ] Indexes, cache warm-up and PHPStan rule
 - [ ] Symfony and Laravel
 - [ ] Guide, translations and benchmark

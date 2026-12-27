@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Eyrie\Document\Mongo;
 
 use Eyrie\Document\Mapping\DocumentMetadata;
+use Eyrie\Document\Mapping\FieldType;
 use Eyrie\Exception\InvalidArgumentException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\StaleEntityException;
@@ -25,7 +26,8 @@ use MongoDB\BSON\ObjectId;
  */
 final readonly class Writer
 {
-    public function __construct(private Connection $connection)
+    /** @param \Closure(string): array{value: mixed, document: ?object} $tenant the one of a class, see DocumentStore */
+    public function __construct(private Connection $connection, private \Closure $tenant)
     {
     }
 
@@ -39,6 +41,7 @@ final readonly class Writer
         // the keys first: the documents may refer to each other
         foreach ($given as $document) {
             $meta = DocumentMetadata::for($document::class);
+            $this->checkTenant($document, $meta);
             self::identify($document, $meta);
             if (null !== $meta->version && null === Hydrator::read($document, $meta->version)) {
                 Hydrator::assign($document, $meta->version, 1);
@@ -74,6 +77,7 @@ final readonly class Writer
     public function update(object $document, ?array $changed = null): int
     {
         $meta = DocumentMetadata::for($document::class);
+        $this->checkTenant($document, $meta, assign: false);
         $filter = $this->identity($document, $meta);
         $row = DocumentHydrator::row($document, $meta->fields);
         unset($row['_id']);
@@ -92,7 +96,7 @@ final readonly class Writer
             $row[$version] = $next;
         }
         $updated = $this->connection->update($meta->collection, [['q' => $filter, 'u' => self::changes($row)]])->getMatchedCount();
-        if (0 === $updated && null !== $version) {
+        if (0 === $updated && (null !== $version || $this->isTenanted($meta))) {
             throw self::stale($document);
         }
         if (null !== $meta->version) {
@@ -124,11 +128,11 @@ final readonly class Writer
         $meta = DocumentMetadata::for($document::class);
         $deleted = $this->connection->delete($meta->collection, $this->identity($document, $meta), true);
 
-        return 0 < $deleted || null === $meta->version ? $deleted : throw self::stale($document);
+        return 0 < $deleted || null === $meta->version && !$this->isTenanted($meta) ? $deleted : throw self::stale($document);
     }
 
     /**
-     * The condition matching a document, in the version that was loaded.
+     * The condition matching a document of the tenant, in the version that was loaded.
      *
      * @return array<string, mixed>
      */
@@ -138,8 +142,41 @@ final readonly class Writer
         if (null !== $meta->version) {
             $filter[$meta->fields[$meta->version]->stored] = ['$eq' => self::version($document, $meta)];
         }
+        if (null !== $meta->tenant && $this->isTenanted($meta)) {
+            $filter[$meta->fields[$meta->tenant]->stored] = ['$eq' => ($this->tenant)($meta->class)['value']];
+        }
 
         return $filter;
+    }
+
+    /** Whether the writes of a class are limited to the documents of a tenant: it has a #[Tenant], and forTenant() was used. */
+    private function isTenanted(DocumentMetadata $meta): bool
+    {
+        return null !== $meta->tenant && null !== ($this->tenant)($meta->class)['value'];
+    }
+
+    /**
+     * Refuses a document of another tenant than the one of the store.
+     *
+     * @param bool $assign gives the tenant to a document that has none: on insert
+     */
+    private function checkTenant(object $document, DocumentMetadata $meta, bool $assign = true): void
+    {
+        if (null === $meta->tenant || !$this->isTenanted($meta)) {
+            return;
+        }
+        ['value' => $value, 'document' => $tenant] = ($this->tenant)($meta->class);
+        $type = $meta->fields[$meta->tenant]->type;
+        if (!\array_key_exists($meta->tenant, Hydrator::values($document))) {
+            if ($assign) { // otherwise, the condition of the write keeps it to the documents of the tenant
+                Hydrator::assign($document, $meta->tenant, FieldType::REFERENCE === $type->kind ? $tenant ?? DocumentHydrator::reference($type->className(), DocumentHydrator::read($value, $type->stored())) : DocumentHydrator::read($value, $type));
+            }
+
+            return;
+        }
+        if (self::name([DocumentHydrator::value(Hydrator::read($document, $meta->tenant))]) !== self::name([$value])) {
+            throw new LogicException(\sprintf('%s belongs to another tenant than the one of the store (%s)', $meta->class, \is_scalar($value) || $value instanceof \Stringable ? $value : get_debug_type($value)));
+        }
     }
 
     private static function version(object $document, DocumentMetadata $meta): int
@@ -170,10 +207,20 @@ final readonly class Writer
             throw new LogicException("{$meta->class} has a #[Version], which an upsert cannot check: use insert() and update()");
         }
         $key = self::uniqueKey($meta, $paths);
+        if (null !== $meta->tenant && !isset($key[$meta->tenant])) {
+            throw new LogicException("The key of an upsert of {$meta->class} must contain its #[Tenant], so that the document of another tenant is never updated");
+        }
+        if (!$update && null !== $meta->softDelete) {
+            throw new LogicException("{$meta->class} has a #[SoftDelete]: insertMissing() would leave a deleted document that has the key, which no query returns. Use upsert(), which restores it");
+        }
         $updates = $filters = [];
         foreach ($documents as $document) {
             if ($document::class !== $meta->class) {
                 throw new InvalidArgumentException(\sprintf('Expected documents of %s, %s given', $meta->class, $document::class));
+            }
+            $this->checkTenant($document, $meta);
+            if (null !== $meta->softDelete && !\array_key_exists($meta->softDelete, Hydrator::values($document))) {
+                Hydrator::assign($document, $meta->softDelete, null); // written, to restore a deleted document
             }
             $row = DocumentHydrator::row($document, $meta->fields);
             $filter = [];
@@ -213,7 +260,7 @@ final readonly class Writer
             foreach ($this->connection->aggregate($meta->collection, [['$match' => $match], ['$project' => array_fill_keys(['_id', ...array_values($key)], 1)]]) as $found) {
                 $filter = [];
                 foreach ($key as $property => $field) {
-                    $type = $meta->fields[$property]->type;
+                    $type = $meta->fields[$property]->type->stored();
                     $filter[$field] = ['$eq' => DocumentHydrator::write(DocumentHydrator::read($found[$field] ?? null, $type), $type)];
                 }
                 $position = $positions[self::name($filter)] ?? null;
@@ -224,7 +271,7 @@ final readonly class Writer
         }
     }
 
-    /** @param array<string, mixed> $filter */
+    /** @param array<mixed> $filter */
     private static function name(array $filter): string
     {
         return (string) Document::fromPHP($filter);
