@@ -33,6 +33,7 @@
         "symfony/yaml": "^8.2"
     },
     "suggest": {
+        "ext-mongodb": "To use the document mapper, with MongoDB 8.0 or later",
         "ext-pdo_mysql": "To use MySQL 8.4 or MariaDB 10.11, or later",
         "ext-pdo_pgsql": "To use PostgreSQL",
         "ext-pdo_sqlite": "To use SQLite 3.40 or later",

@@ -176,25 +176,8 @@ final class Query implements \IteratorAggregate
      */
     public function wherePath(string $path, string $operator, mixed $value, bool $ignoreCase = false): self
     {
-        $member = new E\Member(0, explode('.', $path));
-        $text = \in_array($operator, ['startsWith', 'endsWith', 'contains'], true);
-        if ($text && $ignoreCase) {
-            $member = new E\Call('lower', [$member]);
-            $value = \is_string($value) ? mb_strtolower($value) : $value;
-        }
-        $node = match ($operator) {
-            '=' => new E\Binary(E\Op::Eq, $member, new E\Captured(0)),
-            '<>' => new E\Binary(E\Op::Neq, $member, new E\Captured(0)),
-            '<' => new E\Binary(E\Op::Lt, $member, new E\Captured(0)),
-            '<=' => new E\Binary(E\Op::Lte, $member, new E\Captured(0)),
-            '>' => new E\Binary(E\Op::Gt, $member, new E\Captured(0)),
-            '>=' => new E\Binary(E\Op::Gte, $member, new E\Captured(0)),
-            // @phpstan-ignore match.alwaysTrue (the operator often comes from a client, whatever its declared type)
-            'in', 'startsWith', 'endsWith', 'contains' => new E\Call($operator, [$member, new E\Captured(0)]),
-            default => throw new InvalidArgumentException("wherePath() takes =, <>, <, <=, >, >=, in, startsWith, endsWith or contains: '$operator' given"),
-        };
         $q = clone $this;
-        $q->wheres[] = [$node, [$value]];
+        $q->wheres[] = E\PathCondition::of($path, $operator, $value, $ignoreCase);
 
         return $q;
     }
