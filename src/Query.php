@@ -692,7 +692,7 @@ final class Query implements \IteratorAggregate
         $this->checkLock();
         $query = $this->orderedByKey();
         $order = $query->orderSignature();
-        [$position, $backward] = null === $cursor ? [null, false] : self::position($cursor, $order);
+        [$position, $backward] = null === $cursor ? [null, false] : Cursor::decode($cursor, $order);
         try {
             $window = $query->window($position, $backward, $size);
         } catch (\InvalidArgumentException $e) {
@@ -700,8 +700,8 @@ final class Query implements \IteratorAggregate
         }
         ['items' => $items, 'more' => $more] = $window;
         // the page that led to this one exists in the other direction
-        $next = [] !== $items && ($backward || $more) ? self::cursor($order, $window['last'], false) : null;
-        $previous = [] !== $items && ($backward ? $more : null !== $position) ? self::cursor($order, $window['first'], true) : null;
+        $next = [] !== $items && ($backward || $more) ? Cursor::encode($order, $window['last'], false) : null;
+        $previous = [] !== $items && ($backward ? $more : null !== $position) ? Cursor::encode($order, $window['first'], true) : null;
 
         return new Page($items, $next, $previous);
     }
@@ -719,32 +719,6 @@ final class Query implements \IteratorAggregate
         }
 
         return $query;
-    }
-
-    /**
-     * @return array{list<int|float|string|bool|null>, bool} sorted values of the row, and whether the page is before it
-     *
-     * @throws InvalidCursorException
-     */
-    private static function position(string $cursor, string $order): array
-    {
-        $decoded = json_decode(base64_decode(strtr($cursor, '-_', '+/'), true) ?: 'null', true, 3);
-        $position = \is_array($decoded) ? $decoded['position'] ?? null : null;
-        if (!\is_array($decoded) || ($decoded['order'] ?? null) !== $order || !\is_array($position) || !array_is_list($position)
-            || array_any($position, static fn (mixed $value) => null !== $value && !\is_scalar($value))) {
-            throw new InvalidCursorException();
-        }
-
-        /** @var list<int|float|string|bool|null> $position checked above */
-        $backward = true === ($decoded['backward'] ?? null);
-
-        return [$position, $backward];
-    }
-
-    /** @param list<int|float|string|bool|null> $position */
-    private static function cursor(string $order, array $position, bool $backward): string
-    {
-        return rtrim(strtr(base64_encode(json_encode(['order' => $order, 'position' => $position, 'backward' => $backward], \JSON_THROW_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION)), '+/', '-_'), '=');
     }
 
     /**

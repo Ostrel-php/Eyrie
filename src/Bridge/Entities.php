@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace Eyrie\Bridge;
 
 use Eyrie\Database;
+use Eyrie\Document\Mapping\DocumentMetadata;
+use Eyrie\Document\Mapping\FieldType;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Hydrator;
@@ -20,11 +22,10 @@ use Eyrie\Mapping\Metadata;
 use Eyrie\Persister;
 use Eyrie\Query;
 use Eyrie\Schema\ColumnType;
+use MongoDB\BSON\ObjectId;
 
 /**
  * What the integrations of the frameworks share: entities found by values that come from a request.
- *
- * @phpstan-import-type Field from Metadata
  *
  * @internal
  */
@@ -53,13 +54,16 @@ final class Entities
         $field = self::field($class, $property) ?? throw new MappingException("{$class}::\${$property} is not a property stored in a column, nor a relation to an entity whose primary key has a single one");
         $type = $field['type'];
         if (\is_object($value)) {
-            if ($value instanceof $type || $value instanceof \DateTimeInterface || !$value instanceof \Stringable || self::isEntity($value::class)) {
+            if ($value instanceof $type || $value instanceof \DateTimeInterface || !$value instanceof \Stringable || self::isEntity($value::class) || DocumentMetadata::isDocument($value::class)) {
                 return $value;
             }
             $value = (string) $value; // such as the text given by $request->string() in Laravel
         }
         if (!\is_scalar($value) || (\is_string($value) && (str_contains($value, "\0") || !mb_check_encoding($value, 'UTF-8')))) {
             return null;
+        }
+        if (ObjectId::class === $type) {
+            return \is_string($value) && 1 === preg_match('/^[0-9a-f]{24}$/iD', $value) ? new ObjectId($value) : null;
         }
         if (is_a($type, \DateTimeInterface::class, true)) {
             return \is_string($value) ? self::date($value, $type) : null;
@@ -132,22 +136,27 @@ final class Entities
     }
 
     /**
-     * The column of a property, or the one of the primary key that a relation refers to.
+     * The type of a property stored as one value, or the one of the key that a relation refers to.
      *
-     * @param class-string $class
+     * @param class-string $class an entity or a document
      *
-     * @return Field|null
+     * @return array{type: string, sqlType: ?string}|null
      */
     public static function field(string $class, string $property): ?array
     {
+        if (DocumentMetadata::isDocument($class)) {
+            $type = (DocumentMetadata::for($class)->fields[$property] ?? null)?->type->stored();
+
+            return FieldType::VALUE === $type?->kind ? ['type' => $type->class, 'sqlType' => null] : null;
+        }
         $meta = Metadata::for($class);
         if (isset($meta->fields[$property])) {
-            return $meta->fields[$property];
+            return ['type' => $meta->fields[$property]['type'], 'sqlType' => $meta->fields[$property]['sqlType']];
         }
         $relation = $meta->relations[$property] ?? null;
         $key = null !== $relation && 'many-to-one' === $relation['kind'] ? array_values(Metadata::for($relation['target'])->keyFields()) : [];
 
-        return 1 === \count($key) ? $key[0] : null;
+        return 1 === \count($key) ? ['type' => $key[0]['type'], 'sqlType' => $key[0]['sqlType']] : null;
     }
 
     /**

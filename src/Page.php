@@ -11,7 +11,7 @@ declare(strict_types=1);
 namespace Eyrie;
 
 /**
- * A page of `Query::page()`. Its cursors lead to the next and previous pages, null at the ends of the results.
+ * A page of `Query::page()` or `DocumentQuery::page()`. Its cursors lead to the next and previous pages, null at the ends of the results.
  *
  * @template-covariant T
  */

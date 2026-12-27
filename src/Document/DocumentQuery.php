@@ -17,11 +17,13 @@ use Eyrie\Document\Mongo\Includer;
 use Eyrie\Document\Mongo\Inclusion;
 use Eyrie\Document\Mongo\Selection;
 use Eyrie\Exception\InvalidArgumentException;
+use Eyrie\Exception\InvalidCursorException;
 use Eyrie\Exception\LogicException;
 use Eyrie\Exception\MappingException;
 use Eyrie\Exception\UntranslatableExpression;
 use Eyrie\Expression\Member;
 use Eyrie\Expression\PathCondition;
+use Eyrie\Page;
 
 /**
  * Immutable query on the documents of a class, with the operators of Query: every one returns a new instance. A `foreach`
@@ -48,13 +50,14 @@ final class DocumentQuery implements \IteratorAggregate
     /**
      * Created by DocumentStore::from().
      *
-     * @param class-string<D> $class
+     * @param class-string<D>            $class
+     * @param list<array<string, mixed>> $pipeline see DocumentStore::fromPipeline()
      *
      * @internal
      */
-    public function __construct(private readonly DocumentStore $store, private readonly string $class)
+    public function __construct(private readonly DocumentStore $store, private readonly string $class, array $pipeline = [])
     {
-        $this->selection = new Selection($store, $class);
+        $this->selection = new Selection($store, $class, pipeline: $pipeline);
     }
 
     public function __clone()
@@ -266,6 +269,38 @@ final class DocumentQuery implements \IteratorAggregate
     {
         $q = clone $this;
         $q->selection->offset = $count;
+
+        return $q;
+    }
+
+    /**
+     * Reads the documents of a class with a #[SoftDelete] that were deleted too.
+     *
+     * @return self<D, R>
+     */
+    public function withDeleted(): self
+    {
+        return $this->deleted(null);
+    }
+
+    /**
+     * Reads only the documents of a class with a #[SoftDelete] that were deleted.
+     *
+     * @return self<D, R>
+     */
+    public function onlyDeleted(): self
+    {
+        return $this->deleted(true);
+    }
+
+    /** @return self<D, R> */
+    private function deleted(?bool $deleted): self
+    {
+        if (null === DocumentMetadata::for($this->class)->softDelete) {
+            throw new LogicException("{$this->class} has no #[SoftDelete]: its documents cannot be deleted softly");
+        }
+        $q = clone $this;
+        $q->selection->deleted = $deleted;
 
         return $q;
     }
@@ -488,12 +523,46 @@ final class DocumentQuery implements \IteratorAggregate
     }
 
     /**
-     * Deletes the matching documents in one command, without loading them:
-     * `$store->from(Session::class)->where(fn(Session $s) => $s->expiresAt < $now)->delete()`.
+     * One page of the results, by cursor: it starts after the last document of the previous page, which MongoDB finds in an
+     * index, however far it is. The key ends the order, so that pages do not overlap on equal values. The cursor holds the
+     * sorted values of a document, readable by the client.
+     *
+     * @param int         $size   number of documents, at least one
+     * @param string|null $cursor next or previous of another page of this query, null for the first page
+     *
+     * @return Page<R>
+     *
+     * @throws InvalidCursorException when the cursor is invalid, or was built for another order
+     */
+    public function page(int $size, ?string $cursor = null): Page
+    {
+        /** @var Page<R> $page */
+        $page = $this->selection->page($size, $cursor, $this->documents(...));
+
+        return $page;
+    }
+
+    /**
+     * Marks the matching documents of a class with a #[SoftDelete] as deleted now, in one command.
      *
      * @return int number of deleted documents
      *
-     * @throws LogicException after take() or skip()
+     * @throws LogicException after take(), skip() or fromPipeline()
+     */
+    public function softDelete(): int
+    {
+        return $this->selection->softDelete();
+    }
+
+    /**
+     * Deletes the matching documents in one command, without loading them:
+     * `$store->from(Session::class)->where(fn(Session $s) => $s->expiresAt < $now)->delete()`.
+     *
+     * On a class with a #[SoftDelete], the documents already deleted are left out: use withDeleted() to purge them.
+     *
+     * @return int number of deleted documents
+     *
+     * @throws LogicException after take(), skip() or fromPipeline()
      */
     public function delete(): int
     {
@@ -511,7 +580,7 @@ final class DocumentQuery implements \IteratorAggregate
      *
      * @return int number of matching documents
      *
-     * @throws LogicException after take() or skip()
+     * @throws LogicException after take(), skip() or fromPipeline()
      */
     public function update(\Closure $values): int
     {
